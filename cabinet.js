@@ -269,6 +269,21 @@
     }).sort((a, b) => dateKey(b.date).localeCompare(dateKey(a.date)))[0] || null;
   }
 
+  // События сессии по дням для расписания: «2026-12-25» → [{ time, subject, kind, room, teacher, exam }]
+  let examsCache = null;
+  function examsByDay() {
+    if (examsCache?.data === data) return examsCache.map;
+    const map = new Map();
+    for (const e of sessionEvents()) {
+      const iso = ymd(e.day).replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3");
+      if (!map.has(iso)) map.set(iso, []);
+      map.get(iso).push({ time: (e.time || "").split(/[–-]/)[0].trim(), subject: e.subject, kind: e.kind || "Экзамен",
+        room: e.room, teacher: shortTeacher(e.teacher), exam: isExam(e) });
+    }
+    examsCache = { data, map };
+    return map;
+  }
+
   function pageSummary(id) {
     const list = sections(id);
     if (data?.unavailable?.includes(id) && !list) return "Пока не обновился";
@@ -317,8 +332,11 @@
       : { snapshot: null, etag: "" };
   }
   function remember(snapshot, etag = "") {
+    const changed = data !== snapshot;
     data = snapshot;
     dataTag = etag;
+    // расписание показывает сессию из кабинета — даём ему знать, что данные обновились
+    if (changed) { try { window.dispatchEvent(new Event("cabinet:data")); } catch (e) { /* старый браузер */ } }
     if (!connection || snapshot?.version !== 1 || !snapshot.sections) return;
     try { localStorage.setItem(scopedKey(snapKey), JSON.stringify({ snapshot, etag })); }
     catch (e) { /* не влезла — остаётся прошлая копия со своей датой обновления */ }
@@ -393,12 +411,11 @@
       <div class="hb"><span class="hl">Успеваемость</span><h3>${passed === rows.length ? `Всё сдано — ${rows.length}\u00a0${plural(rows.length, "оценка", "оценки", "оценок")}` : `Сдано ${passed}\u00a0из\u00a0${rows.length}`}</h3>
         <div class="hr"><span>${avg == null ? "зачёты без баллов" : `средний балл за\u00a0${new Set(rows.map((r) => r.semester)).size}\u00a0${plural(new Set(rows.map((r) => r.semester)).size, "семестр", "семестра", "семестров")}`}</span></div></div>
       ${lines}`;
-    // отпечаток содержимого: перерисовка с тем же отпечатком оставляет прежний блок (и его плывущий свет) на месте
-    let k = 0;
-    for (let i = 0; i < body.length; i++) k = (k * 31 + body.charCodeAt(i)) | 0;
-    return `<button class="hero hv-ring ${kind} cab-hero" data-cab="open" data-page="grades" aria-label="Зачётка" data-k="${kind}${k}">${body}</button>`;
+    return `<button class="hero hv-ring ${kind} cab-hero" data-cab="open" data-page="grades" aria-label="Зачётка" data-k="${kind}${fingerprint(body)}">${body}</button>`;
   }
 
+  // отпечаток содержимого плашки: перерисовка с тем же отпечатком оставляет прежний блок (и его плывущий свет) на месте
+  const fingerprint = (text) => { let k = 0; for (let i = 0; i < text.length; i++) k = (k * 31 + text.charCodeAt(i)) | 0; return k; };
   const retryHTML = () => `<div class="list cab-pending">${empty(icons.wifi, loadError.replace(/\.$/, "") || "Не удалось загрузить кабинет", "Проверьте подключение к интернету и повторите попытку.")}<div class="cab-oacts" style="justify-content:center;padding-bottom:20px"><button class="cab-obtn" data-cab="retry">${icons.refresh}Повторить</button></div></div>`;
   function homeHTML() {
     const summary = profileSummary();
@@ -565,12 +582,14 @@
     if (!events.length) return empty(icons.empty, "Расписания сессии пока нет", "Оно появится, когда вуз опубликует экзамены и зачёты.");
     const next = nextExam();
     const grades = gradeRows();
-    const head = next ? `<div class="hero hv-ring cab-bad cab-hero cab-session-hero">
+    const headBody = next ? `
         <div class="ring" aria-hidden="true"><svg viewBox="0 0 80 80"><circle class="trk" cx="40" cy="40" r="34" pathLength="100"/>
           <circle class="arc" cx="40" cy="40" r="34" pathLength="100" stroke-dasharray="100" style="stroke-dashoffset:${Math.max(0, Math.min(96, daysUntil(next.day) * 3))}"/></svg>
           <span class="rv"><b>${daysUntil(next.day)}</b><small>${plural(daysUntil(next.day), "день", "дня", "дней")}</small></span></div>
         <div class="hb"><span class="hl">Ближайший ${esc((next.kind || "экзамен").toLowerCase())}</span><h3>${esc(next.subject)}</h3>
-          <div class="hr"><span>${esc([`${next.day.getDate()} ${MONTHS_FULL[next.day.getMonth()]}`, next.time, next.room].filter(Boolean).join(" · "))}</span></div></div></div>` : "";
+          <div class="hr"><span>${esc([`${next.day.getDate()} ${MONTHS_FULL[next.day.getMonth()]}`, next.time, next.room].filter(Boolean).join(" · "))}</span></div></div>` : "";
+    // у плашки сессии раньше не было отпечатка — при обновлении данных на экране оставалась прежняя (старое число дней)
+    const head = next ? `<div class="hero hv-ring cab-bad cab-hero cab-session-hero" data-k="s${fingerprint(headBody)}">${headBody}</div>` : "";
     const byDay = new Map();
     for (const e of events) { const k = e.date; if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(e); }
     return head + [...byDay].map(([, list]) => {
@@ -668,6 +687,31 @@
             ${d.hours ? `<span class="sub">${esc(`${d.hours} ч · ${d.units} з. е.`)}</span>` : ""}</span>${chipsHTML(d.kinds)}${tapChev(d.subject)}</div>`).join("") : `<div class="nothing">Дисциплин нет</div>`}</div></div>
         </div></section>`;
     }).join("")}</div>`;
+  }
+
+  // Формы контроля текущего семестра для пометок у пар в расписании («Экзамен», «Зачёт с оц.»): из своей
+  // траектории и учебного плана — с дисциплинами по выбору этого студента и сроком до конца семестра.
+  // Без кабинета приложение берёт общий список группы (SESSION в index.html). Коды — как там: exam, zo, z, kr.
+  let controlsCache = null;
+  function sessionControls() {
+    if (controlsCache?.data === data) return controlsCache.value;
+    let value = null;
+    const list = sections("trajectory") || [];
+    const i = list.findIndex((s) => semesterPhase(s.title) === "now");
+    const m = i >= 0 && /(\d{4})\s*\/\s*(\d{4}).*?(зим|осен|лет|весен)/i.exec(list[i].title);
+    if (m) {
+      const map = new Map();
+      for (const d of trajectoryItems(list[i].rows)) {
+        const kinds = kindsIn(i + 1, d.subject, d.kinds);
+        const codes = [kinds.some((k) => /экзам/i.test(k)) && "exam", kinds.some((k) => /диф|оценк/i.test(k)) ? "zo" : kinds.some((k) => /зач/i.test(k)) && "z",
+          kinds.some((k) => /курсов/i.test(k)) && "kr"].filter(Boolean);
+        if (codes.length) map.set(subjKey(d.subject), codes);
+      }
+      // зимний семестр — до конца января, летний — до конца июля (как в semesterPhase)
+      if (map.size) value = { until: /зим|осен/i.test(m[3]) ? `${m[2]}-01-31` : `${m[2]}-07-31`, map };
+    }
+    controlsCache = { data, value };
+    return value;
   }
 
   // Номер текущего семестра: по траектории (семестр, который идёт сейчас по датам), иначе по курсу и месяцу
@@ -856,12 +900,17 @@
   }
 
   // ---------- форма входа ----------
+  // Под формой — как обращаются с паролем: студент вводит пароль от ПривГУПС в стороннем приложении,
+  // и без этого пояснения экран не вызывал доверия. Экран входа помещается целиком, без прокрутки.
+  const privacyHTML = () => `<div class="cab-privacy">${svg("M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6l-7-3Z", 18)}
+      <p>Пароль не сохраняется ни в приложении, ни на сервере: он используется один раз для входа на сайт университета. Подключение можно отключить в любой момент.</p></div>`;
   function connectionForm(previous = null) {
     const form = document.createElement("form");
     form.className = "list cabinet-form";
     form.noValidate = true;
     form.innerHTML = `<div class="cab-form-head">${iconAv(previous ? 32 : 214, "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4")}
-        <h2>${previous ? "Войти повторно" : "Вход"}</h2></div>
+        <h2>${previous ? "Повторный вход" : "Вход в личный кабинет"}</h2>
+        ${previous ? "" : `<p class="cab-form-lead">Подключите личный кабинет ПривГУПС, чтобы видеть сведения об учёбе в приложении.</p>`}</div>
       <label>Логин<input type="text" required maxlength="256" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
       <label>Пароль<input type="password" required maxlength="1024" autocomplete="current-password"></label>
       <button class="btn wide" type="submit" disabled>Войти</button>
@@ -957,6 +1006,7 @@
     paint();
     const newHero = oldHero && root.querySelector(".cab-hero");
     if (newHero && newHero.dataset.k === oldHero.dataset.k && newHero !== oldHero) newHero.replaceWith(oldHero);
+    else if (newHero && keepY !== null && newHero.classList.contains("cab-session-hero") === oldHero.classList.contains("cab-session-hero")) tweenHero(oldHero, newHero);
     if (keepY !== null && Math.abs(window.scrollY - keepY) > 1) window.scrollTo({ top: keepY, behavior: "instant" });
     if (focusKey && !root.contains(document.activeElement)) {
       const again = root.querySelector(focusKey);
@@ -965,7 +1015,8 @@
   }
   function paint() {
     if (!connection) {
-      root.innerHTML = headerHTML("Личный кабинет") + `<div class="cab-center"></div>`;
+      // форма входа — по центру экрана, целиком на одном экране
+      root.innerHTML = headerHTML("Личный кабинет") + `<div class="cab-login"><div class="cab-center"></div>${privacyHTML()}</div>`;
       root.querySelector(".cab-center").append(connectionForm());
       return;
     }
@@ -1119,10 +1170,35 @@
 
   // Семестр траектории раскрывается как карточка пары в расписании: список открывается маской сверху вниз,
   // линия таймлайна дорастает вместе с ним, семестры ниже съезжают сдвигом. Та же кривая и длительность.
-  const REDUCED = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // «Уменьшить движение» — проверяем при каждой анимации: настройку меняют, не перезапуская приложение
+  const reducedQuery = window.matchMedia ? matchMedia("(prefers-reduced-motion: reduce)") : null;
+  const reduced = () => !!reducedQuery?.matches;
   const FOLD_EASE = "cubic-bezier(.25, .9, .3, 1)";
   const foldDur = (d) => Math.round(Math.min(440, Math.max(260, 200 + Math.abs(d) * 0.6)));
   let stepAnim = null;
+
+  // Кольцо и цифра в плашке (средний балл, дни до экзамена) доезжают от прежнего значения до нового,
+  // а не перескакивают. Плашка новая (содержимое изменилось) — прежнее значение берём у старой.
+  function tweenHero(from, to) {
+    if (reduced()) return;
+    const oldArc = from.querySelector(".arc"), arc = to.querySelector(".arc");
+    if (oldArc && arc && oldArc.style.strokeDashoffset !== arc.style.strokeDashoffset) {
+      arc.animate([{ strokeDashoffset: oldArc.style.strokeDashoffset }, { strokeDashoffset: arc.style.strokeDashoffset }],
+        { duration: 900, easing: FOLD_EASE });
+    }
+    const oldNum = from.querySelector(".rv b"), num = to.querySelector(".rv b");
+    const parse = (el) => (el && /^\d+(,\d+)?$/.test(el.textContent.trim()) ? parseFloat(el.textContent.replace(",", ".")) : NaN);
+    const a = parse(oldNum), b = parse(num);
+    if (!Number.isFinite(a) || !Number.isFinite(b) || a === b) return;
+    const final = num.textContent, digits = final.includes(",") ? 1 : 0, start = performance.now();
+    const step = (now) => {
+      if (!num.isConnected) return;
+      const t = Math.min(1, (now - start) / 900), e = 1 - Math.pow(1 - t, 3);
+      num.textContent = t < 1 ? (a + (b - a) * e).toFixed(digits).replace(".", ",") : final;
+      if (t < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
   function toggleStep(head, open) {
     const step = head.closest(".cab-step"), body = step?.querySelector(".cab-fbody");
     if (!step || !body) { draw(); return; }
@@ -1134,7 +1210,7 @@
     step.classList.toggle("open", open);
     head.setAttribute("aria-expanded", String(open));
     if (open) { body.hidden = false; body.removeAttribute("inert"); } else body.setAttribute("inert", "");
-    if (REDUCED) { if (!open) body.hidden = true; return; }
+    if (reduced()) { if (!open) body.hidden = true; return; }
     const radius = getComputedStyle(inner).borderTopLeftRadius;
     const clip = (b) => `inset(0px 0px ${b}px 0px round ${radius})`;
     const d = body.getBoundingClientRect().height;
@@ -1164,6 +1240,53 @@
     Promise.all(anims.map((a) => a.finished)).then(end).catch(() => {});
   }
 
+  // Приказ раскрывается плавно, как семестр траектории (раньше — мгновенной перерисовкой всего экрана):
+  // высота строки доезжает до новой, полный текст и кнопка «Скопировать» проявляются. При сворачивании
+  // текст остаётся полным, пока строка сжимается, и обрезается в конце — без скачка.
+  function orderState(row, id, open) {
+    row.classList.toggle("open", open);
+    row.querySelector(".cab-ohead")?.setAttribute("aria-expanded", String(open));
+    const acts = row.querySelector(".cab-oacts");
+    if (open && !acts) row.insertAdjacentHTML("beforeend", `<span class="cab-oacts"><button class="cab-obtn" data-cab="copy" data-arg="${esc(id)}">${icons.copy}Скопировать</button></span>`);
+    if (!open) acts?.remove();
+  }
+  const orderAnims = new WeakMap();
+  function toggleOrder(row, id, open) {
+    if (!row) { draw(); return; }
+    orderAnims.get(row)?.finish();
+    const from = row.getBoundingClientRect().height;
+    orderState(row, id, open);
+    if (reduced()) return;
+    const to = row.getBoundingClientRect().height;
+    if (!open) orderState(row, id, true);   // пока сжимается — с полным текстом
+    row.style.overflow = "hidden";
+    const anim = row.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: foldDur(to - from), easing: FOLD_EASE });
+    const extra = open && row.querySelectorAll(".cab-otext, .cab-oacts");
+    if (extra) extra.forEach((x) => x.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: foldDur(to - from), easing: "ease-out" }));
+    orderAnims.set(row, anim);
+    const done = () => {
+      if (orderAnims.get(row) !== anim) return;
+      orderAnims.delete(row);
+      row.style.overflow = "";
+      if (!open) orderState(row, id, false);
+    };
+    anim.finished.then(done, done);
+  }
+
+  // Переключение семестра в зачётке и учебном плане: новый список въезжает со стороны выбранного семестра
+  function chipDirection(chip) {
+    const chips = [...(chip.parentElement?.children || [])], on = chips.findIndex((c) => c.classList.contains("on"));
+    return chips.indexOf(chip) >= on ? 1 : -1;
+  }
+  function slideAfterChips(dir) {
+    if (reduced()) return;
+    const strip = root.querySelector(".cab-chips");
+    for (let el = strip?.nextElementSibling; el; el = el.nextElementSibling) {
+      el.animate([{ opacity: 0, transform: `translateX(${dir * 28}px)` }, { opacity: 1, transform: "none" }],
+        { duration: 280, easing: FOLD_EASE });
+    }
+  }
+
   function onClick(event) {
     const el = event.target.closest("[data-cab]");
     if (!el || !root.contains(el)) return;
@@ -1184,9 +1307,9 @@
       if (p) { haptic("light"); writeJSON(scopedKey(meKey), p.name); draw(); say(`Готово: ${asShown(p.name)}`); }
     } else if (act === "order") {
       haptic("light");
-      const id = el.dataset.arg;
-      if (openOrders.has(id)) openOrders.delete(id); else openOrders.add(id);
-      draw();
+      const id = el.dataset.arg, open = !openOrders.has(id);
+      if (open) openOrders.add(id); else openOrders.delete(id);
+      toggleOrder(el.closest(".cab-order"), id, open);
     } else if (act === "copy") {
       const r = ordersRows().find((x) => x.id === el.dataset.arg);
       const text = r ? [r.title, r.number && !(r.title || "").includes(r.number) && `№ ${r.number} от ${r.date}`, r.text].filter(Boolean).join("\n") : "";
@@ -1200,12 +1323,16 @@
       load();
     } else if (act === "gradesem") {
       haptic("light");
+      const dir = chipDirection(el);
       gradesSem = el.dataset.arg;
       draw();
+      slideAfterChips(dir);
     } else if (act === "plansem") {
       haptic("light");
+      const dir = chipDirection(el);
       planSem = +el.dataset.arg;
       draw();
+      slideAfterChips(dir);
     } else if (act === "relogin") {
       haptic("light");
       reauthenticating = true;
@@ -1229,6 +1356,12 @@
   window.studentCabinet = {
     refresh,
     reload: () => load(),
+    // экзамены, зачёты и консультации на день («2026-12-25») — для карточек в расписании
+    examsOn: (iso) => (connection && data ? examsByDay().get(iso) || [] : []),
+    // дни с событиями сессии — для отметки в полосе дней
+    examDays: () => (connection && data ? new Set(examsByDay().keys()) : new Set()),
+    // формы контроля текущего семестра из своего кабинета: { until: "2027-01-31", map: предмет → ["exam", "kr"] } или null
+    controls: () => (connection && data ? sessionControls() : null),
     // для ленты «Уведомлений» приложения
     feedItems: () => (connection ? gradeEvents.map((e) => ({ ts: e.ts, date: e.date, subject: e.subject, result: e.result, form: e.form, semester: e.semester })) : []),
     // target — состояние навигации приложения: «cab» — главный экран кабинета, «cab:grades» — раздел
@@ -1263,6 +1396,17 @@
     draw();
     load();
   });
+  // Кабинет подключён, а копии на устройстве ещё нет (подключились до этой версии или очистили данные сайта):
+  // забираем её сразу при запуске, не дожидаясь открытия вкладки, — расписанию нужны даты сессии.
+  async function prefetch() {
+    if (!connection || data) return;
+    const config = connection;
+    try {
+      const next = await getSnapshot(config, AbortSignal.timeout(12000));
+      if (connection === config && !data && next.snapshot) { remember(next.snapshot, next.etag); noteGrades(); }
+    } catch (e) { /* без сети — подождём открытия кабинета */ }
+  }
+  prefetch();
   document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
   setInterval(() => { if (!document.hidden) load(); }, 60000);
   setInterval(() => { if (!document.hidden && data?.status === "pending") load(); }, 4000);

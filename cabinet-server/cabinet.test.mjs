@@ -158,7 +158,7 @@ async function saveMockup(browser, appUrl, directory) {
       await page.goto(`${appUrl}/?now=2026-11-19T09:42`);
       await page.getByRole('button', { name: 'Личный кабинет', exact: true }).click();
       await page.evaluate(() => document.fonts.ready.then(() => true));
-      await page.getByRole('heading', { name: 'Вход', exact: true }).waitFor();
+      await page.getByRole('heading', { name: 'Вход в личный кабинет', exact: true }).waitFor();
       if (colorScheme === 'dark') await capture('cabinet-connect');
       await enterCredentials(page, 'demo', 'fictional-password');
       await page.locator('.cab-card').getByText('Иван Соколов', { exact: true }).waitFor();
@@ -730,7 +730,7 @@ test('вход по паролю, повторный вход и синхрон�
   await enterCredentials(first, 'bob', 'fictional-bob');
   await first.getByText(/Введите данные того же аккаунта ПривГУПС/).waitFor();
   await successfulLogin(first, 'alice');
-  await first.getByRole('heading', { name: 'Войти повторно' }).waitFor({ state: 'hidden' });
+  await first.getByRole('heading', { name: 'Повторный вход' }).waitFor({ state: 'hidden' });
   assert.equal(await savedKey(first), alice.key);
   assert.equal((await waitFor(() => ready(alice.key))).sections.grades[0].rows[0][5], 'Удовлетворительно');
   assert(portal.logins.filter(entry => entry.login === 'alice').every(entry => entry.remember === 'on'));
@@ -919,6 +919,216 @@ test('PWA: кабинет без сети, постоянные адреса, о
 
   // «Отключить» удаляет копию с устройства
   await page.locator('[data-cab="disconnect"]').click();
-  await page.getByRole('heading', { name: 'Вход', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Вход в личный кабинет', exact: true }).waitFor();
   assert.equal(await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('cabinet-snapshot')).length), 0);
+});
+
+test('PWA: анимации кабинета, плашка сессии, формы контроля из своей траектории', { timeout: 90000 }, async t => {
+  const app = staticApp(resolve(indexFile));
+  const appUrl = await address(app);
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); await new Promise(done => app.close(done)); });
+  const gcols = ['Дисциплина', 'Форма контроля', 'Дата', 'Результат'];
+  const lesson = (n, start, subject) => ({ number: String(n), time: `${start}–??`, start, end: '11:25', subject, type: 'Лекция', room: '1101', extra: 'Иванов И. И.' });
+  const day = idx => ({ idx, name: ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'][idx], date: '', lessons: [
+    lesson(1, '08:00', 'Надёжность тестовая'), lesson(2, '09:50', 'Теория передачи сигналов')] });
+  const week = monday => ({ monday, url: 'x', days: [0, 1, 2, 3, 4, 5].map(day) });
+  const data = {
+    '/data/index.json': { group: 'СОДП-55у', bot: 'sodp55u_bot', relay: '', pub: '', vapid: '', teachers: [] },
+    '/data/g.json': { type: 'group', name: 'СОДП-55у', weeks: [week('2026-11-16'), week('2026-11-23'), week('2026-11-30')] },
+    '/data/changes.json': { items: [] }, '/data/meta.json': { updated: '2026-11-19T07:00:00+04:00' },
+  };
+  const grades = rows => [{ title: '3 семестр', columns: gcols, rows }, { title: '2 семестр', columns: gcols, rows: [['Электротехника', 'Экзамен', '25.06.2026', 'Хорошо']] }];
+  let snapshot = {
+    version: 1, status: 'ready', syncedAt: '2026-11-19T05:42:00Z',
+    sections: {
+      grades: grades([['Рельсовые цепи', 'Экзамен', '18.11.2026', 'Удовлетворительно']]),
+      session: [{ columns: ['Дата', 'Время', 'Дисциплина', 'Вид', 'Аудитория', 'Преподаватель'], rows: [['30.11.2026', '09:00', 'Рельсовые цепи', 'Экзамен', 'ауд. 2', '']] }],
+      orders: [{ columns: ['Дата', 'Номер приказа', 'Название', 'Содержание'], rows: [
+        ['03.09.2026', '104-У', 'О переводе на следующий курс', 'Перевод на второй курс с 1 сентября. '.repeat(6)]] }],
+      // своя траектория: в текущем семестре «Надёжность тестовая» — зачёт с оценкой; «Теории передачи сигналов» нет
+      trajectory: [{ title: '2026/2027 (зимний)', columns: ['Дисциплина', 'Контроль, нагрузка и статус'], rows: [
+        ['Надёжность тестовая', 'Зачёт с оценкой · 72 ч. / 2 з.е'], ['Статус семестра', 'Обучение продолжается']] }],
+      plan: [], group: [], profile: [{ columns: ['Поле', 'Значение'], rows: [['Имя', 'Иван Соколов']] }],
+    },
+  };
+  const open = async (reducedMotion = 'no-preference') => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', reducedMotion });
+    await context.route('**/*', route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== appUrl) return route.abort();
+      if (data[url.pathname]) return route.fulfill({ json: data[url.pathname] });
+      if (url.pathname === '/cabinet-config.json') return route.fulfill({ json: { server: appUrl } });
+      if (url.pathname === '/cabinet/v1/login') return route.fulfill({ json: { key: `sc_00000000-0000-0000-0000-000000000000.${'a'.repeat(43)}`, snapshot } });
+      if (url.pathname === '/cabinet/v1/notify') return route.fulfill({ json: { notify: true } });
+      if (url.pathname === '/cabinet/v1/snapshot') return route.fulfill({ json: snapshot });
+      return route.continue();
+    });
+    const page = await context.newPage();
+    await page.goto(`${appUrl}/?now=2026-11-20T10:00`);
+    await page.getByRole('button', { name: 'Личный кабинет', exact: true }).click();
+    await enterCredentials(page, 'demo', 'fictional-password');
+    await page.locator('.cab-card').getByText('Иван Соколов', { exact: true }).waitFor();
+    return { page, context };
+  };
+  const running = (page, selector) => page.evaluate(s => [...document.querySelectorAll(s)].reduce((n, el) => n + el.getAnimations().length, 0), selector);
+  const settle = page => page.waitForFunction(() => !document.getAnimations().some(a => a.playState === 'running'));
+  const { page, context } = await open();
+  t.after(() => context.close());
+
+  // Формы контроля: из своей траектории — «Зачёт с оц.» у своей дисциплины; у предмета из общего списка,
+  // которого в своей траектории нет, пометки нет (свой кабинет главнее)
+  const controls = await page.evaluate(() => { const c = window.studentCabinet.controls(); return c && { until: c.until, map: [...c.map] }; });
+  assert.deepEqual(controls, { until: '2027-01-31', map: [['надежность тестовая', ['zo']]] });
+  await page.getByRole('button', { name: 'Расписание', exact: true }).click();
+  // пометка видна в развёрнутой карточке пары — раскрываем обе сегодняшние
+  const today = page.locator('.page.cur');
+  for (const name of ['Надёжность тестовая', 'Теория передачи сигналов']) {
+    const folded = today.locator('button.cc', { hasText: name });
+    if (await folded.count()) { await folded.click(); await page.waitForTimeout(400); }
+  }
+  const chip = name => today.locator('li', { has: page.locator('h3', { hasText: name }) }).locator('.ctlchip');
+  assert.equal(await chip('Надёжность тестовая').textContent(), 'Зачёт с оц.', 'пометка из своей траектории');
+  assert.equal(await chip('Теория передачи сигналов').count(), 0, 'пометки из общего списка у этого студента нет');
+  await page.getByRole('button', { name: 'Личный кабинет', exact: true }).click();
+  await page.locator('.cab-card').waitFor();
+
+  // Кольцо и цифра «Успеваемости» доезжают до нового значения
+  assert.equal(await page.locator('.cab-hero .rv b').textContent(), '3,5');
+  snapshot = { ...snapshot, syncedAt: '2026-11-19T06:00:00Z', sections: { ...snapshot.sections, grades: grades([['Рельсовые цепи', 'Экзамен', '18.11.2026', 'Отлично']]) } };
+  await page.evaluate(() => window.studentCabinet.reload());
+  await page.waitForFunction(() => document.querySelector('.cab-hero .arc')?.getAnimations().length > 0);
+  const mid = await page.locator('.cab-hero .rv b').textContent();
+  assert.notEqual(mid, '4,5', 'цифра пересчитывается, а не перескакивает');
+  await page.waitForFunction(() => document.querySelector('.cab-hero .rv b').textContent === '4,5');
+
+  // Сдвиг при переключении семестра
+  await page.locator('.cabinet .item[data-page="grades"]').click();
+  await page.locator('[data-cab="gradesem"]', { hasText: '2 семестр' }).click();
+  assert(await running(page, '.cab-chips ~ *') > 0, 'список въезжает со стороны семестра');
+  await page.getByText('Электротехника', { exact: true }).waitFor();
+  await settle(page);
+  await page.getByRole('button', { name: 'Назад' }).click();
+
+  // Плашка сессии обновляется, когда меняются данные (раньше оставалась прежней)
+  await page.locator('.cabinet .item[data-page="session"]').click();
+  await page.locator('.cab-session-hero .rv b').getByText('10', { exact: true }).waitFor();
+  snapshot = { ...snapshot, syncedAt: '2026-11-19T07:00:00Z', sections: { ...snapshot.sections, session: [{ ...snapshot.sections.session[0], rows: [['25.11.2026', '09:00', 'Рельсовые цепи', 'Экзамен', 'ауд. 2', '']] }] } };
+  await page.evaluate(() => window.studentCabinet.reload());
+  await page.waitForFunction(() => document.querySelector('.cab-session-hero .rv b').textContent === '5');
+  await page.getByRole('button', { name: 'Назад' }).click();
+
+  // Приказ раскрывается плавно; при сворачивании кнопка исчезает в конце анимации
+  await page.locator('.cabinet .item[data-page="orders"]').click();
+  const row = page.locator('.cab-order').first();
+  const before = (await row.boundingBox()).height;
+  await row.locator('.cab-ohead').click();
+  assert(await running(page, '.cab-order') > 0, 'раскрытие анимировано');
+  await settle(page);
+  assert((await row.boundingBox()).height > before + 20);
+  await row.getByRole('button', { name: 'Скопировать' }).waitFor();
+  await row.locator('.cab-ohead').click();
+  assert.equal(await row.getByRole('button', { name: 'Скопировать' }).count(), 1, 'пока сжимается — с полным текстом');
+  await settle(page);
+  assert.equal(await row.getByRole('button', { name: 'Скопировать' }).count(), 0);
+  assert(Math.abs((await row.boundingBox()).height - before) < 2);
+
+  // «Уменьшить движение»: всё сразу, без анимаций
+  const calm = await open('reduce');
+  t.after(() => calm.context.close());
+  await calm.page.locator('.cabinet .item[data-page="orders"]').click();
+  await calm.page.locator('.cab-order .cab-ohead').first().click();
+  assert.equal(await running(calm.page, '.cab-order'), 0);
+  await calm.page.locator('.cab-order').first().getByRole('button', { name: 'Скопировать' }).waitFor({ timeout: 1000 });
+});
+
+test('PWA: сессия в расписании, вход в кабинет, нижняя панель, две колонки', { timeout: 90000 }, async t => {
+  const app = staticApp(resolve(indexFile));
+  const appUrl = await address(app);
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); await new Promise(done => app.close(done)); });
+  const lesson = (start, subject) => ({ number: '1', time: `${start}–09:35`, start, end: '09:35', subject, type: 'Лекция', room: '1101', extra: '' });
+  const week = monday => ({ monday, url: 'x', days: [0, 1, 2, 3, 4, 5].map(idx => ({ idx, name: '', date: '', lessons: idx === 2 ? [] : [lesson('08:00', 'Рельсовые цепи')] })) });
+  const data = {
+    '/data/index.json': { group: 'СОДП-55у', bot: 'sodp55u_bot', relay: '', pub: '', vapid: '', teachers: [] },
+    '/data/g.json': { type: 'group', name: 'СОДП-55у', weeks: [week('2026-11-16'), week('2026-11-23')] },
+    '/data/changes.json': { items: [] }, '/data/meta.json': { updated: '2026-11-19T07:00:00+04:00' },
+  };
+  const key = `sc_00000000-0000-0000-0000-000000000000.${'a'.repeat(43)}`;
+  const snapshot = { version: 1, status: 'ready', syncedAt: '2026-11-19T05:00:00Z', sections: {
+    session: [{ columns: ['Дата', 'Время', 'Дисциплина', 'Вид', 'Аудитория', 'Преподаватель'], rows: [
+      ['18.11.2026', '10:00', 'Рельсовые цепи', 'Экзамен', 'ауд. 2305', 'Иванов Иван Иванович']] }],
+    grades: [], profile: [{ columns: ['Поле', 'Значение'], rows: [['Имя', 'Иван Соколов']] }], trajectory: [], plan: [], group: [], orders: [] } };
+  const route = context => context.route('**/*', r => {
+    const url = new URL(r.request().url());
+    if (url.origin !== appUrl) return r.abort();
+    if (data[url.pathname]) return r.fulfill({ json: data[url.pathname] });
+    if (url.pathname === '/cabinet-config.json') return r.fulfill({ json: { server: appUrl } });
+    if (url.pathname === '/cabinet/v1/snapshot') return r.fulfill({ json: snapshot });
+    if (url.pathname === '/cabinet/v1/notify') return r.fulfill({ json: { notify: true } });
+    return r.continue();
+  });
+  const connect = context => context.addInitScript(([key, address]) => {
+    localStorage.setItem('student-cabinet-connection', JSON.stringify({ address, key }));
+  }, [key, appUrl]);
+
+  // Экран входа: пояснение, польза и про пароль — официально, на «вы»
+  const guest = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  t.after(() => guest.close());
+  await route(guest);
+  const login = await guest.newPage();
+  await login.goto(`${appUrl}/?now=2026-11-18T08:30`);
+  // нижняя панель: шрифт не меньше 11,5 px, подписи не обрезаются (у «Личного кабинета» — в две строки)
+  const tabs = await login.evaluate(() => [...document.querySelectorAll('.tabs .tab .tl')].map(el => ({
+    text: el.textContent.trim(), size: parseFloat(getComputedStyle(el).fontSize), fits: el.scrollWidth <= el.clientWidth + 1 })));
+  assert.deepEqual(tabs.map(x => x.text), ['Расписание', 'Преподаватели', 'Личный кабинет', 'Настройки']);
+  assert(tabs.every(x => x.size >= 11.5 && x.fits), JSON.stringify(tabs));
+  await login.getByRole('button', { name: 'Личный кабинет', exact: true }).click();
+  await login.getByRole('heading', { name: 'Вход в личный кабинет', exact: true }).waitFor();
+  const intro = await login.locator('.cabinet').innerText();
+  assert.match(intro, /Подключите личный кабинет ПривГУПС/);
+  assert.match(intro, /Пароль не сохраняется ни в приложении, ни на сервере/);
+  for (const height of [844, 667]) {   // обычный телефон и невысокий (iPhone SE): вход без прокрутки
+    await login.setViewportSize({ width: 390, height }); await login.waitForTimeout(300);
+    assert(await login.evaluate(() => document.scrollingElement.scrollHeight <= innerHeight + 1), `прокрутки нет при высоте ${height}`);
+  }
+  await login.setViewportSize({ width: 390, height: 844 }); await login.waitForTimeout(300);
+  const form = await login.locator('.cabinet-form').boundingBox(), vh = 844;
+  assert(Math.abs(form.y + form.height / 2 - vh / 2) < 90, 'форма входа — по центру экрана');
+  assert.doesNotMatch(intro, /\bты\b|\bтвой\b|\bнажимай\b/i, 'обращение на «вы»');
+
+  // Подключённый кабинет: экзамен — карточкой в своём дне (день без пар — без «Пар нет»), отметка в полосе дней
+  const student = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  t.after(() => student.close());
+  await route(student);
+  await connect(student);
+  const page = await student.newPage();
+  await page.goto(`${appUrl}/?now=2026-11-17T08:30`);
+  await page.locator('.cabinet').waitFor({ state: 'detached' }).catch(() => {});
+  await page.getByRole('button', { name: 'Личный кабинет', exact: true }).click();
+  await page.locator('.cab-card').waitFor();
+  await page.getByRole('button', { name: 'Расписание', exact: true }).click();
+  const wed = page.locator('.days .day[data-d="2"]');
+  await wed.locator('.dots i.k-exam').waitFor();
+  assert.match(await wed.getAttribute('aria-label'), /сессия/);
+  await wed.click();
+  const card = page.locator('.page.cur .excard');
+  await card.waitFor();
+  assert.match(await card.innerText(), /10:00[\s\S]*Экзамен[\s\S]*Рельсовые цепи[\s\S]*ауд\. 2305 · Иванов И\. И\./i);
+  assert.equal(await page.locator('.page.cur .empty').count(), 0, 'в день экзамена без пар нет надписи «Пар нет»');
+  await card.click();
+  await page.locator('.cabinet .cab-session-hero, .cabinet .cab-exam').first().waitFor();
+
+  // Компьютер: расписание в две колонки — день и «Сейчас» слева, сессия и пары справа
+  const desk = await browser.newContext({ viewport: { width: 1280, height: 860 }, serviceWorkers: 'block' });
+  t.after(() => desk.close());
+  await route(desk);
+  await connect(desk);
+  const wide = await desk.newPage();
+  await wide.goto(`${appUrl}/?now=2026-11-18T08:30`);
+  await wide.locator('.page.cur .excard').waitFor();
+  const box = async s => wide.locator(`.page.cur ${s}`).first().boundingBox();
+  const side = await box('.dayhead'), main = await box('.excard');
+  assert(main.x > side.x + side.width, 'сессия и пары — справа от заголовка дня');
+  assert(Math.abs(main.y - side.y) < 60, 'колонки начинаются вровень');
 });

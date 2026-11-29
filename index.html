@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="ba4a52ee4211">
+<meta name="app-ver" content="0f1ae50220fd">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -1910,6 +1910,62 @@ html.d3.glass[data-theme="dark"] .tab.on { color: #FFFFFF; }
 html.d3 .hero > .hlights { position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: inherit; pointer-events: none; will-change: transform; }
 /* вариант «static» — свет нарисован прямо в карточке, без своего слоя */
 html.d3[data-lv="static"] .hero .hglow, html.d3[data-lv="static"] .hero .hstreak { will-change: auto; }
+/* ================= Доработки: нижняя панель, заголовки, сессия в расписании, две колонки ================= */
+
+/* 1. Нижняя панель: вкладки разной ширины — по длине подписей (доли задаёт js/29-ios26.js).
+   Линза выбранной вкладки едет и меняет ширину по тем же долям: --lx — начало, --lw — ширина (доли панели). */
+.tabs .lens {
+  width: calc(100% * var(--lw, .25));
+  transform: translate3d(calc(100% * var(--lx, 0) / var(--lw, .25)), 0, 0);
+  transition: transform .5s var(--ease-spring, cubic-bezier(.3, 1.3, .5, 1)), width .5s var(--ease-spring, cubic-bezier(.3, 1.3, .5, 1));
+}
+/* Размер подписей — в cabinet.css (.tabs .tab): там он задан с учётом нижней панели целиком */
+.tab .tl { letter-spacing: -.15px; }
+
+/* 2. Названия пар переносятся по словам, строки выравниваются по длине:
+   «Технологии / искусственного интеллекта», а не «Технологии искус- / ственного интеллекта».
+   Слово длиннее строки (редкость) всё равно переносится — overflow-wrap остаётся. */
+.hero h3, .card h3, .cc h3 { -webkit-hyphens: manual; hyphens: manual; text-wrap: balance; }
+
+/* 5. Сессия из личного кабинета в расписании: карточки экзаменов, зачётов и консультаций */
+.ex-exam    { --ex-rgb: 255, 69, 58; }
+.ex-credit  { --ex-rgb: var(--prac-rgb); }
+.ex-consult { --ex-rgb: var(--oth-rgb); }
+.exams { display: grid; gap: 8px; margin: 14px 0 6px; }
+.exh { display: flex; align-items: center; gap: 6px; font-size: calc(13px * var(--fs, 1)); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.exh svg { width: 16px; height: 16px; }
+.excard {
+  display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 12px; align-items: start; width: 100%;
+  padding: 14px 16px; border-radius: 22px; text-align: left; font: inherit; color: var(--text);
+  background: linear-gradient(rgba(var(--ex-rgb), .1), rgba(var(--ex-rgb), .1)), var(--surface);
+  border: 1px solid rgba(var(--ex-rgb), .35); box-shadow: var(--elev);
+}
+.excard:active { transform: scale(.985); }
+.ext b { font-size: calc(17px * var(--fs, 1)); font-weight: 700; font-variant-numeric: tabular-nums; }
+.exb { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.exk { font-size: calc(12px * var(--fs, 1)); font-weight: 700; letter-spacing: .02em; text-transform: uppercase; color: rgb(var(--ex-rgb)); }
+.exs { font-size: calc(17px * var(--fs, 1)); font-weight: 600; line-height: 1.3; text-wrap: balance; overflow-wrap: break-word; }
+.exm { font-size: calc(13px * var(--fs, 1)); color: var(--muted); }
+.exams.past .excard { opacity: .6; }
+/* отметка дня сессии в полосе дней */
+.day .dots i.k-exam { background: #ff453a; }
+.day.on .dots i.k-exam { background: var(--on-accent); box-shadow: 0 0 0 1.5px #ff453a; }
+
+/* 4. Разметка дня: на телефоне обёртки не влияют на вёрстку */
+.dside, .dmain { display: contents; }
+
+/* На широком экране с мышью расписание — две колонки: слева день и «Сейчас», справа сессия и пары.
+   Остальные экраны остаются одной колонкой, как на телефоне. */
+@media (min-width: 960px) and (hover: hover) {
+  #app:has(> [data-pager]) { max-width: 1040px; }
+  #app:has(> [data-pager]) .page { display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 1fr); column-gap: 32px; align-items: start; }
+  /* без position: sticky — день лежит в горизонтальной ленте-прокрутке, и «липкость» считалась бы от неё */
+  #app:has(> [data-pager]) .dside { display: block; }
+  #app:has(> [data-pager]) .dmain { display: block; min-width: 0; }
+  #app:has(> [data-pager]) .dmain > .exams:first-child { margin-top: 2px; }
+  #app:has(> [data-pager]) .dmain > .tl:first-child, #app:has(> [data-pager]) .dmain > .empty:first-child { margin-top: 0; }
+  .tabs { max-width: 520px; }
+}
 </style>
 <link rel="stylesheet" href="cabinet.css">
 </head>
@@ -1992,7 +2048,9 @@ window.__appStart = () => {
   // Для проверки можно открыть страницу с ?now=2026-10-12T10:52 — время «застынет» на этом моменте
   const NOW_OVERRIDE = new URLSearchParams(location.search).get("now");
   // ---------------- формы контроля в сессию ----------------
-  // Зимняя сессия 2026/27 — из личного кабинета («Индивидуальная образовательная траектория»).
+  // У кого подключён личный кабинет — формы контроля из его собственной траектории текущего семестра
+  // (cabinet.js, с дисциплинами по выбору и сроком до конца семестра): они меняются сами каждый семестр.
+  // Ниже — общий список группы для остальных: зимняя сессия 2026/27 из траектории в кабинете.
   // Показываются только у пар группы до конца семестра; к весеннему семестру список нужно заменить.
   const SESSION = {
     until: "2027-01-31",
@@ -2015,12 +2073,15 @@ window.__appStart = () => {
   const CTL_TEXT = { exam: "экзамен", z: "зачёт", zo: "зачёт с оценкой", kr: "курсовая" };
   const CTL_SHORT = { exam: "Экзамен", z: "Зачёт", zo: "Зачёт с оц.", kr: "Курсовая" };
   function controlOf(subject, date, isTeacher, extra) {
-    if (date > SESSION.until) return null;
     if (isTeacher) {   // у преподавателя — только пары нашей группы
       const g = normSubj((index && index.group) || "СОДП-55у");
       if (!String(extra || "").split(/[,;]/).some((x) => normSubj(x) === g)) return null;
     }
-    const forms = SESSION_MAP.get(normSubj(subject));
+    // свой кабинет (если подключён и семестр в нём есть), иначе — общий список группы
+    let own = null;
+    try { own = window.studentCabinet && window.studentCabinet.controls ? window.studentCabinet.controls() : null; } catch (e) { own = null; }
+    const key = normSubj(subject);
+    const forms = own && date <= own.until ? own.map.get(key) : date <= SESSION.until ? SESSION_MAP.get(key) : null;
     if (!forms) return null;
     return { exam: forms.includes("exam"), text: "Сессия: " + forms.map((x) => CTL_TEXT[x]).join(", "), short: forms.map((x) => CTL_SHORT[x]).join(" · ") };
   }
@@ -2797,7 +2858,7 @@ window.__appStart = () => {
             // Что ниже экрана — в копию не берём: на записи с iPhone при открытии «Уведомлений» копия всего дня
             // давала пересчёт стилей 24 мс прямо в нажатии. Отрезаем только снизу — выше ничего не сдвигается
             const lim = window.innerHeight + 80;
-            const cut = [...cur.querySelectorAll(":scope > *, :scope > ol > li")].filter((e) => e.getBoundingClientRect().top > lim);
+            const cut = [...cur.querySelectorAll(":scope > .dside > *, :scope > .dmain > *, :scope > .dmain > ol > li")].filter((e) => e.getBoundingClientRect().top > lim);
             cut.forEach((e) => e.setAttribute("data-snapcut", ""));
             const cc = cur.cloneNode(true);
             cut.forEach((e) => e.removeAttribute("data-snapcut"));
@@ -3215,21 +3276,40 @@ window.__appStart = () => {
     if (nd < 0) { if (nw <= 0) return null; nw -= 1; nd = 6; }
     return { w: nw, d: nd };
   }
+  // Экзамены, зачёты и консультации из личного кабинета (если подключён) — в своём дне расписания группы
+  function examsOf(date, isTeacher) {
+    if (isTeacher) return [];
+    try { return (window.studentCabinet && window.studentCabinet.examsOn && window.studentCabinet.examsOn(date)) || []; } catch (e) { return []; }
+  }
+  function examsHTML(list, date) {
+    if (!list.length) return "";
+    const past = date < samaraNow().date;
+    return `<section class="exams${past ? " past" : ""}" aria-label="Сессия"><div class="exh">${I.cap}<span>Сессия</span></div>${list.map((e) => {
+      const tone = /экзам/i.test(e.kind) ? "ex-exam" : /зач/i.test(e.kind) ? "ex-credit" : "ex-consult";
+      const meta = [e.room, e.teacher].filter(Boolean).map(esc).join(" · ");
+      return `<button class="excard ${tone}" data-act="exam"><span class="ext"><b>${esc(e.time || "—")}</b></span>
+        <span class="exb"><span class="exk">${esc(e.kind)}</span><span class="exs">${esc(e.subject)}</span>${meta ? `<span class="exm">${meta}</span>` : ""}</span></button>`;
+    }).join("")}</section>`;
+  }
+  // Разметка дня: слева заголовок и плашка «Сейчас», справа сессия и пары. На телефоне обёртки не влияют
+  // на вёрстку (display: contents), на широком экране это две колонки (css/18-polish.css).
   function dayBodyHTML(data, w, d, isTeacher, enter, model) {
     const m = model || dayModel(data, w, d, isTeacher);
-    let html = `<div class="dayhead"><div class="t"><h2>${DAYS[d]}, ${fmtDate(m.date)}</h2>${m.isToday ? `<span class="tag">сегодня</span>` : ""}</div>
+    let side = `<div class="dayhead"><div class="t"><h2>${DAYS[d]}, ${fmtDate(m.date)}</h2>${m.isToday ? `<span class="tag">сегодня</span>` : ""}</div>
       ${m.summary ? `<span class="summary" data-summary>${esc(m.summary)}</span>` : ""}</div>`;
-    if (m.hero) html += heroHTML(m.hero);
+    if (m.hero) side += heroHTML(m.hero);
+    const exams = examsOf(m.date, isTeacher);
+    let main = examsHTML(exams, m.date);
     if (m.n) {
       let n = 0;
-      html += `<ol class="tl${enter ? " enter" : ""}">`;
-      for (const it of m.items) html += it.type === "break" ? breakHTML(it) : lessonHTML(it, n++, isTeacher);
-      html += `</ol>`;
-    } else {
-      html += `<div class="empty"><div class="ic">${I.moon}</div><div class="h">Пар нет</div>
+      main += `<ol class="tl${enter ? " enter" : ""}">`;
+      for (const it of m.items) main += it.type === "break" ? breakHTML(it) : lessonHTML(it, n++, isTeacher);
+      main += `</ol>`;
+    } else if (!exams.length) {
+      main += `<div class="empty"><div class="ic">${I.moon}</div><div class="h">Пар нет</div>
         <div class="p">${esc(emptyHint(data, w, d, m.isPastDay))}</div></div>`;
     }
-    return html;
+    return `<div class="dside">${side}</div><div class="dmain">${main}</div>`;
   }
   // Шапка недели и полоса дней (отдельно от ленты — при переходе на другую неделю перерисовываются только они,
   // лента со всеми днями уже на месте)
@@ -3248,13 +3328,16 @@ window.__appStart = () => {
     // У преподавателя неделя — отдельной строкой под его карточкой; у группы она в шапке (см. renderSchedule)
     let bar = isTeacher ? `<div class="week"><div class="mid" aria-live="polite">${wl}<span class="wr">${wr}</span></div>${prevW}${nextW}</div>` : "";
 
+    let examDays = new Set();
+    try { if (!isTeacher && window.studentCabinet && window.studentCabinet.examDays) examDays = window.studentCabinet.examDays(); } catch (e) { /* без кабинета */ }
     bar += `<nav class="days" aria-label="Дни недели"><span class="pill" aria-hidden="true"></span>`;
     for (let d = 0; d < 7; d++) {
       const date = addDays(week.monday, d);
       const ls = lessonsOf(week, d);
       const on = d === p.d, today = date === now.date, dim = date < now.date && !on;
-      const dots = ls.slice(0, 4).map((l) => `<i class="${kindOf(l.type).cls}"></i>`).join("");
-      const aria = `${DAYS[d]}, ${fmtDate(date)}${today ? ", сегодня" : ""}, ${ls.length ? ls.length + " " + plural(ls.length, "пара", "пары", "пар") : "пар нет"}`;
+      const exam = !isTeacher && examDays.has(date);   // день сессии из личного кабинета — красная отметка первой
+      const dots = (exam ? `<i class="k-exam"></i>` : "") + ls.slice(0, exam ? 3 : 4).map((l) => `<i class="${kindOf(l.type).cls}"></i>`).join("");
+      const aria = `${DAYS[d]}, ${fmtDate(date)}${today ? ", сегодня" : ""}, ${ls.length ? ls.length + " " + plural(ls.length, "пара", "пары", "пар") : "пар нет"}${exam ? ", сессия" : ""}`;
       bar += `<button class="day${on ? " on" : ""}${today ? " today" : ""}${dim ? " dim" : ""}" data-act="day" data-d="${d}" aria-pressed="${on}" aria-label="${esc(aria)}">
         <span class="s">${SHORT[d]}</span><span class="n">${dayNum(date)}</span><span class="dots">${dots}</span></button>`;
     }
@@ -5136,11 +5219,16 @@ window.__appStart = () => {
     if (was) { barGeo(bar); bar.classList.add("vsmall"); } void bar.offsetWidth; bar.classList.remove("bnoanim"); }, { passive: true });
   window.addEventListener("scroll", syncBar, { passive: true });
   // ---------------- события ----------------
+  // Личный кабинет получил свежие данные (вход, обновление, первая загрузка) — в расписании группы
+  // появляются или меняются карточки сессии. Перерисовываем, только если расписание на экране и ничего не едет.
+  window.addEventListener("cabinet:data", () => {
+    if (view === "schedule" && !navBusy && !pgAnim && mem.g) render();
+  });
   app.addEventListener("click", async (ev) => {
     const el = ev.target.closest("[data-act]");
     if (!el || !app.contains(el)) return;
     const act = el.dataset.act;
-    if (navBusy && (act === "teacher" || act === "notif" || act === "back")) return;   // экран ещё едет — второй тап не считаем
+    if (navBusy && (act === "teacher" || act === "notif" || act === "back" || act === "exam")) return;   // экран ещё едет — второй тап не считаем
     const id = view === "teacher" ? target : "g";
 
     if (act === "day") {
@@ -5160,6 +5248,9 @@ window.__appStart = () => {
     } else if (act === "teacher") {
       haptic("light");
       go("teacher", el.dataset.t, true);
+    } else if (act === "exam") {   // карточка сессии в расписании — раздел «Сессия» личного кабинета
+      haptic("light");
+      go("cabinet", "cab:session", true);
     } else if (act === "room") {
       openRoomSheet(el.dataset.key);
     } else if (act === "open") {
@@ -6042,6 +6133,19 @@ window.__appStart = () => {
   // Линза выбранной вкладки едет к новой вкладке и чуть растягивается в пути.
   // syncTabs() зовёт её при каждой смене экрана.
   let lensTi = -1, lensAnimation = null;
+  // Ширина вкладок — по длине подписей («Преподаватели» в одну строку длиннее «Личного кабинета» в две),
+  // а не поровну: так подписям не приходится ужиматься до 10 px. Линза едет и меняет ширину по тем же долям.
+  const TAB_WEIGHTS = { schedule: 1.05, teachers: 1.3, cabinet: 0.9, settings: 1 };
+  const tabWeights = () => [...tabs].map((b) => TAB_WEIGHTS[b.dataset.tab] || 1);
+  function tabColumns(inn) { inn.style.gridTemplateColumns = tabWeights().map((x) => `minmax(0, ${x}fr)`).join(" "); }
+  { const inn0 = document.querySelector(".tabs .in"); if (inn0) tabColumns(inn0); }   // сразу, до подгонки шрифта
+  function placeLens(inn, i) {
+    const w = tabWeights(), sum = w.reduce((a, b) => a + b, 0);
+    tabColumns(inn);
+    inn.style.setProperty("--lx", String(w.slice(0, i).reduce((a, b) => a + b, 0) / sum));
+    inn.style.setProperty("--lw", String(w[i] / sum));
+    inn.style.setProperty("--ti", i);
+  }
   function syncLens() {
     const inn = document.querySelector(".tabs .in"), lens = inn && inn.querySelector(".lens");
     if (!lens) return;
@@ -6051,12 +6155,12 @@ window.__appStart = () => {
     lensTi = i;
     if (first) {
       lens.style.transition = "none";
-      inn.style.setProperty("--ti", i);
+      placeLens(inn, i);
       requestAnimationFrame(() => { lens.style.transition = ""; });
       return;
     }
     lens.style.transition = "";
-    inn.style.setProperty("--ti", i);
+    placeLens(inn, i);
     lens.classList.toggle("edge", i === 0 || i === tabs.length - 1);
     // Restart the scale effect without offsetWidth: tabs must not force layout in a click.
     if (lensAnimation) { lensAnimation.cancel(); lensAnimation = null; }

@@ -2,7 +2,7 @@
 .cabinet { min-width: 0; }
 .cabinet-tab-label { line-height: 1.1; text-wrap: balance; }
 @media (max-width: 400px) {
-  .tabs .tab { padding-inline: 2px; font-size: clamp(10px, 2.8vw, 12px); }
+  .tabs .tab { padding-inline: 2px; font-size: clamp(11.5px, 3.1vw, 12.5px); }   /* было 10,9 px: вкладки теперь по ширине подписей (css/18-polish.css) */
 }
 
 /* шапка раздела: кнопка «назад» рядом с заголовком, как у преподавателя */
@@ -58,7 +58,7 @@ html[data-theme="light"] .cab-bad { --k-fg: #d70015; }
 .cab-step.now .cab-sec-note { color: var(--k-fg); font-weight: 600; }
 
 /* вход: форма по центру экрана */
-.cab-center { display: grid; align-content: center; min-height: calc(100svh - 250px); }
+.cab-center { display: grid; }
 .cab-center .cabinet-form { margin-top: 0; }
 .cab-center .cab-form-head { flex-direction: column; gap: 10px; text-align: center; }
 .cab-center .cab-form-head .av { width: 56px; height: 56px; }
@@ -222,3 +222,23 @@ html.glass .cabinet-form input:focus { border-color: var(--accent); }
 
 /* подписи разделов кабинета — до двух строк, без обрезки на полуслове */
 .item .sub.cab-sub2 { white-space: normal; overflow: hidden; text-overflow: clip; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.3; overflow-wrap: anywhere; }
+
+/* «Уменьшить движение»: стрелка раскрытия поворачивается сразу, крутилка вращается медленно */
+@media (prefers-reduced-motion: reduce) {
+  .cabinet .cab-fold { transition: none; }
+  .cab-spin svg { animation-duration: 2.4s; }
+}
+
+/* Экран входа: что даёт подключение и как обращаются с паролем */
+/* форма входа — по центру видимой части экрана (между шапкой и нижней панелью) */
+.cab-login { display: grid; align-content: center; min-height: calc(100svh - 180px); }
+/* невысокий экран (iPhone SE и т. п.): без замка и подзаголовка — вход всё равно помещается без прокрутки */
+@media (max-height: 720px) {
+  .cab-login .cab-form-head .av, .cab-login .cab-form-lead { display: none; }
+  .cab-login .cabinet-form { gap: 10px; padding: 14px 16px; }
+}
+.cab-center .cab-form-head { gap: 8px; }
+.cab-form-lead { margin: 0 6px; font-size: calc(15px * var(--fs, 1)); line-height: 1.45; color: var(--muted); text-wrap: balance; }
+.cab-privacy { display: flex; gap: 10px; align-items: flex-start; margin: 14px 8px 0; color: var(--muted); }
+.cab-privacy svg { flex: none; margin-top: 1px; color: #34c759; }
+.cab-privacy p { margin: 0; font-size: calc(13px * var(--fs, 1)); line-height: 1.45; text-wrap: pretty; }
