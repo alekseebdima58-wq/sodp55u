@@ -33,10 +33,22 @@
   };
   const MONTHS = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
   const dateFormat = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Samara" });
+  // «Сегодня» — по Самаре, как у бота и сервера, а не по часам телефона: иначе в другом часовом поясе
+  // «завтра» и «сегодня» у экзамена сдвигались вечером. ?now=… (так открывают тесты) — тот же момент, что у приложения.
+  const NOW_OVERRIDE = new URLSearchParams(location.search).get("now");
+  const nowMs = () => { const t = NOW_OVERRIDE ? Date.parse(`${NOW_OVERRIDE}:00+04:00`) : NaN; return Number.isFinite(t) ? t : Date.now(); };
+  const samaraParts = new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Samara", year: "numeric", month: "numeric", day: "numeric" });
+  function today() {
+    const p = Object.fromEntries(samaraParts.formatToParts(nowMs()).map(({ type, value }) => [type, value]));
+    return new Date(+p.year, +p.month - 1, +p.day);
+  }
+  // Короткий постоянный номер для адреса экрана («cab:subject:s1k3f9»): по номеру в списке после обновления
+  // открывался бы другой человек или предмет, если список изменился
+  const shortId = (text) => { let h = 2166136261; for (const c of String(text)) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
 
   let root, request, refreshRequest, page = "home", pageArg = "", searchText = "";
   let connection = readConnection();
-  let data = null;
+  let data = null, dataTag = "";   // снимок кабинета и его ETag с сервера
   let loadError = "";
   let reauthenticating = false;
 
@@ -93,9 +105,8 @@
     refreshRequest?.abort();
     request = null;
     refreshRequest = null;
-    data = null;
-    loadError = "";
     connection = value;
+    ({ snapshot: data, etag: dataTag } = cachedSnapshot(value));
     loadError = "";
     reauthenticating = false;
     if (accountChanged) {
@@ -114,19 +125,22 @@
       else localStorage.removeItem(connectionKey);
     } catch (error) { /* хранение ключа может быть отключено в браузере */ }
   }
-  async function getSnapshot(config, signal) {
+  // etag — метка копии, которая уже есть у приложения: сервер ответит 304 без тела, если она не изменилась.
+  // Возвращает { notModified: true } или { snapshot, etag }.
+  async function getSnapshot(config, signal, etag = "") {
     let response;
     try {
       response = await fetch(config.url, {
         cache: "no-store", credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
-        headers: { Authorization: `Bearer ${config.key}` }, signal,
+        headers: { Authorization: `Bearer ${config.key}`, ...(etag ? { "If-None-Match": etag } : {}) }, signal,
       });
     } catch (failure) { throw new Error("Не удалось связаться с сервером.", { cause: failure }); }
     if (response.status === 401) throw Object.assign(new Error("Подключение отозвано. Отключите кабинет и войдите снова."), { status: 401 });
+    if (response.status === 304 && etag) return { notModified: true };
     if (!response.ok) throw new Error("Сервер пока не может предоставить данные.");
     const result = await response.json().catch(() => null);
     if (result?.version !== 1) throw new Error("Сервер вернул данные в неизвестном формате.");
-    return result;
+    return { snapshot: result, etag: response.headers.get("ETag") || "" };
   }
 
   // ---------- данные для экранов ----------
@@ -199,7 +213,7 @@
   // Статус семестра — по датам, а не по подписи сайта: внизу каждого семестра у сайта стоит пояснение к значку
   // («курс полностью пройден»), а не статус — из-за него все семестры выглядели пройденными.
   // «2026/2027 (зимний)» — сентябрь 2026 – январь 2027 (с сессией); «(летний)» — февраль – июль 2027.
-  function semesterPhase(title, now = new Date()) {
+  function semesterPhase(title, now = today()) {
     const m = /(\d{4})\s*\/\s*(\d{4}).*?(зим|осен|лет|весен)/i.exec(String(title || ""));
     if (!m) return "";
     const winter = /зим|осен/i.test(m[3]);
@@ -235,14 +249,25 @@
       return { day, date: get("Дата"), time: get("Время"), subject: get("Дисциплина"), kind: get("Вид"), room: get("Аудитория"), teacher: get("Преподаватель") };
     })).filter((e) => e.day).sort((a, b) => a.day - b.day || a.time.localeCompare(b.time));
   }
-  function daysUntil(day) {
-    const now = new Date(), today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    return Math.round((day - today) / 864e5);
-  }
+  const daysUntil = (day) => Math.round((day - today()) / 864e5);
   const inDays = (n) => n === 0 ? "сегодня" : n === 1 ? "завтра" : n === 2 ? "послезавтра" : `через\u00a0${n}\u00a0${plural(n, "день", "дня", "дней")}`;
   const isExam = (e) => /экзам|зач/i.test(e.kind);
   function nextExam() { return sessionEvents().find((e) => isExam(e) && daysUntil(e.day) >= 0); }
   const kindClass = (kind) => /экзам/i.test(kind) ? "cab-bad" : /зач/i.test(kind) ? "k-prac" : "k-oth";
+  // Оценка именно за это событие сессии: тот же предмет (без учёта ё, кавычек, пробелов) и тот же вид контроля,
+  // поставлена в день события или позже — до двух месяцев, с пересдачей (берём последнюю). Оценка прошлого
+  // семестра по тому же предмету к новому экзамену не относится.
+  const controlOf = (text) => (/экзам/i.test(text) ? "exam" : /зач/i.test(text) ? "credit" : "");
+  const ymd = (d) => `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
+  function gradeFor(event, grades) {
+    if (!isExam(event)) return null;
+    const key = subjectKey(event.subject), kind = controlOf(event.kind);
+    const from = ymd(event.day), until = ymd(new Date(event.day.getFullYear(), event.day.getMonth(), event.day.getDate() + 60));
+    return grades.filter((g) => {
+      const when = dateKey(g.date);
+      return g.result && when && when >= from && when <= until && subjectKey(g.subject) === key && (!g.form || !kind || controlOf(g.form) === kind);
+    }).sort((a, b) => dateKey(b.date).localeCompare(dateKey(a.date)))[0] || null;
+  }
 
   function pageSummary(id) {
     const list = sections(id);
@@ -279,6 +304,32 @@
     return Array.isArray(events) ? events.filter((event) => event && typeof event === "object") : [];
   }
   let gradeEvents = savedGradeEvents();
+
+  // ---------- копия кабинета на устройстве ----------
+  // Последний снимок хранится на устройстве (отдельно для каждого подключения): кабинет открывается сразу,
+  // без заглушки загрузки, и работает без сети — с подписью, когда он обновлялся. «Отключить» и отзыв
+  // подключения копию удаляют.
+  const snapKey = "cabinet-snapshot";
+  function cachedSnapshot(value = connection) {
+    const saved = value ? readJSON(scopedKey(snapKey, value), null) : null;
+    return saved?.snapshot?.version === 1 && saved.snapshot.sections
+      ? { snapshot: saved.snapshot, etag: typeof saved.etag === "string" ? saved.etag : "" }
+      : { snapshot: null, etag: "" };
+  }
+  function remember(snapshot, etag = "") {
+    data = snapshot;
+    dataTag = etag;
+    if (!connection || snapshot?.version !== 1 || !snapshot.sections) return;
+    try { localStorage.setItem(scopedKey(snapKey), JSON.stringify({ snapshot, etag })); }
+    catch (e) { /* не влезла — остаётся прошлая копия со своей датой обновления */ }
+  }
+  function forget() {
+    data = null;
+    dataTag = "";
+    try { localStorage.removeItem(scopedKey(snapKey)); } catch (e) { /* без хранилища */ }
+  }
+  ({ snapshot: data, etag: dataTag } = cachedSnapshot());
+
   function noteGrades() {
     if (!data || !sections("grades")) return;
     const rows = gradeRows().filter((r) => r.result);
@@ -442,13 +493,14 @@
     return [...names].sort((a, b) => a[1].localeCompare(b[1], "ru"));
   }
   let subjectsCache = null, subjectsFor = null;
-  function subjectIndex(name) {
-    if (subjectsFor !== data) { subjectsCache = allSubjects(); subjectsFor = data; }
-    return subjectsCache.findIndex(([k]) => k === subjectKey(name));
-  }
+  const subjectList = () => { if (subjectsFor !== data) { subjectsCache = allSubjects(); subjectsFor = data; } return subjectsCache; };
+  // адрес дисциплины — «s» и номер из названия; только цифры — адрес прежней версии (номер в списке)
+  const subjectId = (key) => `s${shortId(key)}`;
+  const findSubject = (arg) => { const list = subjectList(); return list.find(([k]) => subjectId(k) === arg) || (/^\d+$/.test(arg) ? list[+arg] : null); };
+  const knownSubject = (name) => subjectList().some(([k]) => k === subjectKey(name));
   // строка, по нажатию на которую открывается карточка дисциплины
-  const subjectAttrs = (name) => { const i = subjectIndex(name); return i < 0 ? "" : ` role="button" tabindex="0" data-cab="open" data-page="subject" data-arg="${i}"`; };
-  const tapChev = (name) => (subjectIndex(name) < 0 ? "" : `<span class="chev cab-tchev">${icons.chev}</span>`);
+  const subjectAttrs = (name) => (knownSubject(name) ? ` role="button" tabindex="0" data-cab="open" data-page="subject" data-arg="${subjectId(subjectKey(name))}"` : "");
+  const tapChev = (name) => (knownSubject(name) ? `<span class="chev cab-tchev">${icons.chev}</span>` : "");
 
   // Преподаватель из кабинета («Кузнецов Д. И.», «Кузнецов Д.И.» или полностью) → его страница в «Преподавателях»
   const teacherKey = (name) => { const w = String(name || "").toLowerCase().replace(/ё/g, "е").split(/[\s.]+/).filter(Boolean); return w.length ? `${w[0]}|${w.slice(1, 3).map((x) => x[0]).join("")}` : ""; };
@@ -461,9 +513,8 @@
   // имена через запятую — обычным текстом: из личного кабинета на страницу преподавателя не переходим
   const teacherLinks = (names) => String(names || "").split(/,\s*/).filter(Boolean).map((n) => esc(shortTeacher(n))).join(", ");
 
-  function subjectHTML(index) {
-    if (subjectsFor !== data) { subjectsCache = allSubjects(); subjectsFor = data; }
-    const entry = subjectsCache[index];
+  function subjectHTML(arg) {
+    const entry = findSubject(arg);
     if (!entry) return headerHTML("Дисциплина", true) + empty(icons.empty, "Дисциплина не найдена", "");
     const [key, name] = entry;
     const same = (n) => subjectKey(n) === key;
@@ -526,7 +577,7 @@
       const d = list[0].day, n = daysUntil(d);
       return `<h2 class="sec cab-sec${n < 0 ? " cab-past" : ""}">${d.getDate()} ${MONTHS_FULL[d.getMonth()]}, ${WD[d.getDay()]}<span class="cab-sec-note">${n < 0 ? "прошло" : esc(inDays(n))}</span></h2>
         <div class="list${n < 0 ? " cab-past" : ""}">${list.map((e) => {
-          const grade = grades.find((g) => g.subject === e.subject && g.result && isExam(e));
+          const grade = gradeFor(e, grades);
           return `<div class="item cab-plain cab-exam cab-tap"${subjectAttrs(e.subject)}><span class="cab-time">${esc((e.time || "—").split(/[–-]/)[0])}</span>
             <span class="body"><span class="nm cab-wrap">${esc(e.subject)}</span>
             <span class="sub cab-wrap">${[esc(e.room), teacherLinks(e.teacher)].filter(Boolean).join(" · ")}</span></span>
@@ -626,7 +677,7 @@
     if (i >= 0) return i + 1;
     const course = parseInt(profileFields().get("Курс"), 10);
     if (!course) return 0;
-    const m = new Date().getMonth();
+    const m = today().getMonth();
     return course * 2 - (m >= 8 || m === 0 ? 1 : 0);
   }
   const semesterNumbers = (text) => {
@@ -696,17 +747,22 @@
       const name = Math.max(0, col(s, "ФИО"));
       const flag = (r, c) => col(s, c) >= 0 && /^да$/i.test(String(r[col(s, c)] || ""));
       return s.rows.filter((r) => r[name]).map((r) => ({
-        name: r[name], captain: flag(r, "Староста"), me: flag(r, "Это вы"),
+        name: r[name], id: "", captain: flag(r, "Староста"), me: flag(r, "Это вы"),
         fields: s.columns.map((c, i) => [c, r[i]]).filter(([c, v], i) => i !== name && c && v && !MARKS.has(c)),
       }));
+    }).map((p, i, all) => {
+      // адрес человека — «p» и номер из ФИО; у полных тёзок — ещё порядковый номер среди них
+      const nth = all.slice(0, i).filter((x) => x.name === p.name).length;
+      return { ...p, id: `p${shortId(nth ? `${p.name}#${nth}` : p.name)}` };
     });
   }
+  const findPerson = (arg) => { const list = people(); return list.find((p) => p.id === arg) || (/^\d+$/.test(arg) ? list[+arg] : null); };
   function groupHTML() {
     const list = people();
     if (!list.length) return empty(icons.empty, "Список группы пуст", "");
     return `<label class="search">${icons.search}<input data-cab="search" type="search" placeholder="Поиск по фамилии" aria-label="Поиск по группе" autocomplete="off" value="${esc(searchText)}"></label>
       <h2 class="sec cab-sec">${list.length}\u00a0${plural(list.length, "человек", "человека", "человек")}</h2>
-      <div class="list" data-cab-people>${list.map((p, i) => `<button class="item cab-person" data-cab="open" data-page="group" data-arg="${i}" data-name="${esc(p.name.toLowerCase().replace(/ё/g, "е"))}">
+      <div class="list" data-cab-people>${list.map((p, i) => `<button class="item cab-person" data-cab="open" data-page="group" data-arg="${p.id}" data-name="${esc(p.name.toLowerCase().replace(/ё/g, "е"))}">
         <span class="av" style="--h:${hue(p.name)}" aria-hidden="true">${esc(initials(p.name))}</span><span class="body"><span class="nm">${esc(p.name)}</span>
         ${(() => { const get = (k) => (p.fields.find(([c]) => c === k) || [])[1];
           const sub = [p.me && "Это вы", p.captain && "Староста", get("Телефон"), get("День рождения")].filter(Boolean);
@@ -717,11 +773,10 @@
   function birthday(value) {
     const m = /^(\d{1,2})\.(\d{1,2})/.exec(String(value || ""));
     if (!m) return "";
-    const now = new Date(), y = now.getFullYear();
+    const now = today(), y = now.getFullYear();
     let next = new Date(y, +m[2] - 1, +m[1]);
-    const today = new Date(y, now.getMonth(), now.getDate());
-    if (next < today) next = new Date(y + 1, +m[2] - 1, +m[1]);
-    const days = Math.round((next - today) / 864e5);
+    if (next < now) next = new Date(y + 1, +m[2] - 1, +m[1]);
+    const days = Math.round((next - now) / 864e5);
     return days === 0 ? "сегодня 🎉" : days === 1 ? "завтра" : `через\u00a0${days}\u00a0${plural(days, "день", "дня", "дней")}`;
   }
   function fieldValue(label, value) {
@@ -730,8 +785,8 @@
     if (/рожден/i.test(label)) { const b = birthday(value); return `${esc(value)}${b ? `<span class="cab-sec-note"> · ${esc(b)}</span>` : ""}`; }
     return esc(value);
   }
-  function personHTML(index) {
-    const p = people()[index];
+  function personHTML(arg) {
+    const p = findPerson(arg);
     if (!p) return headerHTML("Моя группа", true) + empty(icons.empty, "Человек не найден", "");
     return headerHTML("Моя группа", true)
       + `<div class="tcard"><div class="av big" style="--h:${hue(p.name)}" aria-hidden="true">${esc(initials(p.name))}</div>
@@ -742,22 +797,25 @@
   }
 
   function ordersRows() {
-    return (sections("orders") || []).flatMap((s) => s.rows.map((r) => ({ date: r[col(s, "Дата")], number: r[col(s, "Номер приказа")], title: r[col(s, "Название")], text: r[col(s, "Содержание")] })));
+    // id — из содержания приказа: раскрытый приказ остаётся раскрытым, даже если после обновления сверху добавился новый
+    const seen = new Map();
+    return (sections("orders") || []).flatMap((s) => s.rows.map((r) => ({ date: r[col(s, "Дата")], number: r[col(s, "Номер приказа")], title: r[col(s, "Название")], text: r[col(s, "Содержание")] })))
+      .map((r) => { const base = shortId([r.date, r.number, r.title, r.text].join("|")), n = seen.get(base) || 0; seen.set(base, n + 1); return { ...r, id: n ? `${base}-${n}` : base }; });
   }
   // Приказ: нажатие раскрывает полный текст и кнопку «Скопировать»
   function ordersHTML() {
     const rows = ordersRows();
     if (!rows.length) return empty(icons.empty, "Приказов нет", "Здесь появятся приказы о переводе, стипендии и другие.");
-    return `<div class="list cab-gap">${rows.map((r, i) => {
-      const open = openOrders.has(i);
+    return `<div class="list cab-gap">${rows.map((r) => {
+      const open = openOrders.has(r.id);
       const meta = r.title && r.number && r.title.includes(r.number) ? "" : [r.number && `№ ${r.number}`, shortDate(r.date)].filter(Boolean).join(" · ");
       const more = r.text && r.text !== r.title;
       const head = `<span class="body"><span class="nm cab-wrap">${esc(r.title || r.text || "Приказ")}</span>
         ${meta ? `<span class="sub">${esc(meta)}</span>` : ""}
         ${more ? `<span class="sub cab-wrap cab-faint cab-otext">${esc(r.text)}</span>` : ""}</span>${more ? `<span class="chev cab-fold">${icons.chev}</span>` : ""}`;
       return `<div class="item cab-plain cab-order${more ? " cab-tap" : ""}${open ? " open" : ""}">
-        ${more ? `<div class="cab-ohead" role="button" tabindex="0" aria-expanded="${open}" data-cab="order" data-arg="${i}">${head}</div>` : `<div class="cab-ohead">${head}</div>`}
-        ${open && more ? `<span class="cab-oacts"><button class="cab-obtn" data-cab="copy" data-arg="${i}">${icons.copy}Скопировать</button></span>` : ""}</div>`;
+        ${more ? `<div class="cab-ohead" role="button" tabindex="0" aria-expanded="${open}" data-cab="order" data-arg="${r.id}">${head}</div>` : `<div class="cab-ohead">${head}</div>`}
+        ${open && more ? `<span class="cab-oacts"><button class="cab-obtn" data-cab="copy" data-arg="${r.id}">${icons.copy}Скопировать</button></span>` : ""}</div>`;
     }).join("")}</div>`;
   }
 
@@ -865,7 +923,7 @@
         }
         if (!form.isConnected || connection !== previous) return;
         setConnection({ address, key: result.key, url: endpoint(address) });
-        data = result.snapshot;
+        remember(result.snapshot);
         noteGrades();
         linkNotify();
         haptic("medium");
@@ -913,8 +971,8 @@
     }
     const requestedPage = page === "subject" || pages.some(([id]) => id === page) ? page : "home";
     const current = !data && loadError ? "home" : requestedPage;
-    root.innerHTML = current === "home" ? homeHTML() : current === "subject" ? (data ? subjectHTML(+pageArg) : headerHTML("Дисциплина", true) + `<div class="sk" style="height:220px;margin-top:22px"></div>`)
-      : current === "group" && pageArg !== "" ? personHTML(+pageArg) : sectionHTML(current);
+    root.innerHTML = current === "home" ? homeHTML() : current === "subject" ? (data ? subjectHTML(pageArg) : headerHTML("Дисциплина", true) + `<div class="sk" style="height:220px;margin-top:22px"></div>`)
+      : current === "group" && pageArg !== "" ? personHTML(pageArg) : sectionHTML(current);
     if (current === "home" && reauthenticating && data?.status === "expired") {
       const card = root.querySelector(".cab-warn") || root.querySelector(".tcard");
       card.after(connectionForm(connection));
@@ -943,18 +1001,21 @@
     request = controller;
     const timer = setTimeout(() => controller.abort(), 12000);
     try {
-      const next = await getSnapshot(thisConnection, controller.signal);
+      const next = await getSnapshot(thisConnection, controller.signal, data ? dataTag : "");
       if (connection !== thisConnection || request !== controller) return;
       const hadError = loadError;
       loadError = "";
-      if (JSON.stringify(data) !== JSON.stringify(next)) { data = next; noteGrades(); draw(); }
-      else if (hadError) setStatus();
+      if (!next.notModified && JSON.stringify(data) !== JSON.stringify(next.snapshot)) { remember(next.snapshot, next.etag); noteGrades(); draw(); }
+      else {
+        if (!next.notModified && next.etag !== dataTag) remember(next.snapshot, next.etag);
+        if (hadError) setStatus();
+      }
       linkNotify();
     } catch (error) {
       if (connection !== thisConnection || request !== controller) return;
       const redraw = (!data && !loadError) || (error.status === 401 && !!data);
       loadError = error.message;
-      if (error.status === 401) { data = null; gradeEvents = []; }
+      if (error.status === 401) { forget(); gradeEvents = []; }
       if (redraw) draw(); else setStatus();
     } finally {
       clearTimeout(timer);
@@ -1036,11 +1097,12 @@
         for (let i = 0; i < 30 && active(); i++) {
           await new Promise((r) => setTimeout(r, i ? 3000 : 1500));
           if (!active()) return;
-          const next = await getSnapshot(config, AbortSignal.timeout(10000)).catch(() => null);
+          const reply = await getSnapshot(config, AbortSignal.timeout(10000), data ? dataTag : "").catch(() => null);
           if (!active()) return;
+          const next = reply?.snapshot;
           if (next && (next.syncedAt !== before?.syncedAt || next.status !== before?.status)) {
             release();
-            data = next;
+            remember(next, reply.etag);
             noteGrades();
             draw();
             if (next.status === "expired") say("Вход в кабинет вуза истёк — войдите снова");
@@ -1122,11 +1184,11 @@
       if (p) { haptic("light"); writeJSON(scopedKey(meKey), p.name); draw(); say(`Готово: ${asShown(p.name)}`); }
     } else if (act === "order") {
       haptic("light");
-      const i = +el.dataset.arg;
-      if (openOrders.has(i)) openOrders.delete(i); else openOrders.add(i);
+      const id = el.dataset.arg;
+      if (openOrders.has(id)) openOrders.delete(id); else openOrders.add(id);
       draw();
     } else if (act === "copy") {
-      const r = ordersRows()[+el.dataset.arg];
+      const r = ordersRows().find((x) => x.id === el.dataset.arg);
       const text = r ? [r.title, r.number && !(r.title || "").includes(r.number) && `№ ${r.number} от ${r.date}`, r.text].filter(Boolean).join("\n") : "";
       const done = () => { haptic("light"); say("Скопировано"); };
       if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, () => say("Не удалось скопировать"));
@@ -1156,7 +1218,7 @@
         method: "POST", headers: { Authorization: `Bearer ${connection.key}`, "Content-Type": "application/json" },
         body: JSON.stringify({ label: "" }), credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", keepalive: true,
       }).catch(() => {});
-      for (const key of [eventsKey, knownKey, meKey, "cabinet-notify"]) {
+      for (const key of [eventsKey, knownKey, meKey, "cabinet-notify", snapKey]) {
         try { localStorage.removeItem(scopedKey(key)); } catch (e) { /* нет хранилища */ }
       }
       setConnection(null);
@@ -1171,7 +1233,7 @@
     feedItems: () => (connection ? gradeEvents.map((e) => ({ ts: e.ts, date: e.date, subject: e.subject, result: e.result, form: e.form, semester: e.semester })) : []),
     // target — состояние навигации приложения: «cab» — главный экран кабинета, «cab:grades» — раздел
     mount(container, target = "") {
-      const match = /^cab:(\w+)(?::(\d+))?$/.exec(String(target));
+      const match = /^cab:(\w+)(?::([\w-]+))?$/.exec(String(target));
       const next = match?.[1] || "home", arg = match?.[2] ?? "";
       if (root?.parentNode === container && root.isConnected && next === page && arg === pageArg) return;
       page = next;

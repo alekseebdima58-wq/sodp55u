@@ -6,7 +6,7 @@ import { collectCabinet, isSessionEvent, openPortal, readExamFilterEvents, readS
 const login = process.env.LK_LOGIN;
 const password = process.env.LK_PASSWORD;
 if (!login || !password) {
-  console.error('Укажи LK_LOGIN и LK_PASSWORD');
+  console.error('Укажите LK_LOGIN и LK_PASSWORD');
   process.exit(2);
 }
 

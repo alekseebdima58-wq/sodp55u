@@ -45,7 +45,7 @@ export function checkRelay(value, hosts = (process.env.CABINET_RELAY_HOSTS || 'n
 
 // Что изменилось в кабинете с прошлого обновления: новые оценки и новые или перенесённые события сессии.
 // Первое обновление (прошлых данных нет) ничего не присылает.
-export function cabinetEvents(before, after) {
+export function cabinetEvents(before, after, now = Date.now()) {
   const events = [];
   const col = (section, name) => section.columns.indexOf(name);
   const grades = sections => new Map((sections || []).flatMap(section => section.rows.map(row => {
@@ -58,17 +58,35 @@ export function cabinetEvents(before, after) {
       if (grade.r && old.get(key)?.r !== grade.r) events.push({ k: 'grade', s: clip(grade.s), r: clip(grade.r, 40), f: clip(grade.f, 40), m: clip(grade.m, 40), d: clip(grade.d, 20) });
     }
   }
-  const session = sections => new Map((sections || []).flatMap(section => section.rows.map(row => {
-    const [d, t, s, v, a] = row;
-    return [`${s}|${v}`, { s, v, d, t, a }];
-  })));
+  const session = sections => {
+    const grouped = new Map();
+    for (const section of sections) for (const [d, t, s, v, a] of section.rows) {
+      const key = JSON.stringify([s, v]);
+      if (!grouped.has(key)) grouped.set(key, []);
+      grouped.get(key).push({ s, v, d, t, a });
+    }
+    return grouped;
+  };
+  // Прошедшие события не присылаем: после смены формата (фильтр «Экзамены» сайта, новые виды) в сессии могут
+  // впервые появиться уже прошедшие события — это не новость.
+  const dayKey = value => { const m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(String(value || '').trim()); return m ? `${m[3]}${m[2].padStart(2, '0')}${m[1].padStart(2, '0')}` : ''; };
+  const today = dayKey(new Date(now + 4 * 3600e3).toISOString().slice(0, 10).split('-').reverse().join('.'));
   if (Array.isArray(before?.session) && Array.isArray(after?.session)) {
     const old = session(before.session);
-    for (const [key, item] of session(after.session)) {
-      const was = old.get(key);
-      if (was && was.d === item.d && was.t === item.t && was.a === item.a) continue;
-      const moved = was ? [was.d, was.t, was.a].filter(Boolean).join(' · ') : '';
-      events.push({ k: 'exam', s: clip(item.s), v: clip(item.v, 40), d: clip(item.d, 20), t: clip(item.t, 20), a: clip(item.a, 80), ...(moved ? { o: clip(moved, 120) } : {}) });
+    for (const [key, items] of session(after.session)) {
+      const previous = old.get(key) ?? [];
+      const changed = items.filter(item => {
+        const exact = previous.findIndex(was => was.d === item.d && was.t === item.t && was.a === item.a);
+        if (exact < 0) return true;
+        previous.splice(exact, 1);
+        return false;
+      });
+      // Если осталось несколько вариантов, прежнее время нельзя надёжно определить.
+      const moved = changed.length === 1 && previous.length === 1 ? [previous[0].d, previous[0].t, previous[0].a].filter(Boolean).join(' · ') : '';
+      for (const item of changed) {
+        if (dayKey(item.d) && dayKey(item.d) < today) continue;
+        events.push({ k: 'exam', s: clip(item.s), v: clip(item.v, 40), d: clip(item.d, 20), t: clip(item.t, 20), a: clip(item.a, 80), ...(moved ? { o: clip(moved, 120) } : {}) });
+      }
     }
   }
   return events.slice(0, 20);
@@ -77,6 +95,6 @@ export function cabinetEvents(before, after) {
 export async function sendToBot(notify, items, { fetch: send = globalThis.fetch, now = Date.now() } = {}) {
   const relay = checkRelay(notify?.relay);
   if (!relay || !/^[0-9a-f]{64}$/.test(notify?.label || '') || !items.length) return false;
-  const response = await send(relay, { method: 'POST', body: JSON.stringify(buildBotMessage(notify.label, items, now)), signal: AbortSignal.timeout(15000) });
+  const response = await send(relay, { method: 'POST', redirect: 'error', body: JSON.stringify(buildBotMessage(notify.label, items, now)), signal: AbortSignal.timeout(15000) });
   return response.ok;
 }

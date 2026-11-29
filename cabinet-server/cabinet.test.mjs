@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve, sep } from 'node:path';
@@ -9,8 +10,8 @@ import test from 'node:test';
 import { chromium } from 'playwright';
 import { createMockPortal } from './mock-portal.mjs';
 import { cabinetEvents, checkRelay, sendToBot } from './notify.mjs';
-import { collectCabinet, openPortal, SessionExpired, signInToPortal, SignInFailed } from './portal.mjs';
-import { dueAccounts, makeApi, manualRefreshInterval, refreshInterval, refreshIntervalAt, retryDelay, scheduleSync, signInLimiter, syncAll } from './server.mjs';
+import { collectCabinet, mergeGroup, openPortal, SessionExpired, signInToPortal, SignInFailed } from './portal.mjs';
+import { dueAccounts, makeApi, manualRefreshInterval, refreshInterval, refreshIntervalAt, retryDelay, retryDelays, scheduleSync, signInLimiter, syncAll } from './server.mjs';
 import { openStore } from './state.mjs';
 
 const indexFile = fileURLToPath(new URL('../', import.meta.url));
@@ -89,48 +90,47 @@ async function savedKey(page) {
 async function saveMockup(browser, appUrl, directory) {
   await mkdir(directory, { recursive: true });
   const columns = ['Дисциплина', 'Форма контроля', 'Дата', 'Результат'];
-  // Вымышленные данные для демонстрационных скриншотов.
   const snapshot = {
     version: 1, status: 'ready', syncedAt: '2026-11-19T05:42:00Z',
     sections: { grades: [
       { title: '3 семестр', columns, rows: [
-        ['Дисциплина 1', 'Экзамен', '17.11.2026', 'Отлично'],
-        ['Дисциплина 2', 'Экзамен', '15.11.2026', 'Хорошо'],
-        ['Дисциплина 3', 'Зачёт', '13.11.2026', 'Зачтено'],
+        ['Рельсовые цепи', 'Экзамен', '18.11.2026', 'Отлично'],
+        ['Электрические машины', 'Экзамен', '16.11.2026', 'Хорошо'],
+        ['Теория передачи сигналов', 'Зачёт', '14.11.2026', 'Зачтено'],
       ] },
       { title: '2 семестр', columns, rows: [
-        ['Дисциплина 5', 'Экзамен', '24.06.2026', 'Отлично'],
-        ['Дисциплина 6', 'Экзамен', '19.06.2026', 'Хорошо'],
+        ['Электротехника', 'Экзамен', '25.06.2026', 'Отлично'],
+        ['Математика', 'Экзамен', '20.06.2026', 'Хорошо'],
       ] },
     ],
     orders: [{ columns: ['Дата', 'Номер приказа', 'Название', 'Содержание'], rows: [
-      ['03.09.2026', 'ДЕМО-201', 'Демонстрационный перевод', 'Пример текста о переводе.'],
-      ['21.08.2025', 'ДЕМО-202', 'Демонстрационное зачисление', 'Пример текста о зачислении.'],
+      ['03.09.2026', '104-У', 'О переводе на следующий курс', 'Перевод на второй курс с 1 сентября.'],
+      ['21.08.2025', '182-У', 'О зачислении', 'Зачисление на очную форму обучения.'],
     ] }],
     plan: [{ columns: ['Индекс', 'Дисциплина', 'Часы', 'Период', 'Вид контроля'], rows: [
-      ['Б1.О.12', 'Дисциплина 1', '108', '3 семестр', 'Экзамен'],
-      ['Б1.О.13', 'Дисциплина 2', '144', '3 семестр', 'Экзамен'],
-      ['Б1.В.04', 'Дисциплина 3', '72', '3 семестр', 'Зачёт'],
-      ['Б1.О.15', 'Дисциплина 4', '72', '4 семестр', 'Зачёт'],
+      ['Б1.О.12', 'Рельсовые цепи', '108', '3 семестр', 'Экзамен'],
+      ['Б1.О.13', 'Электрические машины', '144', '3 семестр', 'Экзамен'],
+      ['Б1.В.04', 'Теория передачи сигналов', '72', '3 семестр', 'Зачёт'],
+      ['Б1.О.15', 'Метрология и стандартизация', '72', '4 семестр', 'Зачёт'],
     ] }],
     trajectory: [
       { title: '2026/2027 (зимний)', columns: ['Дисциплина', 'Контроль, нагрузка и статус'], rows: [
-        ['Дисциплина 1', 'Экзамен · 108 ч. · 3 з. е.'],
-        ['Дисциплина 3', 'Зачёт · 72 ч. · 2 з. е.'],
+        ['Рельсовые цепи', 'Экзамен · 108 ч. · 3 з. е.'],
+        ['Теория передачи сигналов', 'Зачёт · 72 ч. · 2 з. е.'],
         ['Статус семестра', 'Обучение продолжается'],
       ] },
       { title: '2025/2026 (летний)', columns: ['Дисциплина', 'Контроль, нагрузка и статус'], rows: [
-        ['Дисциплина 5', 'Экзамен · 108 ч. · 3 з. е.'],
+        ['Электротехника', 'Экзамен · 108 ч. · 3 з. е.'],
         ['Статус семестра', 'Курс полностью пройден'],
       ] },
     ],
     profile: [{ columns: ['Поле', 'Значение'], rows: [
-      ['Имя', 'Учебный профиль'], ['Группа', 'ДЕМО-00'], ['Курс', '2'],
-      ['Направление подготовки', 'Демонстрационная программа'], ['Форма обучения', 'Очная'],
+      ['Имя', 'Иван Соколов'], ['Группа', 'СОДП-00у'], ['Курс', '2'],
+      ['Направление подготовки', 'Системы обеспечения движения поездов'], ['Форма обучения', 'Очная'],
     ] }],
     group: [{ columns: ['ФИО'], rows: [
-      ['Участник 1'], ['Участник 2'], ['Участник 3'],
-      ['Участник 4'], ['Участник 5'], ['Участник 6'],
+      ['Алексеева Анна Игоревна'], ['Белов Максим Олегович'], ['Данилова Софья Павловна'],
+      ['Ковалёв Артём Денисович'], ['Соколов Иван Сергеевич'], ['Федорова Полина Андреевна'],
     ] }],
     },
   };
@@ -161,16 +161,16 @@ async function saveMockup(browser, appUrl, directory) {
       await page.getByRole('heading', { name: 'Вход', exact: true }).waitFor();
       if (colorScheme === 'dark') await capture('cabinet-connect');
       await enterCredentials(page, 'demo', 'fictional-password');
-      await page.locator('.cab-card').getByText('Учебный профиль', { exact: true }).waitFor();
-      await page.locator('.cab-card').getByText('ДЕМО-00 · 2 курс', { exact: true }).waitFor();
+      await page.locator('.cab-card').getByText('Иван Соколов', { exact: true }).waitFor();
+      await page.locator('.cab-card').getByText('СОДП-00у · 2 курс', { exact: true }).waitFor();
       await capture(`cabinet-${colorScheme}`);
       if (colorScheme === 'dark') {
         for (const [id, filename, sample] of [
-          ['grades', 'cabinet-grades', 'Дисциплина 1'],
-          ['orders', 'cabinet-orders', 'Демонстрационный перевод'],
-          ['plan', 'cabinet-plan', 'Дисциплина 1'],
-          ['trajectory', 'cabinet-trajectory', '2026/2027 (зимний)'],
-          ['group', 'cabinet-group', 'Участник 3'],
+          ['grades', 'cabinet-grades', 'Рельсовые цепи'],
+          ['orders', 'cabinet-orders', 'О переводе на следующий курс'],
+          ['plan', 'cabinet-plan', 'Метрология и стандартизация'],
+          ['trajectory', 'cabinet-trajectory', 'Обучение продолжается'],
+          ['group', 'cabinet-group', 'Данилова Софья Павловна'],
         ]) {
           await open(id);
           await page.getByText(sample, { exact: true }).first().waitFor();
@@ -178,7 +178,7 @@ async function saveMockup(browser, appUrl, directory) {
           await back();
         }
         await page.locator('.cab-card').click();
-        await page.getByText('Демонстрационная программа', { exact: true }).waitFor();
+        await page.getByText('Системы обеспечения движения поездов', { exact: true }).waitFor();
         await capture('cabinet-profile');
         await back();
         expired = true;
@@ -243,7 +243,8 @@ test('сайт вуза не ответил — повтор через 15 ми�
   const minutes = m => m * 60 * 1000;
   assert.equal(retryDelay(1, Date.parse('2026-11-05T10:00:00Z')), minutes(15));
   assert.equal(retryDelay(3, Date.parse('2026-11-05T10:00:00Z')), minutes(60));
-  assert.equal(retryDelay(9, Date.parse('2026-11-05T10:00:00Z')), minutes(240));
+  assert.equal(retryDelay(5, Date.parse('2026-11-05T10:00:00Z')), minutes(240));
+  assert.equal(retryDelay(9, Date.parse('2026-11-05T10:00:00Z')), refreshInterval, 'повторы кончились — обычный срок');
   assert.equal(retryDelay(9, Date.parse('2026-12-05T10:00:00Z')), minutes(240), 'в сессию тоже не чаще обычных 4 часов');
 
   const path = await mkdtemp(join(tmpdir(), 'sodp55u-retry-'));
@@ -335,10 +336,10 @@ test('портал: вход с «Запомнить меня», разделы,
   const cell = (who, column) => group.rows.find(row => row[0] === who)?.[group.columns.indexOf(column)];
   assert.deepEqual(group.rows.map(row => row[0]), ['Участник А', 'Сосед А', 'Староста А'], 'староста — из своего окна');
   assert.equal(cell('Участник А', 'День рождения'), '01.01', 'дата из таблицы');
-  assert.equal(cell('Сосед А', 'День рождения'), '14.02.2001', 'дата — из окна, если человек её не скрыл');
-  assert.equal(cell('Участник А', 'Телефон'), '+1 202 555-0101');
+  assert.equal(cell('Сосед А', 'День рождения'), '15.03.2004', 'дата — из окна, если человек её не скрыл');
+  assert.equal(cell('Участник А', 'Телефон'), '+7 900 000-00-01');
   assert.equal(cell('Сосед А', 'Телефон'), '', '«-» на сайте — пусто');
-  assert.equal(cell('Участник А', 'Направление подготовки'), 'Демонстрационная программа');
+  assert.equal(cell('Участник А', 'Направление подготовки'), '23.05.05 Автоматика и телемеханика');
   assert.equal(cell('Староста А', 'Староста'), 'да');
   assert.equal(cell('Участник А', 'Это вы'), 'да', 'себя узнаём по личному номеру');
   assert.equal(cell('Сосед А', 'Это вы'), '');
@@ -350,7 +351,7 @@ test('портал: вход с «Запомнить меня», разделы,
   assert.equal(sections.session[0].rows.length, 9);
   assert(sections.session[0].rows.every(row => /Консультация|Экзамен|Зачет|Защита/.test(row[3])), 'лекции в сессию не попадают');
   assert.equal(sections.session[0].rows.filter(row => row[3] === 'Защита отчета').length, 3, 'событие, отмеченное фильтром сайта «Экзамены», — в сессии, хоть по названию его не узнать');
-  assert.deepEqual(sections.session[0].rows[1].slice(1), ['08:30–12:00', sections.session[0].rows[1][2], sections.session[0].rows[1][3], 'ауд. 9901 · Учебный макет 1', 'Примеров Е. М.']);
+  assert.deepEqual(sections.session[0].rows[1].slice(1), ['08:30–12:00', sections.session[0].rows[1][2], sections.session[0].rows[1][3], 'ауд. 1206 · Корпус 1', 'Тарасов Е. М.']);
   assert.equal(new Set(sections.session[0].rows.map(row => row[0].slice(3))).size, 3, 'три разных месяца');
   assert.deepEqual(sections.trajectory.map(section => section.title), ['2025/2026 (зимний)', '2025/2026 (летний)', '2026/2027 (зимний)']);
   // Все дисциплины семестра, а не только первая: на сайте они идут плоским списком с разделителями
@@ -364,6 +365,25 @@ test('портал: вход с «Запомнить меня», разделы,
     'trajectory-semester-disciplines:set-semester-key', 'trajectory-semester-disciplines:set-semester',
     'trajectory-semester-disciplines:set-controll-action-types', 'trajectory-semester-disciplines:set-selected-year',
   ]);
+
+  // Сайт ответил 419 на окна одногруппников (устаревшая страница): раздел «группа» остаётся таблицей,
+  // а подключение НЕ считается истёкшим — раньше любой 419 Livewire сбрасывал вход целиком
+  portal.failLivewire('dashboard.group-mates-section');
+  const stale = await collectCabinet(openPortal({ ...options, cookies: client.cookies() }), identity);
+  assert.deepEqual(stale.sections.group[0].rows.map(row => row[0]), ['Участник А', 'Сосед А']);
+  portal.failLivewire('dashboard.group-mates-section', false);
+
+  // Сведения об одногруппниках не чаще раза в 3 дня: в следующее обновление берутся из прошлой копии, окна не открываются
+  assert(sections.group[0].detailsAt, 'время запроса сведений сохранено');
+  const opened = () => portal.livewireCalls.filter(call => call.name === 'dashboard.group-mates-section').length;
+  const before = opened();
+  const t0 = Date.parse(sections.group[0].detailsAt);
+  const cached = await collectCabinet(openPortal({ ...options, cookies: client.cookies() }), identity, { previous: sections, now: t0 + 60 * 60 * 1000 });
+  assert.equal(opened(), before, 'окна одногруппников не запрашивались');
+  assert.deepEqual(cached.sections.group[0].rows, sections.group[0].rows, 'сведения на месте');
+  const expired = await collectCabinet(openPortal({ ...options, cookies: client.cookies() }), identity, { previous: sections, now: t0 + 4 * 24 * 60 * 60 * 1000 });
+  assert(opened() > before, 'через 3 дня — запросили заново');
+  assert.equal(expired.sections.group[0].rows.length, sections.group[0].rows.length);
 
   // Прошло больше двух часов: сессия истекла, сайт пускает по «Запомнить меня» и выдаёт новую сессию
   portal.expireSessions();
@@ -424,6 +444,7 @@ test('обновление свайпом: каждый раз сразу на �
 
   // Пока обновление идёт, второе параллельно не запускается
   let release; const gate = new Promise(r => (release = r));
+  clock += 10 * 1000;   // хоть через 10 секунд — снова на сайт: ограничения по времени нет
   hold = gate;
   assert.equal((await call('refresh', { method: 'POST', headers: auth })).status, 202);
   assert.equal((await call('refresh', { method: 'POST', headers: auth })).status, 202);
@@ -520,10 +541,10 @@ test('уведомления: что считается изменением', (
   assert.deepEqual(cabinetEvents({ grades: g([['Физика', 'Экзамен', '', '']]) }, { grades: g([['Физика', 'Экзамен', '', '']]) }), [], 'оценки ещё нет');
   assert.equal(cabinetEvents({ grades: g([['Физика', 'Экзамен', '', '']]) }, { grades: g([['Физика', 'Экзамен', '10.01.2027', 'Хорошо']]) })[0].r, 'Хорошо');
   assert.equal(cabinetEvents({ grades: g([['Физика', 'Экзамен', '', 'Неудовлетворительно']]) }, { grades: g([['Физика', 'Экзамен', '', 'Удовлетворительно']]) })[0].r, 'Удовлетворительно', 'пересдача');
-  const exam = ['10.01.2027', '08:30–12:00', 'Физика', 'Экзамен', 'ауд. 9901', ''];
+  const exam = ['10.01.2027', '08:30–12:00', 'Физика', 'Экзамен', 'ауд. 1206', ''];
   assert.deepEqual(cabinetEvents({ session: e([exam]) }, { session: e([exam]) }), []);
   assert.equal(cabinetEvents({ session: e([]) }, { session: e([exam]) })[0].o, undefined, 'новый экзамен');
-  assert.equal(cabinetEvents({ session: e([exam]) }, { session: e([[...exam.slice(0, 4), 'ауд. 9902', '']]) })[0].o, '10.01.2027 · 08:30–12:00 · ауд. 9901', 'перенос');
+  assert.equal(cabinetEvents({ session: e([exam]) }, { session: e([[...exam.slice(0, 4), 'ауд. 2303', '']]) })[0].o, '10.01.2027 · 08:30–12:00 · ауд. 1206', 'перенос');
   assert.equal(checkRelay('https://ntfy.sh/sodp55u-0123456789abcdef', ['ntfy.sh']), 'https://ntfy.sh/sodp55u-0123456789abcdef');
   for (const bad of ['http://ntfy.sh/sodp55u-0123456789abcdef', 'https://ntfy.sh/a', 'https://ntfy.sh/sodp55u-0123456789abcdef?x=1', 'https://example.com/sodp55u-0123456789abcdef', 'https://user@ntfy.sh/sodp55u-0123456789abcdef']) {
     assert.equal(checkRelay(bad, ['ntfy.sh']), null, bad);
@@ -619,8 +640,8 @@ test('вход по паролю, повторный вход и синхрон�
   // все приказы: и без «Содержания» (ячейки нет), и с обрезанным текстом — целиком
   assert.deepEqual(a.sections.orders[0].rows, [
     ['01.11.2026', 'ТЕСТ-А', 'Приказ', 'Содержание'],
-    ['12.03.2030', 'ТЕСТ-101', 'Тестовый приказ', 'по результатам проверки демонстрационной записи в тестовом журнале'],
-    ['18.02.2030', 'ТЕСТ-102', 'Тестовый приказ без содержания', ''],
+    ['21.10.2024', '1360/4', 'Сборный приказ', 'в связи с призывом в ряды Вооруженных Сил Российской Федерации'],
+    ['09.08.2024', '928/4', 'Приказ о зачислении', ''],
   ]);
   assert.equal(a.sections.trajectory.length, 3);
   assert.equal(a.sections.trajectory[1].rows[0][0], 'Предмет А 1');
@@ -717,4 +738,187 @@ test('вход по паролю, повторный вход и синхрон�
   assert.equal((await read(alice.key)).status, 401);
   assert.equal((await read(bob.key)).status, 200);
   if (process.env.CABINET_MOCKUP_DIR) await saveMockup(browser, appUrl, process.env.CABINET_MOCKUP_DIR);
+});
+
+test('однофамильцы-тёзки в группе и староста в общем списке', () => {
+  const base = [{ title: '', columns: ['ФИО'], rows: [['Иванов Иван Иванович'], ['Иванов Иван Иванович'], ['Петрова Анна']] }];
+  const mate = (pn, extra = {}) => ({ full_name: 'Иванов Иван Иванович', personal_number: pn, mobile_phone: '-', status: 'активный', ...extra });
+  const [group] = mergeGroup(base, [mate('1', { mobile_phone: '+7 1' }), mate('2', { mobile_phone: '+7 2', captain: true }),
+    { full_name: 'Петрова  Анна', personal_number: '3', mobile_phone: '+7 3' }], undefined, undefined);
+  const phone = group.columns.indexOf('Телефон'), captain = group.columns.indexOf('Староста');
+  // Полные тёзки: по ФИО не понять, где чьи сведения, — не подставляем никому, чем перепутать
+  assert.deepEqual(group.rows.map(row => row[phone]), ['', '', '+7 3'], 'тёзкам — без чужих сведений; лишние пробелы в ФИО не мешают');
+  assert.equal(group.rows.length, 3, 'никого не задвоили');
+});
+
+test('повторы после ошибки кончаются — дальше обычный срок; ручное обновление без ограничения по времени', () => {
+  const time = Date.parse('2026-11-05T10:00:00Z');
+  assert.equal(retryDelay(retryDelays.length, time), retryDelays.at(-1));
+  assert.equal(retryDelay(retryDelays.length + 1, time), refreshInterval, 'раздел сломан надолго — не долбим сайт каждые 4 часа');
+  assert.equal(manualRefreshInterval, 0);
+});
+
+test('уведомления о сессии: прошедшее не присылаем, две консультации одного предмета не путаем', () => {
+  const e = rows => [{ columns: ['Дата', 'Время', 'Дисциплина', 'Вид', 'Аудитория', 'Преподаватель'], rows }];
+  const now = Date.parse('2026-12-20T10:00:00Z');
+  const c1 = ['10.01.2027', '10:00', 'Физика', 'Консультация', 'ауд. 1', ''], c2 = ['14.01.2027', '10:00', 'Физика', 'Консультация', 'ауд. 1', ''];
+  assert.deepEqual(cabinetEvents({ session: e([c1, c2]) }, { session: e([c2, c1]) }, now), [], 'порядок строк не важен');
+  assert.deepEqual(cabinetEvents({ session: e([]) }, { session: e([['01.12.2026', '10:00', 'Химия', 'Экзамен', '', '']]) }, now), [], 'прошедший экзамен — не новость');
+  const added = cabinetEvents({ session: e([c1]) }, { session: e([c1, c2]) }, now);
+  assert.equal(added.length, 1);
+  assert.equal(added[0].d, '14.01.2027');
+  assert.equal(added[0].o, undefined, 'добавилась вторая — это новое событие, не перенос первой');
+  const moved = cabinetEvents({ session: e([c1]) }, { session: e([['11.01.2027', '10:00', 'Физика', 'Консультация', 'ауд. 1', '']]) }, now);
+  assert.equal(moved[0].o, '10.01.2027 · 10:00 · ауд. 1', 'перенос');
+});
+
+test('сессии на диске зашифрованы ключом вне каталога данных', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'sodp55u-cabinet-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const dir = join(root, 'state'), keyFile = join(root, 'keys', 'state.key');
+  const store = await openStore(dir, { keyFile });
+  const secret = 'секрет-cookie-remember';
+  const browserState = { cookies: [{ name: 'remember_web_x', value: secret }], origins: [] };
+  const { id, key } = await store.create('identity-1', browserState);
+  const account = await store.findByKey(key);
+  await store.saveSession(account, { browserState, snapshot: { version: 1, status: 'ready', syncedAt: null, sections: { group: [{ columns: ['ФИО', 'Телефон'], rows: [['Тест Тестович', '+7 900 000-00-00']] }] } } });
+  const file = join(dir, id, `${account.generation}.json`);
+  const raw = await readFile(file, 'utf8');
+  assert(!raw.includes(secret) && !raw.includes('Тест Тестович') && !raw.includes('+7 900'), 'на диске нет cookie и данных группы');
+  assert.equal(JSON.parse(raw).enc, 'aes-256-gcm');
+  assert.equal(((await stat(keyFile)).mode & 0o777), 0o600);
+  // перезапуск с тем же ключом читает всё
+  const again = await openStore(dir, { keyFile });
+  assert.equal((await again.session(account)).browserState.cookies[0].value, secret);
+  // чужой ключ — сервер не стартует; ключ потерян — новый молча не создаётся
+  const otherKey = join(root, 'other.key');
+  await writeFile(otherKey, randomBytes(32).toString('base64url'));
+  await assert.rejects(openStore(dir, { keyFile: otherKey }), /не подходит/);
+  await assert.rejects(openStore(dir, { keyFile: join(root, 'missing.key') }), /Не найден ключ/);
+  await assert.rejects(openStore(dir, { keyFile: join(dir, 'state.key') }), /вне каталога/);
+  // файл одного подключения, подложенный другому, не открывается
+  const second = await store.create('identity-2', browserState);
+  const other = await store.findByKey(second.key);
+  await writeFile(join(dir, other.id, `${other.generation}.json`), raw);
+  assert.equal((await store.session(other)).snapshot.status, 'expired');
+  // сессия прежней версии (открытым текстом) шифруется при запуске
+  await writeFile(join(dir, other.id, `${other.generation}.json`), JSON.stringify({ browserState, snapshot: { version: 1, status: 'ready', syncedAt: null, sections: {} } }));
+  const migrated = await openStore(dir, { keyFile });
+  assert(!(await readFile(join(dir, other.id, `${other.generation}.json`), 'utf8')).includes(secret));
+  assert.equal((await migrated.session(other)).browserState.cookies[0].value, secret);
+});
+
+test('снимок с ETag: без изменений — 304 без тела', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'sodp55u-cabinet-'));
+  const origin = 'https://app.example';
+  const store = await openStore(join(root, 'state'), { keyFile: join(root, 'state.key') });
+  const api = makeApi(store, new Set([origin]), {});
+  t.after(async () => { await new Promise(done => api.close(done)); await rm(root, { recursive: true, force: true }); });
+  const url = `${await address(api)}/cabinet/v1/snapshot`;
+  const { key } = await store.create('identity', { cookies: [], origins: [] });
+  const account = await store.findByKey(key);
+  const snapshot = { version: 1, status: 'ready', syncedAt: '2026-11-19T05:00:00Z', sections: { grades: [] } };
+  await store.saveSession(account, { browserState: { cookies: [], origins: [] }, snapshot });
+  const get = (headers = {}) => fetch(url, { headers: { Authorization: `Bearer ${key}`, Origin: origin, ...headers } });
+  const first = await get();
+  const etag = first.headers.get('etag');
+  assert.equal(first.status, 200);
+  assert.match(etag, /^"[\w-]{27}"$/);
+  assert.equal(first.headers.get('access-control-expose-headers'), 'ETag');
+  assert.deepEqual(await first.json(), snapshot);
+  const same = await get({ 'If-None-Match': etag });
+  assert.equal(same.status, 304);
+  assert.equal(await same.text(), '');
+  assert.equal((await get({ 'If-None-Match': `"other", W/${etag}` })).status, 304);
+  await store.saveSession(account, { browserState: { cookies: [], origins: [] }, snapshot: { ...snapshot, syncedAt: '2026-11-20T05:00:00Z' } });
+  const changed = await get({ 'If-None-Match': etag });
+  assert.equal(changed.status, 200);
+  assert.notEqual(changed.headers.get('etag'), etag);
+  assert.equal((await fetch(url, { headers: { 'If-None-Match': etag, Origin: origin } })).status, 401, 'без ключа метка ничего не открывает');
+  const preflight = await fetch(url, { method: 'OPTIONS', headers: { Origin: origin, 'Access-Control-Request-Headers': 'authorization, if-none-match' } });
+  assert.match(preflight.headers.get('access-control-allow-headers'), /If-None-Match/);
+});
+
+test('PWA: кабинет без сети, постоянные адреса, оценка у экзамена, дни по Самаре', { timeout: 60000 }, async t => {
+  const app = staticApp(resolve(indexFile));
+  const appUrl = await address(app);
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); await new Promise(done => app.close(done)); });
+  const grades = { title: '3 семестр', columns: ['Дисциплина', 'Форма контроля', 'Дата', 'Результат'], rows: [
+    ['Рельсовые цепи', 'Зачёт', '18.06.2026', 'Зачтено'],             // прошлый семестр — к новому экзамену не относится
+    ['Электрические машины', 'Экзамен', '16.11.2026', 'Хорошо'],
+  ] };
+  const session = { columns: ['Дата', 'Время', 'Дисциплина', 'Вид', 'Аудитория', 'Преподаватель'], rows: [
+    ['16.11.2026', '09:00', 'Электрические машины', 'Экзамен', 'ауд. 1', ''],
+    ['21.11.2026', '09:00', 'Рельсовые цепи', 'Экзамен', 'ауд. 2', ''],
+  ] };
+  const group = names => [{ columns: ['ФИО'], rows: names.map(name => [name]) }];
+  let snapshot = {
+    version: 1, status: 'ready', syncedAt: '2026-11-19T05:42:00Z',
+    sections: { grades: [grades], session: [session], profile: [{ columns: ['Поле', 'Значение'], rows: [['Имя', 'Иван Соколов'], ['Группа', 'СОДП-00у']] }],
+      group: group(['Белов Максим Олегович', 'Данилова Софья Павловна']), orders: [], plan: [], trajectory: [] },
+  };
+  const etagOf = () => `"${Buffer.from(JSON.stringify(snapshot)).toString('base64url').slice(-20)}"`;
+  let offline = false, conditional = 0;
+  // телефон в Лос-Анджелесе; в Самаре уже 20 ноября, 02:00 — там 19-е
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', timezoneId: 'America/Los_Angeles' });
+  t.after(() => context.close());
+  await context.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== appUrl) return route.abort();
+    if (url.pathname === '/cabinet-config.json') return route.fulfill({ json: { server: appUrl } });
+    if (url.pathname.startsWith('/cabinet/v1/') && offline) return route.abort('internetdisconnected');
+    if (url.pathname === '/cabinet/v1/login') return route.fulfill({ json: { key: `sc_00000000-0000-0000-0000-000000000000.${'a'.repeat(43)}`, snapshot } });
+    if (url.pathname === '/cabinet/v1/notify') return route.fulfill({ json: { notify: true } });
+    if (url.pathname === '/cabinet/v1/snapshot') {
+      if (route.request().headers()['if-none-match'] === etagOf()) { conditional++; return route.fulfill({ status: 304, headers: { ETag: etagOf() } }); }
+      return route.fulfill({ json: snapshot, headers: { ETag: etagOf() } });
+    }
+    return route.continue();
+  });
+  const page = await context.newPage();
+  const openCabinet = async () => {
+    await page.goto(`${appUrl}/?now=2026-11-20T02:00`);
+    await page.getByRole('button', { name: 'Личный кабинет', exact: true }).click();
+  };
+  await openCabinet();
+  await enterCredentials(page, 'demo', 'fictional-password');
+  await page.locator('.cab-card').getByText('Иван Соколов', { exact: true }).waitFor();
+
+  // Сессия: «завтра» по Самаре; у нового экзамена — вид контроля, а не зачёт прошлого семестра
+  await page.locator('.cabinet .item[data-page="session"]').click();
+  await page.locator('.cab-sec', { hasText: '21 ноября' }).getByText('завтра', { exact: true }).waitFor();
+  const row = name => page.locator('.cab-exam', { hasText: name }).locator('.cab-mark');
+  assert.equal(await row('Рельсовые цепи').textContent(), 'Экзамен');
+  assert.equal(await row('Электрические машины').textContent(), 'Хорошо');
+  // адрес дисциплины — постоянный, не номер в списке
+  assert.match(await page.locator('.cab-exam', { hasText: 'Рельсовые цепи' }).getAttribute('data-arg'), /^s[0-9a-z]+$/);
+  await page.getByRole('button', { name: 'Назад' }).click();
+
+  // Карточка одногруппника остаётся той же, когда в списке группы кто-то появился выше
+  await page.locator('.cabinet .item[data-page="group"]').click();
+  await page.locator('.cab-person', { hasText: 'Данилова' }).click();
+  await page.locator('.tcard').getByText('Данилова Софья Павловна', { exact: true }).waitFor();
+  snapshot = { ...snapshot, syncedAt: '2026-11-19T06:00:00Z', sections: { ...snapshot.sections, group: group(['Алексеева Анна Игоревна', 'Белов Максим Олегович', 'Данилова Софья Павловна']) } };
+  await page.evaluate(() => window.studentCabinet.reload());
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find(k => k.startsWith('cabinet-snapshot:')))).snapshot.syncedAt === '2026-11-19T06:00:00Z');
+  assert.equal(await page.locator('.tcard .nm').first().textContent(), 'Данилова Софья Павловна');
+
+  // Повторный запрос с той же копией — 304, данные на месте
+  await page.evaluate(() => window.studentCabinet.reload());
+  await page.waitForFunction(() => true);
+  await waitFor(() => conditional > 0);
+
+  // Без сети: кабинет открывается сразу из копии на устройстве, с подписью о связи
+  offline = true;
+  await openCabinet();
+  await page.locator('.cab-card').getByText('Иван Соколов', { exact: true }).waitFor();
+  await page.locator('[data-cabinet-status]').getByText(/Не удалось связаться с сервером/).waitFor();
+  assert.equal(await page.locator('.cabinet .item[data-page="grades"]').count(), 1);
+  assert.equal(await page.getByText('Не удалось загрузить кабинет').count(), 0);
+
+  // «Отключить» удаляет копию с устройства
+  await page.locator('[data-cab="disconnect"]').click();
+  await page.getByRole('heading', { name: 'Вход', exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('cabinet-snapshot')).length), 0);
 });

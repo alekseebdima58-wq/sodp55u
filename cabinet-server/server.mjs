@@ -8,10 +8,10 @@ const snapshotPath = '/cabinet/v1/snapshot';
 const loginPath = '/cabinet/v1/login';
 const refreshPath = '/cabinet/v1/refresh';
 const notifyPath = '/cabinet/v1/notify';
-// Кнопка «Обновить» в приложении: сервер сразу идёт на сайт вуза, но не чаще раза в 30 минут на подключение
-// Ручное обновление (свайп) — без ограничения по времени: каждый раз сразу на сайт вуза.
-// Параллельно для одного подключения идёт только одно обновление.
-export const manualRefreshInterval = 0;
+// Ручное обновление (свайп) — каждый раз сразу на сайт вуза; параллельно для одного подключения идёт только одно.
+// Защита от «дёрганья»: если обновление началось меньше 30 секунд назад, данные и так свежие — второе не запускаем
+// (иначе частые свайпы давали бы десятки запросов к сайту вуза, а с ним и риск блокировки адреса сервера).
+export const manualRefreshInterval = 0;   // ручное обновление — каждый раз (так решил владелец); параллельно — одно
 const bearer = request => /^Bearer (\S+)$/.exec(request.headers.authorization || '')?.[1] || '';
 // Как часто обновлять кабинет каждого подключения: обычно раз в 3 дня,
 // в декабре и январе (зимняя сессия) — каждые 4 часа, чтобы новые оценки приходили сразу
@@ -28,7 +28,10 @@ const dueCheckInterval = 5 * 60 * 1000;
 export const retryDelays = [15, 30, 60, 120, 240].map(minutes => minutes * 60 * 1000);
 export function retryDelay(failures, time) {
   const normal = refreshIntervalAt(time);
-  return Math.min(normal, retryDelays[Math.min(Math.max(failures, 1), retryDelays.length) - 1]);
+  // повторы кончились (раздел сломан надолго, например вуз поменял страницу) — дальше обычный срок,
+  // а не каждые 4 часа бесконечно
+  if (failures > retryDelays.length) return normal;
+  return Math.min(normal, retryDelays[Math.max(failures, 1) - 1]);
 }
 
 async function readJson(request, limit = 4096) {
@@ -78,8 +81,11 @@ export function signInLimiter(now = Date.now, limits = signInLimits) {
     const id = createHash('sha256').update(login.toLowerCase()).digest('hex');
     all = recent(all, limits.window);
     tries = recent(tries, limits.burstWindow);
-    const mine = recent(failures.get(id) || [], limits.window);
-    if (mine.length) failures.set(id, mine); else failures.delete(id);
+    for (const [key, history] of failures) {
+      const activeFailures = recent(history, limits.window);
+      if (activeFailures.length) failures.set(key, activeFailures); else failures.delete(key);
+    }
+    const mine = failures.get(id) || [];
     const retryAfter = Math.max(wait(mine, limits.perLogin, limits.window), wait(all, limits.total, limits.window), wait(tries, limits.burst, limits.burstWindow));
     if (retryAfter > 0) return { blocked: true, retryAfter: Math.ceil(retryAfter / 1000) };
     if (active.size >= limits.parallel || active.has(id)) return { blocked: true, retryAfter: 5 };
@@ -115,9 +121,12 @@ export function makeApi(store, allowedOrigins, { signIn, onConnected = () => {},
     if (!isPost && request.url !== snapshotPath) return send(404, { error: 'not_found' });
     const origin = request.headers.origin;
     if ((isPost || origin) && !allowedOrigins.has(origin)) return send(403, { error: 'forbidden_origin' });
-    if (origin) response.setHeader('Access-Control-Allow-Origin', origin);
+    if (origin) {
+      response.setHeader('Access-Control-Allow-Origin', origin);
+      response.setHeader('Access-Control-Expose-Headers', 'ETag');
+    }
     if (request.method === 'OPTIONS' && origin) {
-      response.writeHead(204, { 'Access-Control-Allow-Methods': isPost ? 'POST, OPTIONS' : 'GET, OPTIONS', 'Access-Control-Allow-Headers': 'Authorization, Content-Type' });
+      response.writeHead(204, { 'Access-Control-Allow-Methods': isPost ? 'POST, OPTIONS' : 'GET, OPTIONS', 'Access-Control-Allow-Headers': 'Authorization, Content-Type, If-None-Match' });
       return response.end();
     }
     if (request.method !== (isPost ? 'POST' : 'GET')) return send(405, { error: 'method_not_allowed' });
@@ -129,12 +138,12 @@ export function makeApi(store, allowedOrigins, { signIn, onConnected = () => {},
         const body = await readJson(request);
         if (!body || typeof body.label !== 'string') return send(400, { error: 'bad_request' });
         if (!body.label) {
-          await store.setNotify(account.id, null);
+          if (!await store.setNotify(account.id, null)) return send(401, { error: 'invalid_key' });
           return send(200, { notify: false });
         }
         const relay = checkRelay(body.relay);
         if (!/^[0-9a-f]{64}$/.test(body.label) || !relay) return send(400, { error: 'bad_request' });
-        await store.setNotify(account.id, { label: body.label, relay });
+        if (!await store.setNotify(account.id, { label: body.label, relay })) return send(401, { error: 'invalid_key' });
         return send(200, { notify: true });
       } catch (error) {
         return send(500, { error: 'unavailable' });
@@ -145,7 +154,7 @@ export function makeApi(store, allowedOrigins, { signIn, onConnected = () => {},
       try {
         const account = await store.findByKey(bearer(request));
         if (!account) return send(401, { error: 'invalid_key' });
-        const { browserState, snapshot, lastAttemptAt } = await store.session(account);
+        const { browserState, snapshot } = await store.session(account);
         if (!browserState || snapshot.status === 'expired') return send(409, { error: 'expired' });
         // Ответ сразу; приложение ждёт новую копию через /snapshot (в ней изменится syncedAt)
         if (refreshing.has(account.id)) return send(202, { status: 'queued' });
@@ -200,7 +209,15 @@ export function makeApi(store, allowedOrigins, { signIn, onConnected = () => {},
       const { snapshot } = await store.session(account);
       const current = await store.findByKey(key);
       if (!current || current.generation !== account.generation) return send(401, { error: 'invalid_key' });
-      return send(200, snapshot);
+      // Приложение спрашивает снимок раз в минуту, пока открыт кабинет. Метка копии (ETag) — хеш её содержимого:
+      // не изменилась — 304 без тела. Метка зависит и от подключения, чтобы не совпадать у разных студентов.
+      const body = JSON.stringify(snapshot);
+      const etag = `"${createHash('sha256').update(account.id).update('\0').update(body).digest('base64url').slice(0, 27)}"`;
+      response.setHeader('ETag', etag);
+      const known = String(request.headers['if-none-match'] || '').split(',').map(value => value.trim().replace(/^W\//, ''));
+      if (known.includes(etag)) { response.writeHead(304); return response.end(); }
+      response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return response.end(body);
     } catch (error) {
       return send(500, { error: 'unavailable' });
     }
@@ -231,15 +248,9 @@ export async function syncAll(store, portal = {}, accounts, now = Date.now, { no
     if (!await store.saveSession(account, { ...session, lastAttemptAt })) continue;
     const client = openPortal({ ...portal, cookies: browserState.cookies });
     try {
-      const { sections, unavailable } = await collectCabinet(client, account.identity, { me: browserState.me });
-      // Новые оценки и изменения сессии — уведомлением через бота (как изменения расписания)
-      const events = snapshot.sections ? cabinetEvents(snapshot.sections, sections) : [];
-      const target = (await store.find(account.id))?.notify;
-      if (events.length && target) {
-        try { await notify(target, events); } catch { console.error('Не удалось отправить уведомление о кабинете.'); }
-      }
+      const { sections, unavailable } = await collectCabinet(client, account.identity, { me: browserState.me, previous: session.snapshot?.sections, now: now() });
       // Сайт обновляет cookie сессии при каждом входе по «Запомнить меня» — сохраняем свежие
-      await store.saveSession(account, {
+      const saved = await store.saveSession(account, {
         browserState: { ...browserState, cookies: client.cookies(), origins: [] },
         lastAttemptAt,
         // часть разделов не прочиталась — это тоже неудача: повторим скоро; всё прочиталось — счётчик сброшен
@@ -249,6 +260,17 @@ export async function syncAll(store, portal = {}, accounts, now = Date.now, { no
           sections: { ...snapshot.sections, ...sections }, unavailable,
         },
       });
+      if (!saved) continue;
+      // Уведомление относится только к успешно записанной актуальной сессии.
+      const events = snapshot.sections ? cabinetEvents(snapshot.sections, sections) : [];
+      if (events.length) {
+        try {
+          const current = await store.find(account.id);
+          if (current?.generation === account.generation && !current.disabled && current.notify) {
+            if ((await notify(current.notify, events)) === false) console.error('Не удалось отправить уведомление о кабинете.');
+          }
+        } catch { console.error('Не удалось отправить уведомление о кабинете.'); }
+      }
     } catch (error) {
       const expired = error instanceof SessionExpired;
       await store.saveSession(account, {

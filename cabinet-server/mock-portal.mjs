@@ -1,4 +1,3 @@
-// Все данные в ответах макета вымышлены.
 // Макет newlk.samgups.ru для тестов. Повторяет то, что видно в DevTools у настоящего сайта:
 // форма входа с _token / login / password / remember, ответ 302 на /dashboard, cookie
 // licnyi_kabinet_studenta_session (2 часа) и remember_web_… (долгий), Livewire 2 на траектории
@@ -7,7 +6,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 
 const sessionCookie = 'licnyi_kabinet_studenta_session';
-const rememberCookie = 'remember_web_mock';
+const rememberCookie = 'remember_web_59ba36addc2b2f9401580f014c7f58ea4e30989d';
 const secret = randomBytes(16).toString('hex');
 const token = () => randomBytes(16).toString('hex');
 const esc = value => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -30,6 +29,7 @@ export function createMockPortal({ students, marks }) {
   const remembered = new Map();   // токен «Запомнить меня» → логин
   const logins = [];              // что приходило в POST /login (без пароля)
   const livewireCalls = [];
+  const failing = new Set();   // имена Livewire-компонентов, на которые сайт отвечает 419
   const state = { captcha: false };
   let origin = '';
 
@@ -66,7 +66,7 @@ export function createMockPortal({ students, marks }) {
       <div x-show="tab === 2" style="display:none"><div wire:id="G1" wire:initial-data='${initial('dashboard.group-mates-section', { userCurator: null, selectedGroupMate: null }, 'dashboard')}'>
       <span wire:click="openGroupMateCaptainModal()">Староста ${student.name}</span><span wire:click="openGroupMateModal(0)">.</span><span wire:click="openGroupMateModal(1)">.</span></div><table><thead><tr><th></th><th>ФИО</th><th>День рождения</th></tr></thead><tbody>
         <tr><td>1</td><td>Участник ${student.name}</td><td>01.01</td></tr>
-        <tr><td>2</td><td>Сосед ${student.name}</td><td><div class="tandem-popper-tooltip-root" data-tandem-popper-title="14.02.2001"><svg></svg></div></td></tr>
+        <tr><td>2</td><td>Сосед ${student.name}</td><td><div class="tandem-popper-tooltip-root" data-tandem-popper-title="15.03.2004"><svg></svg></div></td></tr>
       </tbody></table></div></div>`,
     '/student/book/list': student => `<h1>· Зачетная книжка № ${student.book} ·</h1>
       <div x-data="{ activeTab: '1-course' }"><nav><a @click="activeTab = '1-course'">1 курс</a> <a @click="activeTab = '2-course'">2 курс</a></nav>
@@ -76,8 +76,8 @@ export function createMockPortal({ students, marks }) {
       // как на сайте: у приказа без содержания последней ячейки нет; длинный текст обрезан, целиком — в подсказке
       : `<table><thead><tr><th>Дата</th><th>Номер приказа</th><th>Название</th><th>Содержание</th></tr></thead><tbody>
           <tr><td>01.11.2026</td><td>ТЕСТ-${student.name}</td><td>Приказ</td><td>Содержание</td></tr>
-          <tr><td>12.03.2030</td><td>ТЕСТ-101</td><td>Тестовый приказ</td><td class="xl:p-4 align-top relative xl:table-cell"> <div class="flex items-center"> <div wire:loading.attr="disabled" class=" inline-flex items-center justify-center tandem-popper-tooltip-root relative" data-tandem-popper-tooltip="" data-tandem-popper-placement="bottom-start" data-tandem-popper-title="по результатам проверки демонстрационной записи в тестовом журнале" data-tandem-popper-html="0" aria-describedby="tooltip_demo"> <div class="hidden xl:block text-sm text-indigo-900 font-semibold hover:text-indigo-600"> по результатам проверки демонстрационной... </div> </div> <span onclick="copyToClipboard('по результатам проверки демонстрационной записи в тестовом журнале')" class="cursor-pointer pl-2" style=""> <svg width="16" height="16"><path d="M6 2"></path></svg> </span> </div> </td></tr>
-          <tr><td>18.02.2030</td><td>ТЕСТ-102</td><td>Тестовый приказ без содержания</td></tr>
+          <tr><td>21.10.2024</td><td>1360/4</td><td>Сборный приказ</td><td class="xl:p-4 align-top relative xl:table-cell"> <div class="flex items-center"> <div wire:loading.attr="disabled" class=" inline-flex items-center justify-center tandem-popper-tooltip-root relative" data-tandem-popper-tooltip="" data-tandem-popper-placement="bottom-start" data-tandem-popper-title="в связи с призывом в ряды Вооруженных Сил Российской Федерации" data-tandem-popper-html="0" aria-describedby="tooltip_ppzseu8r3l"> <div class="hidden xl:block text-sm text-indigo-900 font-semibold hover:text-indigo-600"> в связи с призывом в ряды Вооруж... </div> </div> <span onclick="copyToClipboard('в связи с призывом в ряды Вооруженных Сил Российской Федерации')" class="cursor-pointer pl-2" style=""> <svg width="16" height="16"><path d="M6 2"></path></svg> </span> </div> </td></tr>
+          <tr><td>09.08.2024</td><td>928/4</td><td>Приказ о зачислении</td></tr>
         </tbody></table>`,
     '/student/curriculum': student => `<div>Название дисциплины</div><div class="hidden xl:block"><div class="flex items-center">
       <div>Б1.О.1</div><div>План ${student.name}</div><div></div><div>72</div><div>1</div><div>Зачёт</div></div></div>`,
@@ -118,13 +118,13 @@ export function createMockPortal({ students, marks }) {
   // «Расписание → Список»: в каждом месяце лекция, консультация и экзамен (или зачёт), как события сайта
   const scheduleEvents = (student, year, month) => {
     const day = n => `${String(n).padStart(2, '0')}.${String(month).padStart(2, '0')}.${year}`;
-    const teacher = { t1: { id: 't1', last_name: 'Примеров', first_name_one: 'Е', middle_name_one: 'М', fio: 'Примеров Е. М.' } };
-    const base = { teachers: [], comment: null, place: null, urlOnline: null, group: 'ДЕМО-00', numberPair: null };
+    const teacher = { t1: { id: 't1', last_name: 'Тарасов', first_name_one: 'Е', middle_name_one: 'М', fio: 'Тарасов Евгений Михайлович' } };
+    const base = { teachers: [], comment: null, place: null, urlOnline: null, group: 'СОДП-55у', numberPair: null };
     return [
-      { ...base, id_ext: `lec-${year}-${month}`, date: day(3), startTime: '08:30', endTime: '10:00', discipline: `Лекция ${student.name} ${month}`, groupType: 'Лекции', address: 'Учебный макет 2', classroom: '9902', color: 'teal', code: 'alt.lectures', abbr: 'Л' },
-      { ...base, id_ext: `cons-${year}-${month}`, date: day(14), startTime: '13:55', endTime: '15:25', discipline: `Предмет ${student.name} ${month}`, groupType: 'Консультация', address: 'Учебный макет 1', classroom: '9901', color: 'indigo', code: 'alt.consultation', abbr: 'К', teachers: teacher },
-      { ...base, id_ext: `def-${year}-${month}`, date: day(16), startTime: '10:10', endTime: '11:40', discipline: `Практика ${student.name} ${month}`, groupType: 'Защита отчета', address: 'Учебный макет 1', classroom: '9903', color: 'blue', code: 'alt.defense', abbr: 'З', session: true },
-      { ...base, id_ext: `exam-${year}-${month}`, date: day(15), startTime: '08:30', endTime: '12:00', discipline: `Предмет ${student.name} ${month}`, groupType: month % 2 ? 'Экзамен' : 'Зачет', address: 'Учебный макет 1', classroom: '9901', color: 'red', code: 'alt.exam', abbr: 'Э', teachers: teacher },
+      { ...base, id_ext: `lec-${year}-${month}`, date: day(3), startTime: '08:30', endTime: '10:00', discipline: `Лекция ${student.name} ${month}`, groupType: 'Лекции', address: 'Корпус 2', classroom: '2303', color: 'teal', code: 'alt.lectures', abbr: 'Л' },
+      { ...base, id_ext: `cons-${year}-${month}`, date: day(14), startTime: '13:55', endTime: '15:25', discipline: `Предмет ${student.name} ${month}`, groupType: 'Консультация', address: 'Корпус 1', classroom: '1206', color: 'indigo', code: 'alt.consultation', abbr: 'К', teachers: teacher },
+      { ...base, id_ext: `def-${year}-${month}`, date: day(16), startTime: '10:10', endTime: '11:40', discipline: `Практика ${student.name} ${month}`, groupType: 'Защита отчета', address: 'Корпус 1', classroom: '1204', color: 'blue', code: 'alt.defense', abbr: 'З', session: true },
+      { ...base, id_ext: `exam-${year}-${month}`, date: day(15), startTime: '08:30', endTime: '12:00', discipline: `Предмет ${student.name} ${month}`, groupType: month % 2 ? 'Экзамен' : 'Зачет', address: 'Корпус 1', classroom: '1206', color: 'red', code: 'alt.exam', abbr: 'Э', teachers: teacher },
     ];
   };
   const now = new Date(Date.now() + 4 * 3600e3);
@@ -146,11 +146,11 @@ export function createMockPortal({ students, marks }) {
   }
   // окно «одногруппник» на сайте: selectedGroupMate; личный номер «Участника» = номер его зачётки (это он сам)
   const mate = (full, extra) => ({ id: null, full_name: full, last_name: full.split(' ')[0], first_name: full.split(' ')[1], middle_name: '', birth_date: '', birthday_date: '',
-    group: 'ДЕМО-00', status: 'активный', entrance_year: 2025, course: 2, personal_number: 'DEMO-000', department_title: 'Демонстрационный факультет',
+    group: 'СОДП-55у', status: 'активный', entrance_year: 2025, course: 2, personal_number: '250000', department_title: 'Электротехнический факультет',
     final_qualifying_work_theme: '-', final_qualifying_work_advisor: '-', education_level: 'Специалитет', user: false, privacy_show_birthday: false,
-    education_form: 'Очная', edu_program_title: 'Демонстрационная программа', qualification: 'Демо-квалификация', photo_url: null, mobile_phone: '-', ...extra });
-  const mates = student => [mate(`Участник ${student.name}`, { personal_number: String(student.book), mobile_phone: '+1 202 555-0101' }),
-    mate(`Сосед ${student.name}`, { personal_number: 'DEMO-002', privacy_show_birthday: true, birth_date: '14.02.2001' })];
+    education_form: 'Очная', edu_program_title: '23.05.05 Автоматика и телемеханика', qualification: 'Инженер путей сообщения', photo_url: null, mobile_phone: '-', ...extra });
+  const mates = student => [mate(`Участник ${student.name}`, { personal_number: String(student.book), mobile_phone: '+7 900 000-00-01' }),
+    mate(`Сосед ${student.name}`, { personal_number: '250408', privacy_show_birthday: true, birth_date: '15.03.2004' })];
   function livewire(student, name, request) {
     const { fingerprint, serverMemo, updates } = request;
     if (fingerprint?.name !== name || !components[name] || serverMemo?.checksum !== checksum(name, serverMemo.data)) return null;
@@ -169,7 +169,7 @@ export function createMockPortal({ students, marks }) {
       } else if (name === 'dashboard.group-mates-section' && type === 'callMethod' && payload.method === 'openGroupMateModal') {
         data.selectedGroupMate = mates(student)[payload.params[0]] || null;
       } else if (name === 'dashboard.group-mates-section' && type === 'callMethod' && payload.method === 'openGroupMateCaptainModal') {
-        data.selectedGroupMate = mate(`Староста ${student.name}`, { personal_number: 'DEMO-003', mobile_phone: '+1 202 555-0102' });
+        data.selectedGroupMate = mate(`Староста ${student.name}`, { personal_number: '250100', mobile_phone: '+7 900 000-00-02' });
       } else if (name === 'trajectory-semesters' && type === 'callMethod' && payload.method === 'selectSemester' && semesterKeys.includes(payload.params[0])) {
         data.selected = payload.params[0];
         emits.push({ event: 'select-semester', params: [data.selected] });
@@ -233,6 +233,8 @@ export function createMockPortal({ students, marks }) {
     if (match && request.method === 'POST') {
       if (!student) return html(response, 'Unauthorized', 401);
       if (request.headers['x-livewire'] !== 'true' || request.headers['x-csrf-token'] !== session.csrf) return html(response, 'Page Expired', 419);
+      // проверка устойчивости: сайт отвечает 419 на вызовы этого компонента (устаревшая страница)
+      if (failing.has(match[1])) return html(response, 'Page Expired', 419);
       const result = livewire(student, match[1], JSON.parse(await readBody(request) || '{}'));
       if (!result) return html(response, 'Bad Request', 400);
       if (match[1] === 'trajectory' && result.effects.dirty.includes('semester')) student.trajectory = { semester: result.serverMemo.data.semester };
@@ -249,6 +251,7 @@ export function createMockPortal({ students, marks }) {
   for (const student of Object.values(students)) student.trajectory = { semester: semesterKeys.at(-1) };
   return {
     server, logins, livewireCalls, state,
+    failLivewire: (name, on = true) => (on ? failing.add(name) : failing.delete(name)),
     async listen() {
       await new Promise((done, fail) => server.listen(0, '127.0.0.1', done).once('error', fail));
       origin = `http://127.0.0.1:${server.address().port}`;

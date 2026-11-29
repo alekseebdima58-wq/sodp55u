@@ -67,7 +67,7 @@ function readBookNumber(document) {
 function readTables(document, { expected, columns, semester }) {
   const text = node => (node?.textContent || '').replace(/\s+/g, ' ').trim();
   const cells = row => [...row.children].filter(cell => /^(TD|TH)$/i.test(cell.tagName));
-  // Длинный текст сайт может обрезать, а целиком поместить в подсказку или
+  // Длинный текст сайт обрезает («в связи с призывом в ряды Вооруж...»), а целиком кладёт в подсказку или
   // кнопку «копировать». Ищем в атрибутах ячейки строку длиннее, которая начинается так же.
   const full = cell => {
     const shown = text(cell);
@@ -75,7 +75,7 @@ function readTables(document, { expected, columns, semester }) {
     const nodes = [cell, ...cell.querySelectorAll('*')];
     // пустая ячейка со значком: значение — в подсказке (data-tandem-popper-title, title, aria-label…)
     if (!shown) {
-      for (const node of nodes) for (const name of ['data-tandem-popper-title', 'data-tooltip', 'data-tippy-content', 'title', 'aria-label', 'data-original-title', 'data-title', 'data-value']) {
+      for (const node of nodes) for (const name of ['data-tandem-popper-title', 'data-tooltip', 'data-tippy-content', 'data-original-title', 'title']) {
         const value = (node.getAttribute?.(name) || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
         if (value) return value;
       }
@@ -374,9 +374,17 @@ async function livewireSession(portal, html, path) {
         'X-CSRF-TOKEN': initial.csrf, Origin: portal.origin, Referer: `${portal.origin}${path}`,
       },
     });
-    if (redirectCodes.has(response.status) || response.status === 401 || response.status === 419) {
+    if (redirectCodes.has(response.status)) {
       await response.arrayBuffer().catch(() => {});
-      throw new SessionExpired();
+      // на вход — сессия кончилась; иначе просто ошибка этого раздела
+      if (new URL(response.headers.get('location') || '/', portal.origin).pathname === '/login') throw new SessionExpired();
+      throw new Error(`Livewire перенаправил (${response.status})`);
+    }
+    // 419/401 у Livewire — устаревшая страница/токен: ошибка раздела, а не «вход истёк» (иначе подключение
+    // сбрасывалось бы целиком). Если вход и правда кончился, это покажет следующий open() по /login.
+    if (response.status === 401 || response.status === 419) {
+      await response.arrayBuffer().catch(() => {});
+      throw new Error(`Livewire ответил ${response.status}`);
     }
     if (!response.ok) throw new Error(`Livewire ответил ${response.status}`);
     return response.json();
@@ -623,7 +631,7 @@ const mateFields = [
   ['Личный номер', 'personal_number'],
 ];
 const clean = value => { const text = String(value ?? '').replace(/\s+/g, ' ').trim(); return text === '-' || text === '—' || text === 'null' ? '' : text; };
-async function readGroupMates(portal, html, path = '/dashboard') {
+async function readGroupMates(portal, html, path = '/dashboard', budget = 60000) {
   const calls = [...new Set([...html.matchAll(/openGroupMateModal\((\d+)\)/g)].map(m => Number(m[1])))].sort((a, b) => a - b)
     .map(n => ({ method: 'openGroupMateModal', params: [n] }));
   if (/openGroupMateCaptainModal\(/.test(html)) calls.unshift({ method: 'openGroupMateCaptainModal', params: [], captain: true });
@@ -632,48 +640,96 @@ async function readGroupMates(portal, html, path = '/dashboard') {
   const component = () => livewire.component('dashboard.group-mates-section');
   if (!component()) return [];
   const mates = [];
+  // не больше минуты на всю группу и стоп после 3 ошибок подряд: остальное — в следующий раз, раздел не ломаем
+  const deadline = Date.now() + budget;
+  let failures = 0;
   for (const call of calls) {
+    if (Date.now() > deadline || failures >= 3) break;
     try {
       await livewire.dispatch(component().id, [{ type: 'callMethod', payload: { id: randomId(), method: call.method, params: call.params } }]);
       const mate = component()?.data.selectedGroupMate;
-      if (mate && mate.full_name) mates.push({ ...mate, captain: !!call.captain });
+      failures = 0;
+      if (!mate || !mate.full_name) continue;
+      // староста может быть и в общем списке: одна запись, отметка «староста» сохраняется
+      const same = mates.find(other => clean(other.full_name).toLowerCase() === clean(mate.full_name).toLowerCase()
+        && clean(other.personal_number) === clean(mate.personal_number));
+      if (same) same.captain ||= !!call.captain;
+      else mates.push({ ...mate, captain: !!call.captain });
     } catch (error) {
       if (error instanceof SessionExpired) throw error;
+      failures++;
     }
   }
   return mates;
 }
-function mergeGroup(sections, mates, me, identity) {
+export function mergeGroup(sections, mates, me, identity) {
   if (!mates.length) return sections;
   // «вы» — личный номер совпадает с логином (хеш) или с номером зачётки (идентификатор подключения)
-  const isMe = mate => { const pn = clean(mate?.personal_number); return !!pn && (hash(pn.toLowerCase()) === me || hash(pn) === identity); };
+  const matched = mates.filter(mate => {
+    const number = clean(mate.personal_number);
+    return !!number && (hash(number.toLowerCase()) === me || hash(number) === identity);
+  });
+  const self = matched.length === 1 ? matched[0] : null;
   const norm = value => clean(value).toLowerCase().replace(/ё/g, 'е');
   const base = sections[0] || { title: '', columns: ['ФИО'], rows: [] };
   const fio = Math.max(0, base.columns.indexOf('ФИО'));
   const names = [...new Set([...base.columns, ...mateFields.map(([name]) => name), 'Староста', 'Это вы'])];
-  const byName = new Map(mates.map(mate => [norm(mate.full_name), mate]));
+  const byName = new Map();
+  for (const mate of mates) {
+    const name = norm(mate.full_name);
+    // Без устойчивого ключа в таблице одинаковые ФИО нельзя безопасно объединить.
+    byName.set(name, byName.has(name) ? null : mate);
+  }
+  const tableNames = new Set();
+  for (const row of base.rows) {
+    const name = norm(row[fio]);
+    if (tableNames.has(name)) byName.set(name, null);
+    tableNames.add(name);
+  }
   const rows = base.rows.map(row => {
     const mate = byName.get(norm(row[fio]));
     if (mate) byName.delete(norm(row[fio]));
     return names.map(name => {
       const own = base.columns.indexOf(name);
       if (name === 'Староста') return mate?.captain ? 'да' : '';
-      if (name === 'Это вы') return mate && isMe(mate) ? 'да' : '';
+      if (name === 'Это вы') return mate && mate === self ? 'да' : '';
       const field = mateFields.find(([title]) => title === name);
       const value = mate && field ? clean(typeof field[1] === 'function' ? field[1](mate) : mate[field[1]]) : '';
       return value || (own >= 0 ? row[own] : '');
     });
   });
   // кто есть в сведениях, но не в таблице (обычно староста) — добавляем
-  for (const mate of byName.values()) rows.push(names.map(name => name === 'ФИО' ? clean(mate.full_name) : name === 'Староста' ? (mate.captain ? 'да' : '')
-    : name === 'Это вы' ? (isMe(mate) ? 'да' : '')
+  for (const mate of byName.values()) if (mate) rows.push(names.map(name => name === 'ФИО' ? clean(mate.full_name) : name === 'Староста' ? (mate.captain ? 'да' : '')
+    : name === 'Это вы' ? (mate === self ? 'да' : '')
     : (() => { const field = mateFields.find(([title]) => title === name); return field ? clean(typeof field[1] === 'function' ? field[1](mate) : mate[field[1]]) : ''; })()));
   // пустые столбцы не держим
   const keep = names.map((name, i) => (name === 'ФИО' || rows.some(row => row[i]) ? i : -1)).filter(i => i >= 0);
   return [{ ...base, columns: keep.map(i => names[i]), rows: rows.map(row => keep.map(i => row[i])) }];
 }
 
-export async function collectCabinet(portal, identity, { onError, me } = {}) {
+// Сведения об одногруппниках (окно на сайте) меняются редко, а каждое окно — ~450 КБ: всю группу (~11 МБ)
+// запрашиваем не чаще раза в 3 дня; в остальные обновления берём их из прошлой копии по ФИО.
+export const groupDetailsInterval = 3 * 24 * 60 * 60 * 1000;
+function reuseGroupDetails(sections, previous) {
+  const base = sections[0];
+  if (!base || !previous?.columns?.length) return null;
+  const fio = base.columns.indexOf('ФИО'), oldFio = previous.columns.indexOf('ФИО');
+  if (fio < 0 || oldFio < 0) return null;
+  const norm = value => String(value ?? '').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
+  const old = new Map(previous.rows.map(row => [norm(row[oldFio]), row]));
+  if (base.rows.some(row => !old.has(norm(row[fio])))) return null;   // в группе новый человек — запросим заново
+  const columns = [...new Set([...base.columns, ...previous.columns])];
+  const known = new Set(base.rows.map(row => norm(row[fio])));
+  const rows = base.rows.map(row => columns.map(name => {
+    const own = base.columns.indexOf(name), prev = previous.columns.indexOf(name);
+    return (own >= 0 && row[own]) || (prev >= 0 ? old.get(norm(row[fio]))[prev] : '') || '';
+  }));
+  // кто был только в окнах (староста) — оставляем
+  for (const row of previous.rows) if (!known.has(norm(row[oldFio]))) rows.push(columns.map(name => row[previous.columns.indexOf(name)] ?? ''));
+  return [{ ...base, columns, rows, detailsAt: previous.detailsAt }];
+}
+
+export async function collectCabinet(portal, identity, { onError, me, previous, now = Date.now() } = {}) {
   const book = await portal.open('/student/book/list');
   if (await bookIdentity(portal, book) !== identity) throw new Error('Зачётная книжка принадлежит другой учётной записи');
   const views = [
@@ -700,10 +756,17 @@ export async function collectCabinet(portal, identity, { onError, me } = {}) {
         const keep = section.columns.map((name, i) => (name ? i : -1)).filter(i => i >= 0);
         return { ...section, columns: keep.map(i => section.columns[i]), rows: section.rows.map(row => keep.map(i => row[i])) };
       });
-      // подробности по каждому — как окно на сайте; не вышло — остаётся таблица
+      // подробности по каждому — как окно на сайте, но не чаще раза в 3 дня; не вышло — остаётся таблица
+      const prev = previous?.group?.[0];
+      const fresh = Date.parse(prev?.detailsAt ?? '');
+      if (Number.isFinite(fresh) && now - fresh < groupDetailsInterval) {
+        const reused = reuseGroupDetails(sections, prev);
+        if (reused) return reused;
+      }
       let mates = [];
       try { mates = await readGroupMates(portal, html); } catch (error) { if (error instanceof SessionExpired) throw error; onError?.('group-details', error); }
-      return mergeGroup(sections, mates, me, identity);
+      const merged = mergeGroup(sections, mates, me, identity);
+      return mates.length ? merged.map(section => ({ ...section, detailsAt: new Date(now).toISOString() })) : merged;
     }],
   ];
   const sections = {};
