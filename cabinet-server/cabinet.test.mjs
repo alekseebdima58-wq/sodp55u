@@ -1232,3 +1232,120 @@ test('сбой входа: причина в журнале сервера (бе
   await enterCredentials(page, 'alice', 'secret-pass-123');
   await page.getByText('Сервер кабинета не отвечает. Попробуйте позже.', { exact: true }).waitFor();
 });
+
+
+test('все экраны: эффект нажатия не совпадает с раскрытием или ростом строки', { timeout: 600000 }, async t => {
+  // Как в «Приказах»: строка сжималась от нажатия и одновременно раскрывалась — «дёргалась». Обходим все экраны,
+  // нажимаем каждый вид элемента с удержанием (как пальцем) и по кадрам сверяем: сжатие (transform) у нажатого
+  // или его предков и смену размера раскладки той же строки (offsetHeight — без учёта transform).
+const L = (n, s, e, subject, type, room, extra) => ({ number: String(n), time: `${s}–${e}`, start: s, end: e, subject, type, room, extra });
+  const lessons = [L(1,'08:00','09:35','Рельсовые цепи','Лекция','ауд. 2305','Иванов Иван Иванович'), L(2,'09:50','11:25','Теория передачи сигналов','Практика','ауд. 1101','Петров Пётр Петрович'), L(3,'11:55','13:30','Математическое моделирование систем и процессов','Лабораторная работа','ауд. 3105','Сидорова Анна Сергеевна'), L(4,'13:45','15:20','Основы теории надежности','Лекция','ауд. 2210','Иванов Иван Иванович')];
+  const week = m => ({ monday: m, url: 'x', days: [0,1,2,3,4,5].map(idx => ({ idx, name: '', date: '', lessons })) });
+  const teachers = ['Иванов Иван Иванович', 'Петров Пётр Петрович', 'Сидорова Анна Сергеевна'];
+  const data = { '/data/index.json': { group: 'СОДП-55у', bot: 'b', relay: '', pub: '', vapid: '', teachers: teachers.map((name, i) => ({ id: 't' + i, name })) },
+    '/data/g.json': { type: 'group', name: 'СОДП-55у', weeks: [week('2026-11-16'), week('2026-11-23')] },
+    '/data/changes.json': { items: [{ kind: 'room', date: '2026-11-20', start: '09:50', subject: 'Теория передачи сигналов', type: 'практика', room: '1101', teacher: '', old: '1204', new: '1101', ts: '2026-11-20T07:00:00' }, { kind: 'cancel', date: '2026-11-21', start: '08:00', subject: 'Рельсовые цепи', type: 'лекция', room: '', teacher: '', old: '', new: '', ts: '2026-11-19T18:00:00' }] },
+    '/data/meta.json': { updated: '2026-11-20T09:00:00+04:00' } };
+  for (let i = 0; i < teachers.length; i++) data[`/data/t${i}.json`] = { type: 'teacher', name: teachers[i], weeks: [week('2026-11-16'), week('2026-11-23')] };
+  
+  const app = createServer(async (req, res) => {
+    const p = new URL(req.url, 'http://x').pathname;
+    if (data[p]) return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(data[p]));
+    const f = resolve(indexFile, p === '/' ? 'index.html' : '.' + p);
+    let b; try { b = await readFile(f); } catch { return res.writeHead(404).end(); }
+    res.writeHead(200, { 'Content-Type': { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css' }[extname(f)] || 'application/octet-stream' }).end(b);
+  });
+  const url = `${await address(app)}/?now=2026-11-20T10:05`;
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); await new Promise(done => app.close(done)); });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  await ctx.route('https://cab.example/**', route => route.abort());
+  await ctx.addInitScript(() => {
+    const key = `sc_00000000-0000-0000-0000-000000000000.${'a'.repeat(43)}`, address = 'https://cab.example';
+    localStorage.setItem('student-cabinet-connection', JSON.stringify({ address, key }));
+    const g = ['Дисциплина', 'Форма контроля', 'Дата', 'Результат', 'Преподаватель'];
+    const long = 'Перевести студентов, успешно выполнивших учебный план, на следующий курс обучения в соответствии с решением учёного совета. ';
+    const snapshot = { version: 1, status: 'ready', syncedAt: '2026-11-20T05:00:00Z', sections: {
+      grades: [{ title: '3 семестр', columns: g, rows: [['Рельсовые цепи', 'Экзамен', '18.11.2026', 'Отлично', 'Иванов И. И.'], ['Теория передачи сигналов', 'Зачёт', '14.11.2026', 'Зачтено', 'Петров П. П.']] }, { title: '2 семестр', columns: g, rows: [['Электротехника', 'Экзамен', '25.06.2026', 'Хорошо', 'Сидорова А. С.']] }],
+      session: [{ columns: ['Дата','Время','Дисциплина','Вид','Аудитория','Преподаватель'], rows: [['20.11.2026','15:30','Рельсовые цепи','Консультация','ауд. 2','Иванов И. И.'], ['25.11.2026','09:00','Рельсовые цепи','Экзамен','ауд. 2','Иванов И. И.']] }],
+      orders: [{ columns: ['Дата','Номер приказа','Название','Содержание'], rows: [['03.09.2026','104-У','О переводе на следующий курс', long.repeat(2)], ['09.08.2024','928/4','Приказ о зачислении', long]] }],
+      plan: [{ columns: ['Индекс','Дисциплина','Часы','Период','Вид контроля'], rows: [['Б1.О.12','Рельсовые цепи','108','3 семестр','Экзамен'], ['Б1.О.15','Метрология','72','4 семестр','Зачёт']] }],
+      trajectory: [{ title: '2026/2027 (зимний)', columns: ['Дисциплина','Контроль'], rows: [['Рельсовые цепи','Экзамен · 108 ч. / 3 з.е'], ['Статус семестра','Обучение продолжается']] }, { title: '2025/2026 (летний)', columns: ['Дисциплина','Контроль'], rows: [['Электротехника','Экзамен · 108 ч. / 3 з.е']] }],
+      profile: [{ columns: ['Поле','Значение'], rows: [['Имя','Иван Соколов'], ['Группа','СОДП-55у'], ['Курс','2']] }],
+      group: [{ columns: ['ФИО','Телефон','День рождения'], rows: [['Алексеева Анна Игоревна','+7 900 000-00-01','01.02.2005'], ['Соколов Иван Сергеевич','','']] }] } };
+    localStorage.setItem(`cabinet-snapshot:${address}/cabinet/v1/snapshot|${key.split('.')[0]}`, JSON.stringify({ etag: '', snapshot }));
+  });
+  const page = await ctx.newPage();
+  page.on('dialog', d => d.dismiss());
+  await page.goto(url); await page.waitForTimeout(1500);
+  // Нажимаемые элементы на экране: уникальный путь для повторного поиска
+  const candidates = () => page.evaluate(() => {
+    const sel = '#app [data-act], #app [data-cab], #app button, #app [role="button"], #app [role="switch"]';
+    const seen = new Set(), out = [];
+    for (const el of document.querySelectorAll(sel)) {
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height || r.bottom < 0 || r.top > innerHeight - 90) continue;
+      if (el.closest('[inert], [aria-hidden="true"]')) continue;
+      const act = el.dataset.act || el.dataset.cab || el.getAttribute('role') || el.tagName.toLowerCase();
+      if (/^(back|disconnect|retry|relogin|copy|week|install|site|reload|ndel|nclear)$/.test(act)) continue;   // уводят или ломают сценарий
+      const sig = `${act}|${el.className}`.slice(0, 80);
+      if (seen.has(sig)) continue; seen.add(sig);
+      el.setAttribute('data-audit', sig);
+      out.push({ i: sig, act, cls: String(el.className).slice(0, 40), text: (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 28) });
+    }
+    return out;
+  });
+  // Нажать с удержанием 150 мс и записать по кадрам: масштаб нажатого и его предков, размер «строки»
+  async function press(i) {
+    const loc = page.locator(`[data-audit=${JSON.stringify(i)}]`).first();
+    if (!(await loc.count())) return null;
+    const box = await loc.boundingBox({ timeout: 2000 }).catch(() => null); if (!box) return null;
+    await page.evaluate((i) => {
+      const el = document.querySelector(`[data-audit=${JSON.stringify(i)}]`);
+      const row = el.closest('.item, li, .card, .srow, .cab-step, .cab-order, .excard, .hero, .nc, .ncw, .tcard, section, .list') || el;
+      window.__a = { el, row, f: [] }; const t0 = performance.now();
+      const chain = []; for (let x = el; x && x !== document.body; x = x.parentElement) chain.push(x);
+      const tick = (t) => {
+        const a = window.__a; if (!a) return;
+        const scaled = chain.filter(x => x.isConnected).map(x => getComputedStyle(x).transform).filter(t => /^matrix\((?!1, 0, 0, 1,)/.test(t));
+        // размер раскладки (без transform): сжатие от нажатия его не меняет, а раскрытие/рост — меняет
+        const ok = row.isConnected && el.isConnected;
+        a.f.push({ t: t - t0, scaled: scaled.length, h: ok ? row.offsetHeight : null, w: ok ? row.offsetWidth : null, gone: !el.isConnected });
+        if (t - t0 < 700) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }, i);
+    await page.mouse.move(box.x + Math.min(30, box.width / 2), box.y + box.height / 2);
+    await page.mouse.down(); await page.waitForTimeout(150); await page.mouse.up();
+    await page.waitForTimeout(650);
+    return page.evaluate(() => { const a = window.__a; window.__a = null; return a.f; });
+  }
+  const results = [];
+  async function auditScreen(name, open) {
+    await open(); await page.waitForTimeout(700);
+    const list = await candidates();
+    for (const c of list) {
+      // каждый элемент — с того же экрана
+      await open(); await page.waitForTimeout(500);
+      await candidates();
+      const f = await press(c.i); if (!f) continue;
+      const base = f.find(x => x.h != null);
+      const both = f.filter(x => x.scaled && x.h != null && base && Math.abs(x.h - base.h) > 2);
+      const pressed = f.some(x => x.scaled);
+      const resized = f.some(x => x.h != null && base && Math.abs(x.h - base.h) > 2 && !x.gone);
+      results.push({ screen: name, ...c, pressed, resized, conflict: both.length });
+    }
+  }
+  const tab = (t) => async () => { await page.locator(`.tabs .tab[data-tab="${t}"]`).click(); await page.waitForTimeout(300); await page.evaluate(() => scrollTo(0, 0)); };
+  const cab = (p) => async () => { await tab('cabinet')(); if (p) await page.evaluate((p) => window.sodp.go('cabinet', 'cab:' + p, false), p); };
+  await auditScreen('Расписание', async () => { await page.goto(url); await page.waitForTimeout(1200); });
+  await auditScreen('Преподаватели', tab('teachers'));
+  await auditScreen('Преподаватель', async () => { await tab('teachers')(); await page.locator('#app .item').first().click(); await page.waitForTimeout(800); });
+  await auditScreen('Кабинет', cab(''));
+  for (const p of ['grades', 'session', 'trajectory', 'plan', 'group', 'orders', 'profile']) await auditScreen(`Кабинет: ${p}`, cab(p));
+  await auditScreen('Настройки', tab('settings'));
+  await auditScreen('Уведомления', async () => { await page.goto(url); await page.waitForTimeout(1200); await page.locator('[data-act="notif"]').first().click(); await page.waitForTimeout(800); });
+  assert(results.length >= 25, `проверено мало элементов: ${results.length}`);
+  const bad = results.filter(r => r.conflict).map(r => `${r.screen}: [${r.act}] .${r.cls} «${r.text}»`);
+  assert.deepEqual(bad, [], 'сжатие при нажатии совпало с раскрытием строки');
+});

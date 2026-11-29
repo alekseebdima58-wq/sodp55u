@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="51489aac67ee">
+<meta name="app-ver" content="bbdb6aac024a">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -5821,6 +5821,8 @@ window.__appStart = () => {
   function pillFromScroll(pg) {
     const c = curPos();
     if (!c || !pillPos.length) return;
+    // лента едет к нажатому дню той же недели — таблетку ведёт её собственная анимация (pillGo), держим цель
+    if (pgAnim && pgAnim.goal && !pagerTouch && pgAnim.goal.w === c.p.w) { putPill(pgAnim.goal.d); return; }
     const f = pg.scrollLeft / pagerW(pg) - c.p.w * 7;
     // Таблетка снова идёт за лентой, как раньше (переезд «к ближайшему дню» смотрелся неестественно)
     putPill(Math.max(0, Math.min(6, f)));
@@ -6011,10 +6013,8 @@ window.__appStart = () => {
     liveSig = dayModel(c.data, np.w, np.d, isTeacher).sig;
     fitQuiet(pg);
     if (pillFrom != null) {   // нажали на дальний день той же недели — таблетка переезжает, а не прыгает
-      const pl = pillEl(), on = pl && pl.parentNode.querySelector(".days-on");
       putPill(pillFrom);
-      if (pl) gpuMove([pl, on, on && on.firstElementChild], () => putPill(np.d), 380,
-        typeof springEase === "function" ? springEase() : "cubic-bezier(.22, 1, .36, 1)");
+      pillGo(np.d, 380, pillSpring(), true);
     } else if (sameWeek) putPill(np.d);
     pagerScrollToCurrent(pg);
     lastX = pg.scrollLeft;
@@ -6055,6 +6055,8 @@ window.__appStart = () => {
     fillAround(pg, i);
     pgAnim = { goal: np };
     scrolling = true;
+    // соседний день той же недели: таблетка едет сама (см. pillGo), а не кадр за кадром за прокруткой
+    if (!instant && np.w === c.p.w && Math.abs(np.d - c.p.d) === 1) pillGo(np.d, 300, "cubic-bezier(.42, 0, .58, 1)", false);
     pg.scrollTo({ left: i * pagerW(pg), behavior: instant || REDUCED ? "auto" : "smooth" });
     armSettle(pg, 160);
     return true;
@@ -6116,13 +6118,32 @@ window.__appStart = () => {
     // день сменили нажатием / кнопкой «Сегодня» в той же неделе — таблетка переезжает, а не прыгает
     const wk = c.data.weeks[c.p.w].monday;
     if (pillPrev && pillPrev.week === wk && pillPrev.d !== c.p.d && !REDUCED) {
-      const on = nav.querySelector(".days-on");
       putPill(pillPrev.f);
-      gpuMove([el, on, on && on.firstElementChild], () => putPill(c.p.d), 380,
-        typeof springEase === "function" ? springEase() : "cubic-bezier(.22, 1, .36, 1)");
+      pillGo(c.p.d, 380, pillSpring(), true);
     }
     pillPrev = null;
   }
+  // Переезд таблетки (и «окна» с белыми цифрами) собственной анимацией — её ведёт видеокарта, основной поток не нужен.
+  // Запись экрана с iPhone показала два рывка:
+  //  • дальний день: анимация стартовала в нажатии, а первый кадр с новым днём рисуется долго — к его показу
+  //    таблетка уже проходила треть пути (прыжок на 66–94 точки за кадр). Теперь она стоит на месте, пока
+  //    рисуется этот кадр, и едет с первого кадра после него (два requestAnimationFrame);
+  //  • соседний день: таблетку двигал JS за прокруткой, и посередине пути (когда в кадр въезжает новый день
+  //    и основной поток его рисует) она замирала на кадр и догоняла. Теперь у неё своя анимация с той же
+  //    длительностью и кривой, что у родной прокрутки ленты (~0,3 с, плавный разгон и торможение).
+  let pillAnims = [];
+  function pillGo(to, dur, easing, waitFrame) {
+    const pl = pillEl(), on = pl && pl.parentNode.querySelector(".days-on");
+    pillAnims.forEach((a) => { try { a.cancel(); } catch (e) { /* уже нет */ } });
+    if (!pl || REDUCED) { putPill(to); pillAnims = []; return; }
+    const anims = gpuMove([pl, on, on && on.firstElementChild], () => putPill(to), dur, easing);
+    pillAnims = anims;
+    if (waitFrame && anims.length) {
+      anims.forEach((a) => a.pause());   // стоит в начале пути, пока рисуется тяжёлый кадр
+      requestAnimationFrame(() => requestAnimationFrame(() => anims.forEach((a) => { if (a.playState === "paused") a.play(); })));
+    }
+  }
+  const pillSpring = () => (typeof springEase === "function" ? springEase() : "cubic-bezier(.22, 1, .36, 1)");
   let pillPrev = null;   // где стояла таблетка до перерисовки
   function rememberPill(f) { const c = curPos(); if (c) pillPrev = { week: c.data.weeks[c.p.w].monday, d: c.p.d, f: f == null ? c.p.d : f }; }
   {
