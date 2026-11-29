@@ -19,9 +19,14 @@ export class SignInFailed extends Error {
 // Каждая функция чтения получает document и возвращает обычные данные. Функции самодостаточны
 // (не используют ничего снаружи), поэтому в тестах их можно для сверки выполнить и в Chromium.
 let linkedom;
+// Библиотека разбора HTML. Неудачную загрузку не запоминаем: после исправления прав или установки
+// следующий разбор подхватит её без перезапуска (раньше отказ «залипал» до рестарта службы).
+export function loadParser() {
+  linkedom ??= import('linkedom').catch(error => { linkedom = null; throw error; });
+  return linkedom;
+}
 async function linkedomExtract(html, read, args) {
-  linkedom ??= import('linkedom');
-  const { parseHTML } = await linkedom;
+  const { parseHTML } = await loadParser();
   return read(parseHTML(html).document, args);
 }
 

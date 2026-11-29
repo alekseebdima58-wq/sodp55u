@@ -1132,3 +1132,94 @@ test('PWA: сессия в расписании, вход в кабинет, н�
   assert(main.x > side.x + side.width, 'сессия и пары — справа от заголовка дня');
   assert(Math.abs(main.y - side.y) < 60, 'колонки начинаются вровень');
 });
+
+test('PWA: обновление свайпом — сервер идёт на сайт, приложение дожидается новой копии', { timeout: 90000 }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'sodp55u-cabinet-'));
+  const marks = { А: 'Отлично' };
+  const portal = createMockPortal({ students: students(), marks });
+  const browser = await launchBrowser();
+  const options = { origin: await portal.listen(), ...parser(browser) };
+  const store = await openStore(dir, { keyFile: join(dir, '..', `${dir.split(sep).pop()}.key`) });
+  const app = staticApp(resolve(indexFile));
+  const appUrl = await address(app);
+  const refreshes = [];
+  const api = makeApi(store, new Set([appUrl]), {
+    signIn: credentials => signInToPortal(credentials, options),
+    onConnected: id => { store.find(id).then(a => syncAll(store, options, [a])); },
+    onRefresh: account => { refreshes.push(Date.now()); return syncAll(store, options, [account]); },
+  });
+  const apiUrl = await address(api);
+  t.after(async () => {
+    await browser.close(); await portal.close();
+    await Promise.all([app, api].map(server => new Promise(done => server.close(done))));
+    await rm(dir, { recursive: true, force: true });
+  });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  await context.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (![appUrl, apiUrl].includes(url.origin)) return route.abort();
+    if (url.origin === appUrl && url.pathname === '/cabinet-config.json') return route.fulfill({ json: { server: apiUrl } });
+    return route.continue();
+  });
+  const page = await context.newPage();
+  const toasts = [];
+  await page.exposeFunction('__toast', text => toasts.push(text));
+  await page.goto(`${appUrl}/?now=2026-11-19T09:00`);
+  await page.evaluate(() => { const s = window.sodp; const old = s.toast; s.toast = text => { window.__toast(text); return old(text); }; });
+  await page.getByRole('button', { name: 'Личный кабинет', exact: true }).click();
+  await enterCredentials(page, 'alice', 'fictional-alice');
+  await page.locator('.cab-card').getByText('Студент А', { exact: true }).waitFor({ timeout: 20000 });
+  await page.locator('.cabinet .item[data-page="grades"]').click();
+  await page.getByText('Отлично', { exact: true }).first().waitFor({ timeout: 20000 });
+
+  // на сайте появилась новая оценка — свайп вниз (то же, что зовёт жест приложения)
+  marks.А = 'Хорошо';
+  assert.equal(await page.evaluate(() => window.studentCabinet.refresh()), true, 'сервер принял обновление');
+  await page.getByText('Хорошо', { exact: true }).first().waitFor({ timeout: 30000 });
+  await waitFor(() => toasts.some(x => /Кабинет обновлён|Новая оценка/.test(x)), 20000);
+  assert.equal(refreshes.length, 1);
+  assert(!toasts.some(x => /отвечает долго|не ответил|Нет связи/.test(x)), toasts.join(' | '));
+});
+
+test('сбой входа: причина в журнале сервера (без пароля), в приложении — понятное сообщение', { timeout: 60000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'sodp55u-cabinet-'));
+  const store = await openStore(join(root, 'state'), { keyFile: join(root, 'state.key') });
+  const app = staticApp(resolve(indexFile));
+  const appUrl = await address(app);
+  const logged = [];
+  const original = console.error;
+  console.error = (...args) => { logged.push(args.join(' ')); };
+  const api = makeApi(store, new Set([appUrl]), {
+    signIn: async ({ password }) => { throw new Error(`страница входа без формы (пароль ${password} не должен попасть в журнал)`); },
+  });
+  const apiUrl = await address(api);
+  const browser = await launchBrowser();
+  t.after(async () => {
+    console.error = original;
+    await browser.close();
+    await Promise.all([app, api].map(server => new Promise(done => server.close(done))));
+    await rm(root, { recursive: true, force: true });
+  });
+  let proxyDown = false;
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  await context.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (![appUrl, apiUrl].includes(url.origin)) return route.abort();
+    if (url.origin === appUrl && url.pathname === '/cabinet-config.json') return route.fulfill({ json: { server: apiUrl } });
+    if (proxyDown && url.origin === apiUrl) return route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>502 Bad Gateway</h1>' });
+    return route.continue();
+  });
+  const page = await context.newPage();
+  await page.goto(`${appUrl}/?now=2026-11-19T09:00`);
+  await page.getByRole('button', { name: 'Личный кабинет', exact: true }).click();
+  await enterCredentials(page, 'alice', 'secret-pass-123');
+  await page.getByText(/Сайт университета сейчас не отвечает или вернул ошибку/).waitFor();
+  const line = logged.find(x => x.includes('Вход не удался'));
+  assert(line, logged.join('\n'));
+  assert.match(line, /portal_unavailable.*страница входа без формы/);
+  assert(!line.includes('secret-pass-123') && !line.includes('alice'), line);
+  // сервер кабинета не запущен — прокси отвечает 502
+  proxyDown = true;
+  await enterCredentials(page, 'alice', 'secret-pass-123');
+  await page.getByText('Сервер кабинета не отвечает. Попробуйте позже.', { exact: true }).waitFor();
+});

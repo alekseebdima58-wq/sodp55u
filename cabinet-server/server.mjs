@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { cabinetEvents, checkRelay, sendToBot } from './notify.mjs';
-import { collectCabinet, openPortal, SessionExpired, signInToPortal, SignInFailed } from './portal.mjs';
+import { collectCabinet, loadParser, openPortal, SessionExpired, signInToPortal, SignInFailed } from './portal.mjs';
 import { openStore } from './state.mjs';
 
 const snapshotPath = '/cabinet/v1/snapshot';
@@ -12,6 +12,14 @@ const notifyPath = '/cabinet/v1/notify';
 // Защита от «дёрганья»: если обновление началось меньше 30 секунд назад, данные и так свежие — второе не запускаем
 // (иначе частые свайпы давали бы десятки запросов к сайту вуза, а с ним и риск блокировки адреса сервера).
 export const manualRefreshInterval = 0;   // ручное обновление — каждый раз (так решил владелец); параллельно — одно
+// Причина сбоя для журнала: класс, код и текст ошибки. Раньше вход и обновление падали молча («не удалось…»),
+// и понять по журналу, что сломалось — сайт, ключ шифрования или разбор страницы, — было нельзя.
+// Логин и пароль в текст не попадают: если вдруг встретятся — вырезаем.
+export function reason(error, secrets = []) {
+  let text = `${error?.name || 'Error'}${error?.code ? ` [${error.code}]` : ''}: ${String(error?.message ?? error).replace(/\s+/g, ' ')}`;
+  for (const secret of secrets) if (secret && secret.length > 2) text = text.split(secret).join('…');
+  return text.slice(0, 400);
+}
 const bearer = request => /^Bearer (\S+)$/.exec(request.headers.authorization || '')?.[1] || '';
 // Как часто обновлять кабинет каждого подключения: обычно раз в 3 дня,
 // в декабре и январе (зимняя сессия) — каждые 4 часа, чтобы новые оценки приходили сразу
@@ -167,11 +175,13 @@ export function makeApi(store, allowedOrigins, { signIn, onConnected = () => {},
     }
     if (isLogin) {
       if (!signIn) return send(503, { error: 'portal_unavailable' });
+      let credentialsSeen = null;
       try {
         const key = bearer(request);
         const old = key ? await store.findByKey(key) : null;
         if (key && !old) return send(401, { error: 'invalid_key' });
         const credentials = await readCredentials(request);
+        credentialsSeen = credentials && { login: credentials.login, password: credentials.password };
         if (!credentials) return send(400, { error: 'bad_request' });
         const slot = loginSlot(credentials.login);
         if (slot.blocked) { credentials.password = ''; return send(429, { error: 'rate_limited', retryAfter: slot.retryAfter }); }
@@ -195,10 +205,13 @@ export function makeApi(store, allowedOrigins, { signIn, onConnected = () => {},
         } finally {
           credentials.password = '';
           slot.done(outcome);
+          // пароль в замыкании для журнала не держим дольше запроса
+          setImmediate(() => { if (credentialsSeen) credentialsSeen.password = ''; });
         }
       } catch (error) {
         const code = error instanceof SignInFailed ? error.code : 'portal_unavailable';
         const status = { invalid_credentials: 401, interaction_required: 422, rate_limited: 429 }[code] || 503;
+        if (code !== 'invalid_credentials') console.error(`Вход не удался (${code}): ${reason(error, [credentialsSeen?.login, credentialsSeen?.password])}`);
         return send(status, { error: code });
       }
     }
@@ -248,7 +261,8 @@ export async function syncAll(store, portal = {}, accounts, now = Date.now, { no
     if (!await store.saveSession(account, { ...session, lastAttemptAt })) continue;
     const client = openPortal({ ...portal, cookies: browserState.cookies });
     try {
-      const { sections, unavailable } = await collectCabinet(client, account.identity, { me: browserState.me, previous: session.snapshot?.sections, now: now() });
+      const { sections, unavailable } = await collectCabinet(client, account.identity, { me: browserState.me, previous: session.snapshot?.sections, now: now(),
+        onError: (key, error) => console.error(`Раздел «${key}» не прочитался: ${reason(error)}`) });
       // Сайт обновляет cookie сессии при каждом входе по «Запомнить меня» — сохраняем свежие
       const saved = await store.saveSession(account, {
         browserState: { ...browserState, cookies: client.cookies(), origins: [] },
@@ -279,7 +293,8 @@ export async function syncAll(store, portal = {}, accounts, now = Date.now, { no
         ...(expired ? {} : { failures: (session.failures || 0) + 1 }),
         snapshot: { ...snapshot, status: expired ? 'expired' : 'error' },
       });
-      if (!expired) console.error('Не удалось обновить один из кабинетов. Последняя версия данных сохранена.');
+      if (!expired) console.error(`Не удалось обновить один из кабинетов: ${reason(error)}. Последняя версия данных сохранена.`);
+      else console.log('Вход в кабинет вуза у одного из подключений истёк — нужен новый вход в приложении.');
     }
   }
 }
@@ -296,6 +311,14 @@ export function scheduleSync(run, interval, onError = () => {}) {
 }
 
 async function serve(store) {
+  // Разбор страниц вуза нужен при каждом входе и обновлении. Без библиотеки служба раньше запускалась
+  // «успешно», а падала только при входе общим «не удалось войти». Теперь — сразу и с понятной причиной.
+  try {
+    const { parseHTML } = await loadParser();
+    if (!parseHTML('<form><input name="login"></form>').document.querySelector('input[name="login"]')) throw new Error('разбор HTML вернул пустую страницу');
+  } catch (error) {
+    throw new Error(`Не загружается библиотека разбора страниц linkedom (${reason(error)}). Выполните npm install --omit=dev в папке сервера от имени пользователя службы и проверьте права на node_modules.`);
+  }
   const origins = new Set((process.env.CABINET_PWA_ORIGIN || '').split(',').map(value => value.trim()).filter(Boolean));
   if (!origins.size || [...origins].some(origin => {
     const url = new URL(origin);
@@ -317,14 +340,14 @@ async function serve(store) {
     signIn: credentials => signInToPortal(credentials),
     onConnected: id => {
       queueSync(async () => syncDue([await store.find(id)]))
-        .catch(() => console.error('Не удалось запустить синхронизацию подключённого кабинета.'));
+        .catch(error => console.error(`Не удалось запустить синхронизацию подключённого кабинета: ${reason(error)}`));
     },
     onRefresh: account => queueSync(() => syncAll(store, {}, [account]))
-      .catch(() => console.error('Не удалось обновить кабинет по запросу.')),
+      .catch(error => console.error(`Не удалось обновить кабинет по запросу: ${reason(error)}`)),
   });
   api.listen(port, '127.0.0.1');
   const cancel = scheduleSync(() => queueSync(() => syncDue()), dueCheckInterval,
-    () => console.error('Цикл синхронизации временно недоступен.'));
+    error => console.error(`Цикл синхронизации временно недоступен: ${reason(error)}`));
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { cancel(); api.close(); });
   console.log(`Кабинет принимает запросы на 127.0.0.1:${port}`);
 }
