@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="8a917846fdd2">
+<meta name="app-ver" content="51489aac67ee">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -5719,9 +5719,25 @@ window.__appStart = () => {
   function curIndex(pg) { const cur = pg && pg.querySelector(":scope > [data-cur]"); return cur ? +cur.dataset.i || 0 : 0; }
   // Текущий день — ровно в окне ленты. Сдвиг без анимации: так ставим ленту после перерисовки,
   // пока ничего не движется (на экране подмена не видна)
+  // Ширина ленты меняется только при повороте и перерисовке. Чтение pg.clientWidth сразу после смены дня
+  // (классы страниц только что поменялись) заставляло браузер пересчитать стили прямо в нажатии — рывок
+  // при переходе на дальний день. Ширину сообщает ResizeObserver, когда раскладка уже посчитана.
+  const pagerWidths = new WeakMap();
+  const pagerSizes = window.ResizeObserver ? new ResizeObserver((list) => {
+    for (const e of list) pagerWidths.set(e.target, e.target.clientWidth);
+  }) : null;
+  function pagerW(pg) {
+    let w = pagerWidths.get(pg);
+    if (w === undefined) {
+      w = pg.clientWidth;
+      pagerWidths.set(pg, w);
+      if (pagerSizes) pagerSizes.observe(pg);
+    }
+    return w || 1;
+  }
   function pagerScrollToCurrent(pg) {
     if (!pg) return;
-    const x = curIndex(pg) * (pg.clientWidth || 1);
+    const x = curIndex(pg) * pagerW(pg);
     if (Math.abs(pg.scrollLeft - x) > 0.5) pg.scrollLeft = x;
   }
   function curPos() {
@@ -5805,7 +5821,7 @@ window.__appStart = () => {
   function pillFromScroll(pg) {
     const c = curPos();
     if (!c || !pillPos.length) return;
-    const f = pg.scrollLeft / (pg.clientWidth || 1) - c.p.w * 7;
+    const f = pg.scrollLeft / pagerW(pg) - c.p.w * 7;
     // Таблетка снова идёт за лентой, как раньше (переезд «к ближайшему дню» смотрелся неестественно)
     putPill(Math.max(0, Math.min(6, f)));
   }
@@ -5840,7 +5856,7 @@ window.__appStart = () => {
       if (!k || fingerMoved || pg !== pagerEl()) return;
       caught = null;
       tapGoal = k.t;
-      requestAnimationFrame(() => { pg.scrollTo({ left: k.t * (pg.clientWidth || 1), behavior: REDUCED ? "auto" : "smooth" }); armSettle(pg, 160); });
+      requestAnimationFrame(() => { pg.scrollTo({ left: k.t * pagerW(pg), behavior: REDUCED ? "auto" : "smooth" }); armSettle(pg, 160); });
     };
     pg.addEventListener("touchend", up, { passive: true });
     pg.addEventListener("touchmove", (e) => {
@@ -5863,7 +5879,7 @@ window.__appStart = () => {
     clearPass(pg);
     // в покое лента всегда стоит ровно на дне; если нет — она ещё едет (даже если событие прокрутки
     // до нас пока не дошло, когда приложение занято). Куда — по последнему сдвигу или от текущего дня
-    const f = pg.scrollLeft / (pg.clientWidth || 1);
+    const f = pg.scrollLeft / pagerW(pg);
     const dir = moveDir || Math.sign(f - curIndex(pg));
     if (!dir) return;
     const t = dir > 0 ? Math.ceil(f - 0.02) : Math.floor(f + 0.02);
@@ -5899,7 +5915,7 @@ window.__appStart = () => {
     clearTimeout(settleTimer);
     settleTimer = setTimeout(() => {
       if (pg !== pagerEl()) { scrolling = false; return; }
-      const W = pg.clientWidth || 1, x = pg.scrollLeft, f = x / W;
+      const W = pagerW(pg), x = pg.scrollLeft, f = x / W;
       if (pagerTouch || Math.abs(x - lastLeft) > 0.5 || Math.abs(f - Math.round(f)) > 0.02) { lastLeft = x; armSettle(pg, 100); return; }
       lastLeft = -1;
       // Перекладываем ленту в начале кадра — касание, если палец уже коснулся, к этому моменту
@@ -5914,7 +5930,7 @@ window.__appStart = () => {
   function pagerSettle(pg, i) {
     if (tapGoal != null && i !== tapGoal) {   // браузер после нажатия встал не туда — доезжаем туда, куда ехали
       const g = tapGoal; tapGoal = null;
-      pg.scrollTo({ left: g * (pg.clientWidth || 1), behavior: REDUCED ? "auto" : "smooth" });
+      pg.scrollTo({ left: g * pagerW(pg), behavior: REDUCED ? "auto" : "smooth" });
       armSettle(pg, 160);
       return;
     }
@@ -6016,15 +6032,20 @@ window.__appStart = () => {
   }
   // Высота ленты под новый день — только когда пальца нет и лента стоит: смена высоты прокручиваемой ленты
   // тоже заставляет телефон заново ставить защёлкивание (под пальцем это ощущается как «что-то мешает»)
-  let fitTimer = 0;
+  // Мерить высоту дня — после отрисовки кадра: сразу после смены текущего дня (классы страниц только что
+  // поменялись) чтение высоты заставляло браузер пересчитать стили прямо в этом месте — ~15 мс на телефоне,
+  // заметный рывок в конце переключения дня. После кадра раскладка уже посчитана, и замер почти бесплатный.
+  let fitTimer = 0, fitFrame = 0;
   function fitQuiet(pg) {
     clearTimeout(fitTimer);
+    cancelAnimationFrame(fitFrame);
     const run = () => {
       if (pg !== pagerEl()) return;
       if (pagerTouch || scrolling) { fitTimer = setTimeout(run, 200); return; }
       fitPager();
     };
-    if (!pagerTouch && !scrolling) run(); else fitTimer = setTimeout(run, 200);
+    if (!pagerTouch && !scrolling) fitFrame = requestAnimationFrame(() => { fitTimer = setTimeout(run, 0); });
+    else fitTimer = setTimeout(run, 200);
   }
   // Поехать к дню (нажатие по полосе дней, «Сегодня», другая неделя): лента плавно прокручивается сама
   function pagerGo(np, instant) {
@@ -6034,7 +6055,7 @@ window.__appStart = () => {
     fillAround(pg, i);
     pgAnim = { goal: np };
     scrolling = true;
-    pg.scrollTo({ left: i * (pg.clientWidth || 1), behavior: instant || REDUCED ? "auto" : "smooth" });
+    pg.scrollTo({ left: i * pagerW(pg), behavior: instant || REDUCED ? "auto" : "smooth" });
     armSettle(pg, 160);
     return true;
   }
@@ -7093,9 +7114,13 @@ window.__appStart = () => {
         cur.end = ts;
       }
       lastTs = ts;
-      if (cur.frames === 2) { try { cur.anims = document.getAnimations ? document.getAnimations().length : 0; } catch (e) { /* нет */ } }
+      // число анимаций за действие считают события animationstart/transitionrun (ниже): document.getAnimations()
+      // на втором кадре заставлял браузер пересчитать стили прямо посреди анимации — замер сам добавлял рывок
       if (ts < until) raf = requestAnimationFrame(step);
       else flush();
+    }
+    for (const type of ["animationstart", "transitionrun"]) {
+      document.addEventListener(type, () => { if (cur) cur.anims = (cur.anims || 0) + 1; }, { capture: true, passive: true });
     }
     function flush() {
       const c = cur;

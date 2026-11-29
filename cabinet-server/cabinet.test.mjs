@@ -1032,6 +1032,15 @@ test('PWA: анимации кабинета, плашка сессии, фор�
   await settle(page);
   assert.equal(await row.getByRole('button', { name: 'Скопировать' }).count(), 0);
   assert(Math.abs((await row.boundingBox()).height - before) < 2);
+  // при нажатии строка приказа не сжимается (общий эффект .item:active шёл вместе с раскрытием — строка дёргалась)
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('DOM.enable'); await cdp.send('CSS.enable');
+  const { root } = await cdp.send('DOM.getDocument');
+  const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: '.cab-order' });
+  await cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['active'] });
+  await page.waitForTimeout(350);
+  assert.equal(await row.evaluate(el => getComputedStyle(el).transform), 'none');
+  await cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] });
 
   // «Уменьшить движение»: всё сразу, без анимаций
   const calm = await open('reduce');

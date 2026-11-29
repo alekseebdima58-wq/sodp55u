@@ -242,3 +242,10 @@ html.glass .cabinet-form input:focus { border-color: var(--accent); }
 .cab-privacy { display: flex; gap: 10px; align-items: flex-start; margin: 14px 8px 0; color: var(--muted); }
 .cab-privacy svg { flex: none; margin-top: 1px; color: #34c759; }
 .cab-privacy p { margin: 0; font-size: calc(13px * var(--fs, 1)); line-height: 1.45; text-wrap: pretty; }
+
+/* Приказ раскрывается анимацией высоты. Общий эффект нажатия у строк списка — сжатие до 98% с пружинным
+   возвратом — шёл одновременно с ней, и строка «дёргалась»: сжималась, росла и отскакивала разом.
+   У раскрываемых приказов сжатия нет (как у семестров траектории); нажатие видно по подсветке заголовка. */
+.cabinet .cab-order:active { transform: none; }
+.cabinet .cab-order.cab-tap:active { background: none; }
+.cabinet .cab-order .cab-ohead[role="button"]:active { background: rgba(127, 127, 140, .12); }
