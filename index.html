@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="bbdb6aac024a">
+<meta name="app-ver" content="e461fa9e3175">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -3383,7 +3383,9 @@ window.__appStart = () => {
     notifyLabel: async () => (nkey && window.crypto && crypto.subtle ? hmacRaw(Uint8Array.from(nkey.match(/../g).map((h) => parseInt(h, 16))), utf8("cabinet")) : ""),
     relay: () => (index && index.relay) || "",
     // кабинет берёт полные имена преподавателей для карточки дисциплины
-    teachers: () => (index && Array.isArray(index.teachers) ? index.teachers : []) };
+    teachers: () => (index && Array.isArray(index.teachers) ? index.teachers : []),
+    groupSchedule: () => mem.g,
+    refreshGroupSchedule: () => { loadedAt = 0; return reloadIfStale(true); } };
   // ---------------- уведомления ----------------
   function changeItems() { return changes && Array.isArray(changes.items) ? changes.items : []; }
   // Лента «Уведомлений»: изменения расписания от бота + то, что приходит на телефон по расписанию —
@@ -5459,6 +5461,7 @@ window.__appStart = () => {
       loadedAt = Date.now(); loadedDate = samaraNow().date;
       opened.clear();
       if (view !== "teachers") render();   // в списке преподавателей не сбиваем поиск
+      if (view === "cabinet") window.studentCabinet.scheduleChanged?.();
       syncBadge();
       return true;
     } catch (e) {
@@ -6652,7 +6655,16 @@ window.__appStart = () => {
     setTimeout(() => window.hideSplash && window.hideSplash(), 0);
     let restore = null;
     try { restore = JSON.parse(sessionStorage.getItem("verView") || "null"); sessionStorage.removeItem("verView"); } catch (e) { /* без хранилища */ }
-    if (!inTG && location.hash === "#notif") {
+    // Параметр перехода из Telegram Mini App, в том числе через ссылку из беседы.
+    const startParam = tg?.initDataUnsafe?.start_param || new URLSearchParams(location.hash.slice(1)).get("tgWebAppStartParam") || QS.get("tgWebAppStartParam") || "";
+    if (QS.get("open") === "session" || startParam === "session") {
+      if (QS.get("open") === "session") {
+        const url = new URL(location.href);
+        url.searchParams.delete("open");
+        try { history.replaceState(null, "", url); } catch (e) { /* без изменения адреса */ }
+      }
+      go("cabinet", "cab:session", true);
+    } else if (!inTG && location.hash === "#notif") {
       try { history.replaceState(null, "", location.pathname + location.search); } catch (e) { /* не страшно */ }
       go("notif", null, true);
     } else if (!inTG && /^#(grades|session)$/.test(location.hash)) {
@@ -6707,8 +6719,6 @@ window.__appStart = () => {
     // боту — что установку уже открывали (или приложение уже стоит на экране): кнопку «Установить»
     // под расписанием он больше не покажет
     // из беседы кнопка открывает главное приложение бота со ссылкой ?startapp=install
-    let startParam = "";
-    try { startParam = (tg.initDataUnsafe && tg.initDataUnsafe.start_param) || new URLSearchParams(location.hash.slice(1)).get("tgWebAppStartParam") || QS.get("tgWebAppStartParam") || ""; } catch (e) { /* нет параметра */ }
     const wantInstall = QS.get("open") === "install" || startParam === "install";
     if (wantInstall || STANDALONE) setTimeout(sendInst, 1500);
     // кнопка «Установить приложение» в боте: сразу открываем «Настройки» на шаге установки
