@@ -266,7 +266,9 @@
   };
   const sessionKey = (event) => [dateKey(event.date), sessionStart(event.time), subjectKey(event.subject),
     controlOf(event.kind) || subjectKey(event.kind)].join("|");
+  const canViewSession = () => !!connection && !!data && data.status !== "expired";
   function sessionEvents(includeGroup = false) {
+    if (!canViewSession()) return [];
     const events = (sections("session") || []).flatMap((s) => s.rows.map((r) => {
       const get = (n) => r[col(s, n)] || "";
       return { date: get("Дата"), time: get("Время"), subject: get("Дисциплина"), kind: get("Вид"), room: get("Аудитория"), teacher: get("Преподаватель") };
@@ -324,6 +326,7 @@
 
   function pageSummary(id) {
     if (id === "session") {
+      if (!canViewSession()) return data?.status === "expired" ? "Требуется повторный вход" : "Загрузка кабинета…";
       const events = sessionEvents(true), next = nextExam(events);
       if (!next) return events.length ? "Предстоящих экзаменов и зачётов нет" : "Расписания сессии пока нет";
       return `${next.kind || "Экзамен"} ${inDays(daysUntil(next.day))} · ${next.subject}`;
@@ -936,8 +939,8 @@
   function sectionHTML(id) {
     const [, label] = pages.find(([p]) => p === id);
     let body;
-    if (id === "session") body = sessionHTML();
-    else if (!data) body = loadError ? retryHTML() : `<div class="sk" style="height:220px;margin-top:22px"></div>`;
+    if (!data) body = loadError ? retryHTML() : `<div class="sk" style="height:220px;margin-top:22px"></div>`;
+    else if (id === "session") body = sessionHTML();
     else if (data.unavailable?.includes(id) && !sections(id)) body = empty(icons.wifi, "Раздел пока не обновился", "Сервер заберёт его с сайта вуза при следующем обновлении.");
     else if (!sections(id)) body = empty(icons.empty, "Данных пока нет", "");
     else body = { grades: gradesHTML, trajectory: trajectoryHTML, plan: planHTML, group: groupHTML, orders: ordersHTML, profile: profileHTML }[id]();
@@ -961,7 +964,7 @@
       <label>Пароль<input type="password" required maxlength="1024" autocomplete="current-password"></label>
       <button class="btn wide" type="submit" disabled>Войти</button>
       <p class="cabinet-muted" role="alert"></p>
-      ${previous ? `<div class="cab-form-foot"><button class="flink" type="button" data-cancel>Отмена</button></div>` : ""}`;
+      ${previous && page !== "session" ? `<div class="cab-form-foot"><button class="flink" type="button" data-cancel>Отмена</button></div>` : ""}`;
     const [login, password] = form.querySelectorAll("input");
     const submit = form.querySelector("button[type=submit]");
     const error = form.querySelector("[role=alert]");
@@ -1068,16 +1071,11 @@
     }
   }
   function paint() {
-    if (page === "session") {
-      root.innerHTML = sectionHTML(page);
-      return;
-    }
-    if (!connection) {
-      // форма входа — по центру экрана, целиком на одном экране
-      root.innerHTML = headerHTML("Личный кабинет") + `<div class="cab-login"><div class="cab-center"></div>${privacyHTML()}</div>`;
-      const center = root.querySelector(".cab-center");
-      center.append(connectionForm());
-      center.insertAdjacentHTML("beforeend", sessionLinkHTML());
+    const sessionPage = page === "session";
+    if (!connection || (sessionPage && data?.status === "expired")) {
+      root.innerHTML = headerHTML(sessionPage ? "Сессия" : "Личный кабинет", sessionPage)
+        + `<div class="cab-login"><div class="cab-center"></div>${privacyHTML()}</div>`;
+      root.querySelector(".cab-center").append(connectionForm(connection));
       return;
     }
     const requestedPage = page === "subject" || pages.some(([id]) => id === page) ? page : "home";
@@ -1160,10 +1158,9 @@
   const setStatus = () => { const el = root?.querySelector("[data-cabinet-status]"); if (el) el.textContent = cabinetStatus(); };
   const say = (text) => { try { app().toast?.(text); } catch (e) { /* без подсказки */ } };
   async function refresh() {
-    const groupRefresh = page === "session" ? app().refreshGroupSchedule?.() : null;
-    if (page === "session" && (!connection || reauthenticating)) return !!(await groupRefresh);
-    if (!connection || reauthenticating) { await load(); return false; }
+    if (!connection || reauthenticating || (page === "session" && data?.status === "expired")) return false;
     if (refreshRequest) return true;
+    if (page === "session" && canViewSession()) app().refreshGroupSchedule?.();
     const config = connection;
     const controller = new AbortController();
     refreshRequest = controller;
@@ -1417,12 +1414,12 @@
 
   window.studentCabinet = {
     refresh,
-    scheduleChanged() { if (page === "session" || (connection && page === "home")) draw(); },
+    scheduleChanged() { if (canViewSession() && (page === "session" || page === "home")) draw(); },
     reload: () => load(),
     // экзамены, зачёты и консультации на день («2026-12-25») — для карточек в расписании
-    examsOn: (iso) => (connection && data ? examsByDay().get(iso) || [] : []),
+    examsOn: (iso) => (canViewSession() ? examsByDay().get(iso) || [] : []),
     // дни с событиями сессии — для отметки в полосе дней
-    examDays: () => (connection && data ? new Set(examsByDay().keys()) : new Set()),
+    examDays: () => (canViewSession() ? new Set(examsByDay().keys()) : new Set()),
     // формы контроля текущего семестра из своего кабинета: { until: "2027-01-31", map: предмет → ["exam", "kr"] } или null
     controls: () => (connection && data ? sessionControls() : null),
     // для ленты «Уведомлений» приложения
