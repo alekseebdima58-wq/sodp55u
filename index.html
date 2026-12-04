@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="da3e66d615d6">
+<meta name="app-ver" content="d1626b6929da">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -3187,7 +3187,12 @@ window.__appStart = () => {
   function weekLabel(monday) {
     const cur = mondayOf(samaraNow().date);
     const diff = Math.round((toUTC(monday) - toUTC(cur)) / (7 * 86400000));
-    return { "-1": "Прошлая неделя", "0": "Эта неделя", "1": "Следующая неделя", "2": "Через 2 недели" }[diff] || "";
+    const nearby = { "-1": "Прошлая неделя", "0": "Эта неделя", "1": "Следующая неделя" }[diff];
+    if (nearby) return nearby;
+    if (!Number.isFinite(diff)) return "";
+    const count = Math.abs(diff);
+    const weeks = `${count} ${plural(count, "неделю", "недели", "недель")}`;
+    return diff > 0 ? `Через ${weeks}` : `${weeks} назад`;
   }
   function weekRange(monday) {
     const a = toUTC(monday), b = toUTC(addDays(monday, 6));
