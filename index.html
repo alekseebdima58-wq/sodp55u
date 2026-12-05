@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="d1626b6929da">
+<meta name="app-ver" content="73bff0260f0e">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -2182,15 +2182,21 @@ window.__appStart = () => {
   // пальцем замерялось фиксированные 0,6 с от начала жеста, а нажатие — до самой смены дня: в замер попадал
   // кадр, в котором день уже стоит на месте и приложение перекладывает ленту (глазу это не видно —
   // ничего не двигается), и в отчётах копились «рывки · конец/середина», которых на экране не было.
+  // Долгая пауза между вызовами rAF может быть приостановкой приложения, поэтому учитываем её отдельно от кадров.
+  const FRAME_PAUSE_MS = 2000;
+  let frameLifecycle = 0;
+  document.addEventListener("visibilitychange", () => { if (document.hidden) frameLifecycle++; });
+  window.addEventListener("pagehide", () => { frameLifecycle++; });
   function watchFrames(where, ms) {
     if (document.hidden || !window.requestAnimationFrame) return () => {};
     const gaps = [], ends = [];
-    let last = 0, over = false;
-    const t0 = performance.now();
+    let last = null, over = false;
+    const lifecycle = frameLifecycle, t0 = performance.now();
+    const inactive = () => document.hidden || lifecycle !== frameLifecycle;
     const judge = () => {
       if (over) return;
       over = true;
-      if (gaps.length < 4) return;
+      if (inactive() || gaps.length < 4) return;
       const span = Math.max(1, (ends[ends.length - 1] || t0) - t0);
       const body = gaps.slice(1).sort((a, b) => a - b), med = body[Math.floor(body.length / 2)], max = body[body.length - 1];
       if (max > Math.max(50, med * 3)) {
@@ -2202,8 +2208,13 @@ window.__appStart = () => {
     };
     const step = (ts) => {
       if (over) return;
-      if (document.hidden) { over = true; return; }   // свернули посреди движения — замер не в счёт
-      if (last) { gaps.push(ts - last); ends.push(ts); }
+      if (inactive()) { over = true; return; }
+      if (last !== null) {
+        const gap = ts - last;
+        if (gap >= FRAME_PAUSE_MS) { judge(); return; }
+        gaps.push(gap);
+        ends.push(ts);
+      }
       last = ts;
       if (ts - t0 < ms) { requestAnimationFrame(step); return; }
       judge();
@@ -2454,22 +2465,26 @@ window.__appStart = () => {
   function dayNum(iso) { return toUTC(iso).getUTCDate(); }
   function fmtDate(iso) { const t = toUTC(iso); return `${t.getUTCDate()} ${MONTHS[t.getUTCMonth()]}`; }
 
+  let samaraSecond = null, samaraValue;
   function samaraNow() {
     if (NOW_OVERRIDE && /^\d{4}-\d{2}-\d{2}T\d{1,2}:\d{2}$/.test(NOW_OVERRIDE)) {
       const [date, hm] = NOW_OVERRIDE.split("T");
       const [h, m] = hm.split(":").map(Number);
       return { date, wd: weekday(date), sec: h * 3600 + m * 60, label: `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}` };
     }
-    // Форматтер создаётся один раз — samaraNow() зовут и посреди листания, а создание
-    // Intl.DateTimeFormat с часовым поясом на iPhone стоит заметно дороже самого форматирования
+    // Пока не сменилась секунда, все модели дней используют одну дату и время по Самаре.
+    const ms = Date.now(), second = Math.floor(ms / 1000);
+    if (second === samaraSecond) return samaraValue;
     const parts = (samaraNow.fmt || (samaraNow.fmt = new Intl.DateTimeFormat("en-CA", {
       timeZone: "Europe/Samara", year: "numeric", month: "2-digit", day: "2-digit",
       hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
-    }))).formatToParts(new Date());
+    }))).formatToParts(new Date(ms));
     const p = {};
     parts.forEach((x) => { p[x.type] = x.value; });
     const date = `${p.year}-${p.month}-${p.day}`;
-    return { date, wd: weekday(date), sec: (+p.hour) * 3600 + (+p.minute) * 60 + (+p.second), label: `${p.hour}:${p.minute}` };
+    samaraValue = { date, wd: weekday(date), sec: (+p.hour) * 3600 + (+p.minute) * 60 + (+p.second), label: `${p.hour}:${p.minute}` };
+    samaraSecond = second;
+    return samaraValue;
   }
 
   function toSec(hhmm) {
@@ -3318,13 +3333,11 @@ window.__appStart = () => {
   }
   // Шапка недели и полоса дней (отдельно от ленты — при переходе на другую неделю перерисовываются только они,
   // лента со всеми днями уже на месте)
-  function barParts(data, p, isTeacher, m) {
+  function barParts(data, p, isTeacher) {
     const week = data.weeks[p.w];
-    m = m || dayModel(data, p.w, p.d, isTeacher);
-    const now = samaraNow();
-    const def = pickDefault(data);
-    const notToday = !(p.w === def.w && p.d === def.d && m.isToday);
-    const todayInData = data.weeks.some((x) => x.monday === mondayOf(now.date));
+    const now = samaraNow(), todayMonday = mondayOf(now.date);
+    const notToday = week.monday !== todayMonday || p.d !== now.wd;
+    const todayInData = data.weeks.some((x) => x.monday === todayMonday);
 
     const label = weekLabel(week.monday);
     const prevW = `<button class="wbtn" data-act="week" data-dir="-1" aria-label="Предыдущая неделя"${p.w <= 0 ? " disabled" : ""}>${I.left}</button>`;
@@ -3352,7 +3365,7 @@ window.__appStart = () => {
   function scheduleHTML(data, id, isTeacher) {
     const p = pos[id];
     const m = dayModel(data, p.w, p.d, isTeacher);
-    const b = barParts(data, p, isTeacher, m);
+    const b = barParts(data, p, isTeacher);
 
     // В ленте — все дни расписания подряд (родная прокрутка с защёлкиванием, см. 23-pager.js).
     // Номер страницы = неделя × 7 + день. Текущий и по PAGER_SPAN соседей — готовы сразу, остальные
@@ -5966,9 +5979,9 @@ window.__appStart = () => {
     const sameWeek = np.w === c.p.w;
     let partial = true;
     if (isTeacher) {   // у преподавателя в шапке кнопка «Сегодня» — появилась/пропала — рисуем всё
-      const def = pickDefault(c.data);
-      const notToday = (q) => !(q.w === def.w && q.d === def.d && dayModel(c.data, q.w, q.d, true).isToday);
-      if (notToday(c.p) !== notToday(np)) partial = false;
+      const today = samaraNow().date;
+      const isToday = (q) => addDays(c.data.weeks[q.w].monday, q.d) === today;
+      if (isToday(c.p) !== isToday(np)) partial = false;
     }
     const sbar = app.querySelector(".sbar");
     if (!sameWeek && !sbar) partial = false;
@@ -6907,7 +6920,7 @@ window.__appStart = () => {
   // и выезжает навстречу. Отпустили — решаем по пройденному пути и скорости броска.
   if (!inTG) {
     let dx = 0, mode = 0, lockedPager = null, under = null, dim = null, vx = 0, animating = false;
-    const W = () => app.getBoundingClientRect().width || innerWidth;
+    let swipeWidth = 1;
     const unlockPager = () => { if (lockedPager) { lockedPager.style.overflowX = ""; lockedPager = null; } };
     function begin() {
       perfAct("свайп назад");
@@ -6924,9 +6937,8 @@ window.__appStart = () => {
       under.scrollTop = (e && e.y) || 0;
     }
     function setP(p) {   // 0 — экран на месте, 1 — уехал целиком
-      const w = W();
-      app.style.transform = appBg.style.transform = `translate3d(${snap(p * w)}px,0,0)`;
-      if (under) under.style.transform = `translate3d(${snap(-0.3 * w * (1 - p))}px,0,0)`;
+      app.style.transform = appBg.style.transform = `translate3d(${snap(p * swipeWidth)}px,0,0)`;
+      if (under) under.style.transform = `translate3d(${snap(-0.3 * swipeWidth * (1 - p))}px,0,0)`;
       if (dim) dim.style.opacity = String(1 - p);
     }
     function cleanup() {
@@ -6937,7 +6949,7 @@ window.__appStart = () => {
     }
     function settle(goBack) {
       animating = true;
-      const w = W(), p0 = Math.max(0, Math.min(1, dx / w)), to = goBack ? 1 : 0;
+      const w = swipeWidth, p0 = Math.max(0, Math.min(1, dx / w)), to = goBack ? 1 : 0;
       // общая физика доезда (fling): экран продолжает движение со скоростью пальца и мягко встаёт
       const f = fling((to - p0) * w, vx, { full: w, tMin: 140, tMax: 330 });
       const dur = REDUCED ? 1 : f.T;
@@ -6960,6 +6972,7 @@ window.__appStart = () => {
         if (animating || !stack.length || p.x > 24 || document.querySelector(".isheet")
           || ROOT.classList.contains("ptr-busy") || ROOT.classList.contains("nav-anim")) return null;
         dx = 0; mode = 0; vx = 0;
+        swipeWidth = app.getBoundingClientRect().width || innerWidth || 1;
         const pg = p.target.closest && p.target.closest("[data-pager]");
         if (pg) { lockedPager = pg; pg.style.overflowX = "hidden"; }   // у края — жест «назад», а не листание дней
         // Слои готовим уже на касании, а не на первом сдвиге пальца: снимок прошлого экрана — копия всей
@@ -6973,14 +6986,14 @@ window.__appStart = () => {
         return ddx > 0 && ddx >= Math.abs(ddy) ? 1 : -1;
       },
       claim() { mode = 1; if (!under) { begin(); setP(0); } },
-      move(st, p) { dx = p.x - st.sx; setP(Math.max(0, dx) / W()); },
+      move(st, p) { dx = p.x - st.sx; setP(Math.max(0, dx) / swipeWidth); },
       end(st, info) {
         const was = info.claimed;
         mode = 0; unlockPager();
         if (!was) { if (!animating) cleanup(); return; }   // касание у края без свайпа — заготовленные слои убираем
         if (info.cancelled) { vx = 0; settle(false); return; }
         dx = info.x - st.sx; vx = info.vx;
-        const p = Math.max(0, dx) / W();
+        const p = Math.max(0, dx) / swipeWidth;
         settle(vx > 0.45 || (p > 0.45 && vx > -0.2));
       },
     });
@@ -7106,11 +7119,13 @@ window.__appStart = () => {
   // Всё складывается по «экран · действие» в хранилище телефона; в «Статистике» — кнопка «Скопировать отчёт».
   // В покое замер не работает вообще; во время движения — один requestAnimationFrame на кадр.
   const PERF = (() => {
-    const KEY = "perf2";
-    let box = {};
-    try { box = JSON.parse(store.get(KEY) || "{}") || {}; } catch (e) { box = {}; }
-    // новая версия — замер с нуля, чтобы в отчёте не смешивались версии
-    if (!box.v || box.ver !== APP_LABEL) box = { v: 1, ver: APP_LABEL, since: Date.now(), acts: {}, taps: {}, gaps: [0, 0, 0, 0, 0, 0] };
+    const KEY = "perf3";
+    const build = document.querySelector('meta[name="app-ver"]')?.content || "";
+    const emptyGaps = () => [0, 0, 0, 0, 0, 0];
+    const freshBox = () => ({ ver: build || APP_LABEL, since: Date.now(), acts: {}, taps: {}, gaps: emptyGaps(), breaks: 0 });
+    let box = null;
+    try { box = JSON.parse(store.get(KEY) || "null"); } catch (e) { /* начнём новый замер */ }
+    if (!box || box.ver !== (build || APP_LABEL)) box = freshBox();
     let saveT = 0;
     const persist = () => {
       saveT = 0;
@@ -7118,35 +7133,53 @@ window.__appStart = () => {
       store.set(KEY, JSON.stringify(box));
     };
     const save = () => { if (!saveT) saveT = setTimeout(persist, 1500); };
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) { clearTimeout(saveT); saveT = 0; store.set(KEY, JSON.stringify(box)); }
-    });
     // чем выше в списке, тем точнее название: если за одно движение сработало несколько — берём самое точное
     const RANK = ["касание", "прокрутка", "прокрутка списка", "листание дней", "шапка", "вкладка", "карточка", "переход", "свайп назад"];
-    let cur = null, raf = 0, lastTs = 0, until = 0;
+    let cur = null, raf = 0, lastTs = null, until = 0;
+    let tapT = 0, tapName = "";
+    function stop() {
+      if (raf) cancelAnimationFrame(raf);
+      raf = until = tapT = 0;
+      cur = lastTs = null;
+    }
+    function suspend() {
+      stop();
+      clearTimeout(saveT);
+      persist();
+    }
+    document.addEventListener("visibilitychange", () => { if (document.hidden) suspend(); });
+    window.addEventListener("pagehide", suspend);
+    function framePause() {
+      box.breaks++;
+      flush();
+      stop();
+      save();
+    }
     const scr = () => (typeof view === "string" ? view : "?");
     function act(label) {
       if (document.hidden || !window.requestAnimationFrame) return;
       const now = performance.now();
+      if (cur && now - (lastTs ?? cur.t0) >= FRAME_PAUSE_MS) framePause();
       until = Math.max(until, now + 450);
       if (cur && RANK.indexOf(label) > RANK.indexOf(cur.label)) cur.label = label;
       if (!cur) cur = { label, scr: scr(), t0: now, frames: 0, f25: 0, f40: 0, max: 0, maxAt: 0, extra: 0, end: now,
-        hero: !!app.querySelector(".hero"), anims: 0 };
-      if (!raf) { lastTs = 0; raf = requestAnimationFrame(step); }
+        hero: !!app.querySelector(".hero"), anims: 0, gaps: emptyGaps() };
+      if (!raf) { lastTs = null; raf = requestAnimationFrame(step); }
     }
     function step(ts) {
       raf = 0;
       if (!cur) return;
-      if (document.hidden) { cur = null; return; }   // свернули посреди движения — не в счёт
-      if (lastTs) {
+      if (document.hidden) { suspend(); return; }
+      if (lastTs !== null) {
         const g = ts - lastTs;
+        if (g >= FRAME_PAUSE_MS) { framePause(); return; }
         cur.frames++;
         if (g > 25) cur.f25++;
         if (g > 40) cur.f40++;
         if (g > cur.max) { cur.max = g; cur.maxAt = lastTs - cur.t0; }
         if (g > 20) cur.extra += g - 16.7;
         const b = g < 12 ? 0 : g < 20 ? 1 : g < 25 ? 2 : g < 40 ? 3 : g < 70 ? 4 : 5;
-        box.gaps[b]++;
+        cur.gaps[b]++;
         cur.end = ts;
       }
       lastTs = ts;
@@ -7162,6 +7195,8 @@ window.__appStart = () => {
       const c = cur;
       cur = null;
       if (!c || c.frames < 3) return;
+      c.gaps.forEach((n, i) => { box.gaps[i] += n; });
+      save();
       const k = `${c.scr} · ${c.label}`;
       const a = box.acts[k] || (Object.keys(box.acts).length < 40 ? (box.acts[k] = { n: 0, fr: 0, f25: 0, f40: 0, max: 0, ex: 0, pos: [0, 0, 0], hero: 0, anims: 0 }) : null);
       if (!a) return;
@@ -7171,10 +7206,8 @@ window.__appStart = () => {
       if (c.max > 25) a.pos[p < 0.3 ? 0 : p > 0.75 ? 2 : 1]++;
       if (c.hero) a.hero++;
       a.anims = Math.max(a.anims, c.anims);
-      save();
     }
     // нажатия: сколько длился обработчик (от первого до последнего слушателя у окна)
-    let tapT = 0, tapName = "";
     window.addEventListener("click", (e) => {
       tapT = performance.now();
       const t = e.target && e.target.closest && e.target.closest("[data-act], [data-tab]");
@@ -7202,8 +7235,9 @@ window.__appStart = () => {
       const g = box.gaps, all = g.reduce((s, x) => s + x, 0) || 1;
       const hz = g[0] > g[1] ? "120 Гц" : "60 Гц";
       const d = (t) => { const x = new Date(t); return `${String(x.getDate()).padStart(2, "0")}.${String(x.getMonth() + 1).padStart(2, "0")} ${String(x.getHours()).padStart(2, "0")}:${String(x.getMinutes()).padStart(2, "0")}`; };
-      lines.push(`Отчёт плавности · ${typeof APP_LABEL === "string" ? APP_LABEL : "?"} · iOS ${ios} · ${screen.width}×${screen.height}@${window.devicePixelRatio || 1} · ${hz} · ${STANDALONE ? "ярлык" : inTG ? "Telegram" : "браузер"} · ${d(box.since)} – ${d(Date.now())}`);
+      lines.push(`Отчёт плавности · ${typeof APP_LABEL === "string" ? APP_LABEL : "?"}${build ? ` · сборка ${build.slice(0, 6)}` : ""} · iOS ${ios} · ${screen.width}×${screen.height}@${window.devicePixelRatio || 1} · ${hz} · ${STANDALONE ? "ярлык" : inTG ? "Telegram" : "браузер"} · ${d(box.since)} – ${d(Date.now())}`);
       lines.push(`кадры: <12 мс ${g[0]} · 12–20 ${g[1]} · 20–25 ${g[2]} · 25–40 ${g[3]} · 40–70 ${g[4]} · >70 ${g[5]} (длиннее 25 мс — ${Math.round((g[3] + g[4] + g[5]) / all * 1000) / 10}%)`);
+      if (box.breaks) lines.push(`Паузы замера от 2 с: ${box.breaks}`);
       lines.push("");
       lines.push("экран · действие | раз | кадров | >25 мс | >40 мс | макс | где макс н/с/к | лишних мс | с «Сейчас» | анимаций");
       const acts = Object.entries(box.acts).sort((a, b) => b[1].ex - a[1].ex);
@@ -7214,7 +7248,10 @@ window.__appStart = () => {
       for (const [k, r] of taps) lines.push(`${k} | ${r[0]} | ${Math.round(r[1] / r[0] * 10) / 10} | ${r[2]}`);
       return lines.join("\n");
     }
-    function reset() { box = { v: 1, ver: APP_LABEL, since: Date.now(), acts: {}, taps: {}, gaps: [0, 0, 0, 0, 0, 0] }; store.set(KEY, JSON.stringify(box)); }
+    function reset() {
+      box = freshBox();
+      suspend();
+    }
     return { act, report, reset, count: () => Object.values(box.acts).reduce((s, a) => s + a.n, 0) };
   })();
   window.perfReport = () => PERF.report();   // для проверки
