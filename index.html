@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="73bff0260f0e">
+<meta name="app-ver" content="2c81b9f57ad4">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -2590,6 +2590,12 @@ window.__appStart = () => {
       typeof week?.monday === "string" && Array.isArray(week.days) &&
       week.days.every((day) => Number.isInteger(day?.idx) && Array.isArray(day.lessons)));
   }
+  function visibleSchedule(data, now = samaraNow()) {
+    // В воскресенье показываем расписание с ближайшего понедельника, в остальные дни — с начала текущей недели.
+    const first = addDays(now.date, now.wd === 6 ? 1 : -now.wd);
+    const weeks = data.weeks.filter((week) => week.monday >= first);
+    return weeks.length === data.weeks.length ? data : { ...data, weeks };
+  }
   async function fetchFrom(url, ms, ctl, valid) {
     if (!ctl) ctl = typeof AbortController === "function" ? new AbortController() : null;
     const timer = setTimeout(() => { if (ctl) ctl.abort(); }, ms);
@@ -2663,7 +2669,7 @@ window.__appStart = () => {
     if (mem[id]) return Promise.resolve(mem[id]);
     if (!pending[id]) {
       pending[id] = fetchJSON(`data/${id}.json`)
-        .then((j) => { mem[id] = j; return j; })
+        .then((j) => { mem[id] = visibleSchedule(j); return mem[id]; })
         .finally(() => { delete pending[id]; });
     }
     return pending[id];
@@ -3221,11 +3227,11 @@ window.__appStart = () => {
       <div class="sk" style="height:66px"></div>
       <div class="sk" style="height:120px;margin-top:22px"></div><div class="sk"></div><div class="sk"></div>`;
   }
-  function errorHTML() {
+  function errorHTML(noWeeks = false) {
     // без сети — про интернет; сеть есть, а сервер не ответил — так и говорим, чтобы не искать проблему у себя
     const off = navigator.onLine === false;
-    return `<div class="empty fade"><div class="ic">${I.wifi}</div><div class="h">${off ? "Нет интернета" : "Не удалось загрузить расписание"}</div>
-      <div class="p">${off ? "Подключитесь к сети — расписание загрузится и дальше будет открываться даже без интернета." : "Сервер расписания не ответил. Попробуйте ещё раз через минуту."}</div>
+    return `<div class="empty fade"><div class="ic">${I.wifi}</div><div class="h">${off ? "Нет интернета" : noWeeks ? "Расписание на новую неделю пока недоступно" : "Не удалось загрузить расписание"}</div>
+      <div class="p">${off ? "Подключитесь к сети — расписание загрузится и дальше будет открываться даже без интернета." : noWeeks ? "Попробуйте обновить расписание позже." : "Сервер расписания не ответил. Попробуйте ещё раз через минуту."}</div>
       <button class="btn" data-act="retry" style="margin-top:8px">Повторить</button></div>`;
   }
 
@@ -4451,6 +4457,7 @@ window.__appStart = () => {
         <div class="top-actions">${s.prevW}${s.nextW}${bell}</div></div>`;
   }
   async function renderSchedule(token) {
+    if (!scrolling && !pagerTouch && rollDay()) opened.clear();
     const isTeacher = view === "teacher";
     const id = isTeacher ? target : "g";
     if (!mem[id]) app.innerHTML = skeletonHTML();
@@ -4466,7 +4473,7 @@ window.__appStart = () => {
     }
     if (token !== renderToken) return;
     if (isTeacher) noteTeacherSeen(id);
-    if (!data.weeks || !data.weeks.length) { app.innerHTML = errorHTML(); return; }
+    if (!data.weeks.length) { app.innerHTML = errorHTML(true); return; }
     if (keepMonday[id] && pos[id]) {
       const w = data.weeks.findIndex((x) => x.monday === keepMonday[id]);
       pos[id] = w >= 0 ? { w, d: pos[id].d } : pickDefault(data);
@@ -5054,21 +5061,31 @@ window.__appStart = () => {
   // переводим на новое «сегодня», даже без сети. Кто сам ушёл на другой день — не трогаем.
   let tickDate = samaraNow().date;
   function rollDay() {
-    const d = samaraNow().date;
-    if (d === tickDate) return false;
+    const now = samaraNow();
+    if (now.date === tickDate) return false;
     const was = tickDate;
-    tickDate = d;
+    tickDate = now.date;
     let moved = false;
-    for (const id of Object.keys(pos)) {
-      const data = mem[id], p = pos[id], w = data && data.weeks[p.w];
-      if (!w || addDays(w.monday, p.d) === was) { delete pos[id]; moved = true; }
+    for (const id of new Set([...Object.keys(mem), ...Object.keys(pos)])) {
+      const data = mem[id], p = pos[id], week = p && data?.weeks[p.w];
+      const visible = data && visibleSchedule(data, now);
+      if (visible !== data) {
+        mem[id] = visible;
+        moved = true;
+      }
+      if (!p) continue;
+      const selected = week ? visible.weeks.findIndex((w) => w.monday === week.monday) : -1;
+      if (selected < 0 || addDays(week.monday, p.d) === was) {
+        delete pos[id];
+        moved = true;
+      } else if (selected !== p.w) pos[id] = { w: selected, d: p.d };
     }
     return moved;
   }
   function tick() {
-    if (rollDay() && (view === "schedule" || view === "teacher") && !scrolling) { opened.clear(); render(); return; }
+    if (scrolling || pagerTouch) return;   // индексы дней ленты должны оставаться прежними до конца жеста
+    if (rollDay() && (view === "schedule" || view === "teacher")) { opened.clear(); render(); return; }
     if (view !== "schedule" && view !== "teacher") return;
-    if (scrolling) return;   // не перерисовываем посреди листания
     const id = view === "teacher" ? target : "g";
     const data = mem[id];
     if (!data || !pos[id] || !data.weeks[pos[id].w]) return;
@@ -5450,12 +5467,13 @@ window.__appStart = () => {
     if (reloading || (document.hidden && !force) || Date.now() - loadedAt < 10 * 60 * 1000) return;
     reloading = true;
     try {
-      const [i, mt, ch, g] = await Promise.all([
+      const [i, mt, ch, schedule] = await Promise.all([
         fetchJSON("data/index.json").catch(() => index),
         fetchJSON("data/meta.json").catch(() => meta),
         fetchJSON("data/changes.json").catch(() => changes),
         fetchJSON("data/g.json"),
       ]);
+      const g = visibleSchedule(schedule);
       if (g._offline) {
         if (quiet) { if (mem.g) mem.g._offline = true; if (view === "schedule") render(); return false; }   // показываем «нет сети» на сохранённом
         if (force) { render(); toast(lastNetError ? `Не отвечает — ${lastNetError}` : "Нет сети"); }
@@ -6659,7 +6677,7 @@ window.__appStart = () => {
       // such immediately. Otherwise the schedule is shown without the
       // "показано сохранённое" banner until the background refresh finishes.
       if (navigator.onLine === false) sg._offline = true;
-      mem.g = sg;
+      mem.g = visibleSchedule(sg);
       setTimeout(() => { loadedAt = 0; reloadIfStale(true, true); }, 120);
     })
     : Promise.all([
