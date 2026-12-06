@@ -898,16 +898,16 @@
   function ordersHTML() {
     const rows = ordersRows();
     if (!rows.length) return empty(icons.empty, "Приказов нет", "Здесь появятся приказы о переводе, стипендии и другие.");
-    return `<div class="list cab-gap">${rows.map((r) => {
+    return `<div class="list cab-gap cab-orders">${rows.map((r) => {
       const open = openOrders.has(r.id);
       const meta = r.title && r.number && r.title.includes(r.number) ? "" : [r.number && `№ ${r.number}`, shortDate(r.date)].filter(Boolean).join(" · ");
       const more = r.text && r.text !== r.title;
       const head = `<span class="body"><span class="nm cab-wrap">${esc(r.title || r.text || "Приказ")}</span>
         ${meta ? `<span class="sub">${esc(meta)}</span>` : ""}
         ${more ? `<span class="sub cab-wrap cab-faint cab-otext">${esc(r.text)}</span>` : ""}</span>${more ? `<span class="chev cab-fold">${icons.chev}</span>` : ""}`;
-      return `<div class="item cab-plain cab-order${more ? " cab-tap" : ""}${open ? " open" : ""}">
+      return `<div class="item cab-plain cab-order${more ? " cab-tap" : ""}${open ? " open" : ""}"><div class="cab-oinner">
         ${more ? `<div class="cab-ohead" role="button" tabindex="0" aria-expanded="${open}" data-cab="order" data-arg="${r.id}">${head}</div>` : `<div class="cab-ohead">${head}</div>`}
-        ${open && more ? `<span class="cab-oacts"><button class="cab-obtn" data-cab="copy" data-arg="${r.id}">${icons.copy}Скопировать</button></span>` : ""}</div>`;
+        ${more ? `<span class="cab-oacts"${open ? "" : " hidden"}><button class="cab-obtn" data-cab="copy" data-arg="${r.id}">${icons.copy}Скопировать</button></span>` : ""}</div></div>`;
     }).join("")}</div>`;
   }
 
@@ -1299,37 +1299,42 @@
     Promise.all(anims.map((a) => a.finished)).then(end).catch(() => {});
   }
 
-  // Приказ раскрывается плавно, как семестр траектории (раньше — мгновенной перерисовкой всего экрана):
-  // высота строки доезжает до новой, полный текст и кнопка «Скопировать» проявляются. При сворачивании
-  // текст остаётся полным, пока строка сжимается, и обрезается в конце — без скачка.
-  function orderState(row, id, open) {
-    row.classList.toggle("open", open);
-    row.querySelector(".cab-ohead")?.setAttribute("aria-expanded", String(open));
-    const acts = row.querySelector(".cab-oacts");
-    if (open && !acts) row.insertAdjacentHTML("beforeend", `<span class="cab-oacts"><button class="cab-obtn" data-cab="copy" data-arg="${esc(id)}">${icons.copy}Скопировать</button></span>`);
-    if (!open) acts?.remove();
-  }
+  // При повторном нажатии начинаем с видимой высоты. Содержимое меряем отдельно от анимируемой строки.
   const orderAnims = new WeakMap();
-  function toggleOrder(row, id, open) {
-    if (!row) { draw(); return; }
-    orderAnims.get(row)?.finish();
-    const from = row.getBoundingClientRect().height;
-    orderState(row, id, open);
-    if (reduced()) return;
-    const to = row.getBoundingClientRect().height;
-    if (!open) orderState(row, id, true);   // пока сжимается — с полным текстом
-    row.style.overflow = "hidden";
-    const anim = row.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: foldDur(to - from), easing: FOLD_EASE });
-    const extra = open && row.querySelectorAll(".cab-otext, .cab-oacts");
-    if (extra) extra.forEach((x) => x.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: foldDur(to - from), easing: "ease-out" }));
-    orderAnims.set(row, anim);
+  function toggleOrder(head, open) {
+    const inner = head.parentElement, row = inner.parentElement;
+    const actions = inner.querySelector(".cab-oacts");
+    const previous = orderAnims.get(row);
+    const from = !reduced() && typeof row.animate === "function" ? row.getBoundingClientRect().height : 0;
+    row.style.height = from ? `${from}px` : "";
+    row.classList.toggle("sizing", !!from);
+    orderAnims.delete(row);
+    previous?.cancel();
+
+    row.classList.remove("closing");
+    row.classList.toggle("open", open);
+    head.setAttribute("aria-expanded", String(open));
+    actions.hidden = !open;
+    actions.inert = !open;
+    if (!from) return;
+
+    const to = inner.getBoundingClientRect().height;
+    if (!open) {
+      row.classList.add("closing");
+      actions.hidden = false;
+    }
+    const animation = row.animate([{ height: `${from}px` }, { height: `${to}px` }],
+      { duration: foldDur(to - from), easing: FOLD_EASE, fill: "both" });
+    orderAnims.set(row, animation);
     const done = () => {
-      if (orderAnims.get(row) !== anim) return;
+      if (orderAnims.get(row) !== animation) return;
       orderAnims.delete(row);
-      row.style.overflow = "";
-      if (!open) orderState(row, id, false);
+      actions.hidden = !open;
+      row.classList.remove("closing", "sizing");
+      row.style.height = "";
+      animation.cancel();
     };
-    anim.finished.then(done, done);
+    animation.finished.then(done, done);
   }
 
   // Переключение семестра в зачётке и учебном плане: новый список въезжает со стороны выбранного семестра
@@ -1368,7 +1373,7 @@
       haptic("light");
       const id = el.dataset.arg, open = !openOrders.has(id);
       if (open) openOrders.add(id); else openOrders.delete(id);
-      toggleOrder(el.closest(".cab-order"), id, open);
+      toggleOrder(el, open);
     } else if (act === "copy") {
       const r = ordersRows().find((x) => x.id === el.dataset.arg);
       const text = r ? [r.title, r.number && !(r.title || "").includes(r.number) && `№ ${r.number} от ${r.date}`, r.text].filter(Boolean).join("\n") : "";
