@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="2c81b9f57ad4">
+<meta name="app-ver" content="8d00ccbae260">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -2590,9 +2590,12 @@ window.__appStart = () => {
       typeof week?.monday === "string" && Array.isArray(week.days) &&
       week.days.every((day) => Number.isInteger(day?.idx) && Array.isArray(day.lessons)));
   }
+  function firstScheduleMonday(now) {
+    // В воскресенье расписание уже начинается с ближайшего понедельника.
+    return addDays(now.date, now.wd === 6 ? 1 : -now.wd);
+  }
   function visibleSchedule(data, now = samaraNow()) {
-    // В воскресенье показываем расписание с ближайшего понедельника, в остальные дни — с начала текущей недели.
-    const first = addDays(now.date, now.wd === 6 ? 1 : -now.wd);
+    const first = firstScheduleMonday(now);
     const weeks = data.weeks.filter((week) => week.monday >= first);
     return weeks.length === data.weeks.length ? data : { ...data, weeks };
   }
@@ -3205,8 +3208,8 @@ window.__appStart = () => {
     return "Свободный день. Дальше в расписании пар пока нет.";
   }
 
-  function weekLabel(monday) {
-    const cur = mondayOf(samaraNow().date);
+  function weekLabel(monday, now = samaraNow()) {
+    const cur = firstScheduleMonday(now);
     const diff = Math.round((toUTC(monday) - toUTC(cur)) / (7 * 86400000));
     const nearby = { "-1": "Прошлая неделя", "0": "Эта неделя", "1": "Следующая неделя" }[diff];
     if (nearby) return nearby;
@@ -3345,7 +3348,7 @@ window.__appStart = () => {
     const notToday = week.monday !== todayMonday || p.d !== now.wd;
     const todayInData = data.weeks.some((x) => x.monday === todayMonday);
 
-    const label = weekLabel(week.monday);
+    const label = weekLabel(week.monday, now);
     const prevW = `<button class="wbtn" data-act="week" data-dir="-1" aria-label="Предыдущая неделя"${p.w <= 0 ? " disabled" : ""}>${I.left}</button>`;
     const nextW = `<button class="wbtn" data-act="week" data-dir="1" aria-label="Следующая неделя"${p.w >= data.weeks.length - 1 ? " disabled" : ""}>${I.right}</button>`;
     const wl = `<span class="wl${label === "Эта неделя" ? " cur" : ""}">${esc(label)}</span>`, wr = esc(weekRange(week.monday));
