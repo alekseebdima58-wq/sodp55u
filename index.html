@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="752cd336f3bd">
+<meta name="app-ver" content="4f942718809f">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -5791,11 +5791,21 @@ window.__appStart = () => {
   // а пустого места для прокрутки под коротким днём не появляется
   // Где начинается лента и отступ снизу запоминаются (меняются только при перерисовке, повороте
   // и сжатии шапки), высота пишется, только если изменилась, — после листания на один пересчёт раскладки меньше
-  let pagerGeo = null;
+  let pagerGeo = null, measuredPage = null;
+  // Шрифт и содержимое могут изменить высоту текущего дня уже после первого замера.
+  const pageSize = window.ResizeObserver ? new ResizeObserver(([entry]) => {
+    const page = entry.target, pg = page.parentElement;
+    if (pg && pg === pagerEl() && page.hasAttribute("data-cur")) fitQuiet(pg);
+  }) : null;
   function fitPager(fresh) {
     const pg = pagerEl();
     const cur = pg && pg.querySelector("[data-cur]");
     if (!cur) return;
+    if (pageSize && cur !== measuredPage) {
+      pageSize.disconnect();
+      pageSize.observe(cur, { box: "border-box" });
+      measuredPage = cur;
+    }
     if (fresh || !pagerGeo || pagerGeo.pg !== pg) {
       pagerGeo = { pg, top: pg.getBoundingClientRect().top + window.scrollY,
         pad: parseFloat(getComputedStyle(app).paddingBottom) || 0 };   // место под нижней панелью
