@@ -169,10 +169,11 @@ async function saveMockup(browser, appUrl, directory) {
           ['grades', 'cabinet-grades', 'Рельсовые цепи'],
           ['orders', 'cabinet-orders', 'О переводе на следующий курс'],
           ['plan', 'cabinet-plan', 'Метрология и стандартизация'],
-          ['trajectory', 'cabinet-trajectory', 'Обучение продолжается'],
+          ['trajectory', 'cabinet-trajectory', /^Идёт сейчас(?: ·|$)/],
           ['group', 'cabinet-group', 'Данилова Софья Павловна'],
         ]) {
           await open(id);
+          if (id === 'plan') await page.locator('[data-cab="plansem"][data-arg="4"]').click();
           await page.getByText(sample, { exact: true }).first().waitFor();
           await capture(filename);
           await back();
@@ -839,6 +840,17 @@ test('снимок с ETag: без изменений — 304 без тела', 
   assert.match(preflight.headers.get('access-control-allow-headers'), /If-None-Match/);
 });
 
+// mount() загружает снимок сам. Пока он в работе, reload() пропускает повторный запрос.
+// Перед изменением тестовых данных дожидаемся ответа и его обработки в браузере.
+async function openWithSnapshot(page, target) {
+  const [response] = await Promise.all([
+    page.waitForResponse(r => new URL(r.url()).pathname === '/cabinet/v1/snapshot'),
+    target.click(),
+  ]);
+  if (response.status() !== 304) await response.finished();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+}
+
 test('PWA: кабинет без сети, постоянные адреса, оценка у экзамена, дни по Самаре', { timeout: 60000 }, async t => {
   const app = staticApp(resolve(indexFile));
   const appUrl = await address(app);
@@ -858,7 +870,7 @@ test('PWA: кабинет без сети, постоянные адреса, о
     sections: { grades: [grades], session: [session], profile: [{ columns: ['Поле', 'Значение'], rows: [['Имя', 'Иван Соколов'], ['Группа', 'СОДП-00у']] }],
       group: group(['Белов Максим Олегович', 'Данилова Софья Павловна']), orders: [], plan: [], trajectory: [] },
   };
-  const etagOf = () => `"${Buffer.from(JSON.stringify(snapshot)).toString('base64url').slice(-20)}"`;
+  const etagOf = () => `"${snapshot.syncedAt}"`;
   let offline = false, conditional = 0;
   // телефон в Лос-Анджелесе; в Самаре уже 20 ноября, 02:00 — там 19-е
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', timezoneId: 'America/Los_Angeles' });
@@ -888,16 +900,18 @@ test('PWA: кабинет без сети, постоянные адреса, о
   // Сессия: «завтра» по Самаре; у нового экзамена — вид контроля, а не зачёт прошлого семестра
   await page.locator('.cabinet .item[data-page="session"]').click();
   await page.locator('.cab-sec', { hasText: '21 ноября' }).getByText('завтра', { exact: true }).waitFor();
-  const row = name => page.locator('.cab-exam', { hasText: name }).locator('.cab-mark');
-  assert.equal(await row('Рельсовые цепи').textContent(), 'Экзамен');
-  assert.equal(await row('Электрические машины').textContent(), 'Хорошо');
+  // В общем расписании могут быть одноимённые экзамены на другие даты.
+  const exam = (name, room) => page.locator('.cab-exam', { hasText: name }).filter({ has: page.locator('.sub', { hasText: room }) });
+  const railExam = exam('Рельсовые цепи', /ауд\.\s*2\s*$/);
+  assert.equal(await railExam.locator('.cab-mark').textContent(), 'Экзамен');
+  assert.equal(await exam('Электрические машины', /ауд\.\s*1\s*$/).locator('.cab-mark').textContent(), 'Хорошо');
   // адрес дисциплины — постоянный, не номер в списке
-  assert.match(await page.locator('.cab-exam', { hasText: 'Рельсовые цепи' }).getAttribute('data-arg'), /^s[0-9a-z]+$/);
+  assert.match(await railExam.getAttribute('data-arg'), /^s[0-9a-z]+$/);
   await page.getByRole('button', { name: 'Назад' }).click();
 
   // Карточка одногруппника остаётся той же, когда в списке группы кто-то появился выше
   await page.locator('.cabinet .item[data-page="group"]').click();
-  await page.locator('.cab-person', { hasText: 'Данилова' }).click();
+  await openWithSnapshot(page, page.locator('.cab-person', { hasText: 'Данилова' }));
   await page.locator('.tcard').getByText('Данилова Софья Павловна', { exact: true }).waitFor();
   snapshot = { ...snapshot, syncedAt: '2026-11-19T06:00:00Z', sections: { ...snapshot.sections, group: group(['Алексеева Анна Игоревна', 'Белов Максим Олегович', 'Данилова Софья Павловна']) } };
   await page.evaluate(() => window.studentCabinet.reload());
@@ -905,9 +919,9 @@ test('PWA: кабинет без сети, постоянные адреса, о
   assert.equal(await page.locator('.tcard .nm').first().textContent(), 'Данилова Софья Павловна');
 
   // Повторный запрос с той же копией — 304, данные на месте
+  const previous = conditional;
   await page.evaluate(() => window.studentCabinet.reload());
-  await page.waitForFunction(() => true);
-  await waitFor(() => conditional > 0);
+  assert.equal(conditional, previous + 1);
 
   // Без сети: кабинет открывается сразу из копии на устройстве, с подписью о связи
   offline = true;
@@ -990,7 +1004,7 @@ test('PWA: анимации кабинета, плашка сессии, фор�
   const chip = name => today.locator('li', { has: page.locator('h3', { hasText: name }) }).locator('.ctlchip');
   assert.equal(await chip('Надёжность тестовая').textContent(), 'Зачёт с оц.', 'пометка из своей траектории');
   assert.equal(await chip('Теория передачи сигналов').count(), 0, 'пометки из общего списка у этого студента нет');
-  await page.getByRole('button', { name: 'Личный кабинет', exact: true }).click();
+  await openWithSnapshot(page, page.getByRole('button', { name: 'Личный кабинет', exact: true }));
   await page.locator('.cab-card').waitFor();
 
   // Кольцо и цифра «Успеваемости» доезжают до нового значения
@@ -1011,27 +1025,44 @@ test('PWA: анимации кабинета, плашка сессии, фор�
   await page.getByRole('button', { name: 'Назад' }).click();
 
   // Плашка сессии обновляется, когда меняются данные (раньше оставалась прежней)
-  await page.locator('.cabinet .item[data-page="session"]').click();
+  await openWithSnapshot(page, page.locator('.cabinet .item[data-page="session"]'));
   await page.locator('.cab-session-hero .rv b').getByText('10', { exact: true }).waitFor();
   snapshot = { ...snapshot, syncedAt: '2026-11-19T07:00:00Z', sections: { ...snapshot.sections, session: [{ ...snapshot.sections.session[0], rows: [['25.11.2026', '09:00', 'Рельсовые цепи', 'Экзамен', 'ауд. 2', '']] }] } };
   await page.evaluate(() => window.studentCabinet.reload());
   await page.waitForFunction(() => document.querySelector('.cab-session-hero .rv b').textContent === '5');
   await page.getByRole('button', { name: 'Назад' }).click();
 
-  // Приказ раскрывается плавно; при сворачивании кнопка исчезает в конце анимации
+  // Приказ открывается в отдельном окне, не раздвигая список.
   await page.locator('.cabinet .item[data-page="orders"]').click();
   const row = page.locator('.cab-order').first();
-  const before = (await row.boundingBox()).height;
-  await row.locator('.cab-ohead').click();
-  assert(await running(page, '.cab-order') > 0, 'раскрытие анимировано');
+  const head = row.locator('.cab-ohead');
   await settle(page);
-  assert((await row.boundingBox()).height > before + 20);
-  await row.getByRole('button', { name: 'Скопировать' }).waitFor();
-  await row.locator('.cab-ohead').click();
-  assert.equal(await row.getByRole('button', { name: 'Скопировать' }).count(), 1, 'пока сжимается — с полным текстом');
-  await settle(page);
-  assert.equal(await row.getByRole('button', { name: 'Скопировать' }).count(), 0);
-  assert(Math.abs((await row.boundingBox()).height - before) < 2);
+  const position = () => row.evaluate(el => {
+    const scrollers = [];
+    for (let parent = el.parentElement; parent; parent = parent.parentElement) scrollers.push(parent.scrollTop);
+    return { top: el.getBoundingClientRect().top, height: el.getBoundingClientRect().height, scrollers };
+  });
+  const before = await position();
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: appUrl });
+  await head.click();
+  const dialog = page.locator('dialog.order-reader[open]');
+  await dialog.getByRole('heading', { name: 'О переводе на следующий курс' }).waitFor();
+  assert.match(await dialog.locator('.ord-scroll').textContent(), /Перевод на второй курс с 1 сентября/);
+  assert(await running(page, '.order-reader, .order-reader article') > 0, 'открытие окна анимировано');
+  assert.deepEqual(await position(), before, 'открытие не смещает список');
+  await dialog.getByRole('button', { name: 'Скопировать' }).click();
+  await dialog.getByText('Скопировано', { exact: true }).waitFor();
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /104-У/);
+  await dialog.getByRole('button', { name: 'Закрыть' }).click();
+  await page.locator('dialog.order-reader').waitFor({ state: 'detached' });
+  assert.deepEqual(await position(), before, 'закрытие не смещает список');
+  assert.equal(await head.evaluate(el => el === document.activeElement), false, 'после касания строка не остаётся в фокусе');
+  await head.focus();
+  await page.keyboard.press('Enter');
+  await dialog.waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('dialog.order-reader').waitFor({ state: 'detached' });
+  assert.equal(await head.evaluate(el => el === document.activeElement), true, 'при управлении клавиатурой фокус возвращается');
   // при нажатии строка приказа не сжимается (общий эффект .item:active шёл вместе с раскрытием — строка дёргалась)
   const cdp = await context.newCDPSession(page);
   await cdp.send('DOM.enable'); await cdp.send('CSS.enable');
@@ -1047,8 +1078,8 @@ test('PWA: анимации кабинета, плашка сессии, фор�
   t.after(() => calm.context.close());
   await calm.page.locator('.cabinet .item[data-page="orders"]').click();
   await calm.page.locator('.cab-order .cab-ohead').first().click();
-  assert.equal(await running(calm.page, '.cab-order'), 0);
-  await calm.page.locator('.cab-order').first().getByRole('button', { name: 'Скопировать' }).waitFor({ timeout: 1000 });
+  await calm.page.locator('.order-reader[open]').getByRole('button', { name: 'Скопировать' }).waitFor({ timeout: 1000 });
+  assert.equal(await running(calm.page, '.order-reader, .order-reader article'), 0);
 });
 
 test('PWA: сессия в расписании, вход в кабинет, нижняя панель, две колонки', { timeout: 90000 }, async t => {
@@ -1328,7 +1359,14 @@ const L = (n, s, e, subject, type, room, extra) => ({ number: String(n), time: `
       // каждый элемент — с того же экрана
       await open(); await page.waitForTimeout(500);
       await candidates();
-      const f = await press(c.i); if (!f) continue;
+      const f = await press(c.i);
+      // После замера закрываем модальное окно, чтобы оно не перекрывало навигацию.
+      const reader = page.locator('dialog.order-reader[open]');
+      if (await reader.count()) {
+        await reader.getByRole('button', { name: 'Закрыть' }).click();
+        await page.locator('dialog.order-reader').waitFor({ state: 'detached' });
+      }
+      if (!f) continue;
       const base = f.find(x => x.h != null);
       const both = f.filter(x => x.scaled && x.h != null && base && Math.abs(x.h - base.h) > 2);
       const pressed = f.some(x => x.scaled);
