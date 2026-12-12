@@ -113,7 +113,6 @@
       gradeEvents = savedGradeEvents();
       openSteps.clear();
       closedSteps.clear();
-      openOrders.clear();
       planSem = gradesSem = null;
       searchText = "";
     }
@@ -415,7 +414,7 @@
   const isNewGrade = (r) => gradeEvents.some((e) => e.id === gradeId(r) && Date.now() - Date.parse(e.ts) < 3 * 864e5);
 
   // траектория: какие семестры раскрыты/свёрнуты вручную; план: выбранный семестр
-  let openSteps = new Set(), closedSteps = new Set(), planSem = null, gradesSem = null, openOrders = new Set();
+  let openSteps = new Set(), closedSteps = new Set(), planSem = null, gradesSem = null;
 
   // ---------- разметка ----------
   const backButton = () => (app().inTG ? "" : `<button class="btn icon-btn" data-act="back" aria-label="Назад">${icons.left}</button>`);
@@ -899,15 +898,14 @@
     const rows = ordersRows();
     if (!rows.length) return empty(icons.empty, "Приказов нет", "Здесь появятся приказы о переводе, стипендии и другие.");
     return `<div class="list cab-gap cab-orders">${rows.map((r) => {
-      const open = openOrders.has(r.id);
       const meta = r.title && r.number && r.title.includes(r.number) ? "" : [r.number && `№ ${r.number}`, shortDate(r.date)].filter(Boolean).join(" · ");
       const more = r.text && r.text !== r.title;
       const head = `<span class="body"><span class="nm cab-wrap">${esc(r.title || r.text || "Приказ")}</span>
         ${meta ? `<span class="sub">${esc(meta)}</span>` : ""}
         ${more ? `<span class="sub cab-wrap cab-faint cab-otext">${esc(r.text)}</span>` : ""}</span>${more ? `<span class="chev cab-fold">${icons.chev}</span>` : ""}`;
-      return `<div class="item cab-plain cab-order${more ? " cab-tap" : ""}${open ? " open" : ""}"><div class="cab-oinner">
-        ${more ? `<div class="cab-ohead" role="button" tabindex="0" aria-expanded="${open}" data-cab="order" data-arg="${r.id}">${head}</div>` : `<div class="cab-ohead">${head}</div>`}
-        ${more ? `<span class="cab-oacts"${open ? "" : " hidden"}><button class="cab-obtn" data-cab="copy" data-arg="${r.id}">${icons.copy}Скопировать</button></span>` : ""}</div></div>`;
+      return `<div class="item cab-plain cab-order${more ? " cab-tap" : ""}"><div class="cab-oinner">
+        ${more ? `<div class="cab-ohead" role="button" tabindex="0" aria-haspopup="dialog" data-cab="order" data-arg="${r.id}">${head}</div>` : `<div class="cab-ohead">${head}</div>`}
+        </div></div>`;
     }).join("")}</div>`;
   }
 
@@ -1299,42 +1297,68 @@
     Promise.all(anims.map((a) => a.finished)).then(end).catch(() => {});
   }
 
-  // При повторном нажатии начинаем с видимой высоты. Содержимое меряем отдельно от анимируемой строки.
-  const orderAnims = new WeakMap();
-  function toggleOrder(head, open) {
-    const inner = head.parentElement, row = inner.parentElement;
-    const actions = inner.querySelector(".cab-oacts");
-    const previous = orderAnims.get(row);
-    const from = !reduced() && typeof row.animate === "function" ? row.getBoundingClientRect().height : 0;
-    row.style.height = from ? `${from}px` : "";
-    row.classList.toggle("sizing", !!from);
-    orderAnims.delete(row);
-    previous?.cancel();
-
-    row.classList.remove("closing");
-    row.classList.toggle("open", open);
-    head.setAttribute("aria-expanded", String(open));
-    actions.hidden = !open;
-    actions.inert = !open;
-    if (!from) return;
-
-    const to = inner.getBoundingClientRect().height;
-    if (!open) {
-      row.classList.add("closing");
-      actions.hidden = false;
-    }
-    const animation = row.animate([{ height: `${from}px` }, { height: `${to}px` }],
-      { duration: foldDur(to - from), easing: FOLD_EASE, fill: "both" });
-    orderAnims.set(row, animation);
-    const done = () => {
-      if (orderAnims.get(row) !== animation) return;
-      orderAnims.delete(row);
-      actions.hidden = !open;
-      row.classList.remove("closing", "sizing");
-      row.style.height = "";
-      animation.cancel();
+  function readOrder(head, keyboard) {
+    const r=ordersRows().find(x=>x.id===head.dataset.arg);
+    if(!r || document.querySelector(".order-reader[open]")) return;
+    const dlg=document.createElement("dialog");
+    dlg.className="order-reader";
+    dlg.setAttribute("aria-labelledby","ord-title");
+    const meta=[r.number && "№ "+r.number,shortDate(r.date)].filter(Boolean).join(" · ");
+    dlg.innerHTML=`<article><div class="ord-scroll"><div class="ord-meta">${esc(meta)}</div>
+      <h2 id="ord-title">${esc(r.title||"Приказ")}</h2><p>${esc(r.text)}</p></div>
+      <div class="ord-actions"><button class="cab-obtn" autofocus>Закрыть</button>
+      <button class="cab-obtn">${icons.copy}Скопировать</button></div>
+      <div class="ord-status" role="status"></div></article>`;
+    document.body.append(dlg);
+    const [close,copy]=dlg.querySelectorAll("button");
+    const panel=dlg.querySelector("article");
+    const duration=reduced()?0:350;
+    let motion=[], closing=false, closeTimer;
+    const dismiss=()=>{
+      if(closing || !dlg.open) return;
+      closing=true;
+      if(!motion.length || !motion[0].currentTime){dlg.close();return}
+      // Обратный ход с текущего кадра, даже при быстром повторном касании.
+      const finish=()=>{if(dlg.open)dlg.close()};
+      closeTimer=setTimeout(finish,Math.ceil(motion[0].currentTime/1.35)+60);
+      for(const a of motion) a.playbackRate=-1.35;
+      for(const a of motion) a.play();
+      Promise.allSettled(motion.map(a=>a.finished)).then(finish);
     };
-    animation.finished.then(done, done);
+    dlg.addEventListener("pointerdown",()=>{keyboard=false});
+    dlg.addEventListener("keydown",()=>{keyboard=true});
+    close.onclick=dismiss;
+    dlg.onclick=e=>{if(e.target===dlg)dismiss()};
+    dlg.oncancel=e=>{e.preventDefault();dismiss()};
+    dlg.onclose=()=>{
+      clearTimeout(closeTimer);
+      motion.forEach(a=>a.cancel());
+      dlg.remove();
+      if(keyboard && head.isConnected) head.focus({preventScroll:true});
+      else if(document.activeElement===head) head.blur();
+    };
+    copy.onclick=async()=>{
+      const msg=dlg.querySelector(".ord-status");
+      try{
+        await navigator.clipboard.writeText([r.title,meta,r.text].filter(Boolean).join("\n"));
+        msg.textContent="Скопировано";
+      }catch{
+        const sel=window.getSelection(), range=document.createRange();
+        range.selectNodeContents(dlg.querySelector(".ord-scroll"));
+        sel.removeAllRanges();sel.addRange(range);
+        msg.textContent="Текст выделен. Выберите «Скопировать» в меню устройства.";
+      }
+    };
+    // При касании не оставляем браузеру строку для автоматического возврата фокуса.
+    if(!keyboard && document.activeElement?.matches(".cab-ohead")) document.activeElement.blur();
+    dlg.showModal();
+    if(duration && dlg.animate){
+      const opts={duration,fill:"both",easing:"cubic-bezier(.25,.08,.2,1)"};
+      motion=[
+        dlg.animate([{opacity:0},{opacity:1}],opts),
+        panel.animate([{transform:"translate3d(0,12px,0)"},{transform:"translate3d(0,0,0)"}],opts)
+      ];
+    }
   }
 
   // Переключение семестра в зачётке и учебном плане: новый список въезжает со стороны выбранного семестра
@@ -1371,15 +1395,7 @@
       if (p) { haptic("light"); writeJSON(scopedKey(meKey), p.name); draw(); say(`Готово: ${asShown(p.name)}`); }
     } else if (act === "order") {
       haptic("light");
-      const id = el.dataset.arg, open = !openOrders.has(id);
-      if (open) openOrders.add(id); else openOrders.delete(id);
-      toggleOrder(el, open);
-    } else if (act === "copy") {
-      const r = ordersRows().find((x) => x.id === el.dataset.arg);
-      const text = r ? [r.title, r.number && !(r.title || "").includes(r.number) && `№ ${r.number} от ${r.date}`, r.text].filter(Boolean).join("\n") : "";
-      const done = () => { haptic("light"); say("Скопировано"); };
-      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, () => say("Не удалось скопировать"));
-      else say("Не удалось скопировать");
+      readOrder(el, event.detail === 0 && !event.pointerType);
     } else if (act === "retry") {
       haptic("light");
       loadError = "";

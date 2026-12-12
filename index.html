@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="4f942718809f">
+<meta name="app-ver" content="7eaf67419c25">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -149,7 +149,7 @@ html[data-theme="light"] .day.today:not(.on) :is(.n, .s) { color: #0059DB; }
 .k-oth  { --k-fg: var(--oth-fg);  --k-bar: var(--oth-bar);  --k-rgb: var(--oth-rgb); }
 /* ---------- основа ---------- */
 * { box-sizing: border-box; }
-:root { --side: 20px; }   /* поля по бокам экрана */
+:root { --side: 20px; --fs: 1; text-size-adjust: 100%; }   /* поля по бокам экрана */
 html, body { margin: 0; background: var(--bg); }
 /* Двойное касание на iPhone не должно ничего увеличивать и прокручивать — только два обычных нажатия */
 *, *::before, *::after { touch-action: manipulation; }
@@ -161,7 +161,7 @@ body {
 button { font: inherit; color: inherit; cursor: pointer; }
 svg { flex: none; }
 #app, .snap {
-  max-width: 520px; margin: 0 auto; min-height: 100vh; overflow-x: clip;
+  max-width: 520px; margin: 0 auto; min-height: 100vh; min-height: 100dvh; overflow-x: clip;
   padding: calc(16px + var(--safe-top, 0px) + var(--top-gap, 0px)) var(--side) calc(92px + max(env(safe-area-inset-bottom), var(--safe-bottom, 0px)));
 }
 .fade { animation: fade .25s ease both; }
@@ -1113,7 +1113,23 @@ html[data-theme="light"] .ibar { background: linear-gradient(180deg, rgba(255, 2
 .nsum b { color: var(--accent); font-weight: 700; }
 .nlist { display: flex; flex-direction: column; gap: 10px; }
 .nsec { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-.nclear { margin: 0 4px 0 0; padding: 6px 2px; border: 0; background: none; color: var(--muted); font: inherit; font-size: calc(13px * var(--fs, 1)); font-weight: 600; }
+.nsec .nclear {
+  flex: none; position: relative; align-self: center; margin: 10px 0 0;
+  display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 13px;
+  border-radius: 18px; font-size: calc(13px * var(--fs, 1)); font-weight: 600; color: var(--accent);
+  transition: transform .18s ease, opacity .18s ease;
+}
+html.glass .nsec .nclear {
+  background: var(--g-card); border-color: transparent;
+  box-shadow: var(--g-edge), 0 4px 12px -6px rgba(20,30,60,.18);
+}
+.nsec .nclear svg { width: 16px; height: 16px; stroke-width: 1.9; }
+.nsec .nclear::after { content: ""; position: absolute; inset: -4px 0; }
+.nsec .nclear:active { transform: scale(.96); opacity: .75; }
+.nsec .nclear:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.nsec:has(.nclear) { flex-wrap: wrap; align-items: center; row-gap: 0; margin: 8px 0 10px; }
+.nsec:has(.nclear) .sec { margin-block: 10px 0; }
+@media (prefers-reduced-motion: reduce) { .nsec .nclear:active { transition: none; transform: none; } }
 .ncw { position: relative; border-radius: 22px; }
 .ncw > .nc { position: relative; z-index: 1; touch-action: pan-y; }
 .ncw.ncsw > .nc { will-change: transform; }
@@ -1127,9 +1143,8 @@ html[data-theme="light"] .ibar { background: linear-gradient(180deg, rgba(255, 2
 .nc-del > * { opacity: var(--o, 1); transition: opacity .2s; }
 .nc-del span { white-space: nowrap; }
 .ncw.gone { pointer-events: none; }
-/* дотянул до «удалить сразу»: значок с подписью уезжает к пальцу (как в iPhone) — видно, что отпускать можно */
-.nc-del { transition: padding .18s ease; }
-.ncw.armed > .nc-del { align-items: flex-start; padding-left: 26px; }
+.nc-del { appearance:none; -webkit-appearance:none; margin:0; width:56px; padding:0; transition:none; }
+.nc-del svg { display:block; transform:none; }
 
 .nc { --tone: var(--warn-fg); --tone-bg: var(--warn-bg);
   display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 14px 16px 15px; text-align: left; color: var(--text);
@@ -1375,35 +1390,11 @@ html[data-theme="light"] .seg3 .thumb { background: #FFFFFF; box-shadow: 0 1px 3
 .nc-del { top: calc(50% - 28px); bottom: auto; height: 56px; border-radius: 30px; gap: 0; }
 .nc-del span { display: none; }
 .nc-del svg { width: 24px; height: 24px; }
-.ncw.armed > .nc-del { padding-left: 16px; }
+.ncw.armed > .nc-del { background:#d92f39; }
 @supports (corner-shape: squircle) { .nc-del { corner-shape: round; } }
 
 /* 5. поиск — капсула */
 .search { border-radius: 26px; }
-
-/* ================= Размер текста и знакомство при первом запуске ================= */
-
-/* --- ползунок «Размер текста» (как в настройках iPhone: маленькая А — большая А) --- */
-.tsz .srow { padding: 12px 0 4px; border: 0; background: transparent; }
-.tsz-row { display: flex; align-items: center; gap: 12px; padding: 12px 2px 4px; transition: opacity .2s; }
-.tsz-row.off { opacity: .4; }
-.tsz-row .a1 { font-size: 13px; font-weight: 600; color: var(--muted); }
-.tsz-row .a2 { font-size: 22px; font-weight: 600; color: var(--muted); }
-.tsz-row input[type=range] { flex: 1; min-width: 0; height: 32px; margin: 0; background: transparent; -webkit-appearance: none; appearance: none; touch-action: pan-y; }
-.tsz-row input[type=range]::-webkit-slider-runnable-track {
-  height: 4px; border-radius: 2px;
-  background: linear-gradient(90deg, var(--accent) var(--pct, 50%), var(--strong) var(--pct, 50%));
-}
-.tsz-row input[type=range]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--strong); }
-.tsz-row input[type=range]::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--accent); }
-.tsz-row input[type=range]::-webkit-slider-thumb {
-  -webkit-appearance: none; appearance: none; width: 28px; height: 28px; margin-top: -12px; border-radius: 50%;
-  background: #FFFFFF; box-shadow: 0 2px 8px rgba(0, 0, 0, .3), 0 0 0 .5px rgba(0, 0, 0, .1);
-}
-.tsz-row input[type=range]::-moz-range-thumb { width: 28px; height: 28px; border: 0; border-radius: 50%; background: #FFF; box-shadow: 0 2px 8px rgba(0, 0, 0, .3); }
-.tsz-row input[type=range]:active::-webkit-slider-thumb { transform: scale(1.12); }
-.tsz-demo { margin: 4px 2px 2px; font-size: calc(15px * var(--fs, 1)); line-height: calc(20px * var(--fs, 1)); color: var(--text2); }
-
 /* --- знакомство: на весь экран, листается по страницам --- */
 html.onb-open, html.onb-open body { overflow: hidden; }
 .onb {
@@ -2412,7 +2403,7 @@ window.__appStart = () => {
   // Бот кладёт в адрес приложения: n=15.0.1.1 (минуты напоминания или 0, утро, вечер, изменения),
   // Личный ключ получается через проверенный initData или подтверждение в чате.
   const QS = new URLSearchParams(location.search);
-  const APP_LABEL = "v3.0";   // номер версии внизу «Настроек»
+  const APP_LABEL = "v4.0";   // номер версии внизу «Настроек»
   const TG_USER = (() => {
     try { return tg && tg.initDataUnsafe && tg.initDataUnsafe.user ? String(tg.initDataUnsafe.user.id) : ""; } catch (e) { return ""; }
   })();
@@ -3826,10 +3817,12 @@ window.__appStart = () => {
       html += `<div class="nempty"><div class="empty"><div class="ic">${I.bellBig}</div><div class="h">Уведомлений пока нет</div>
         <div class="p">Здесь будут напоминания о парах, сводки на день и изменения расписания.</div></div>${foot}</div>`;
     } else {
+      let clearButton = `<button type="button" class="btn nclear" data-act="nclear" aria-label="Очистить все уведомления">${I.trash}Очистить всё</button>`;
       for (const [title, list] of groups) {
         if (!list.length) continue;
-        html += `<div class="nsec"><h2 class="sec">${title}</h2><button class="nclear" data-act="nclear" data-ids="${esc(JSON.stringify(list.map(nItemId)))}">Очистить</button></div>
-          <div class="nlist">${list.map((c) => `<div class="ncw" data-nid="${esc(nItemId(c))}"><button class="nc-del" data-act="ndel" aria-label="Удалить уведомление" tabindex="-1">${I.trash}<span>Удалить</span></button>${(c.src === "app" ? appItemHTML : c.src === "grade" ? gradeItemHTML : changeHTML)(c, String(c.ts) > seen)}</div>`).join("")}</div>`;
+        html += `<div class="nsec"><h2 class="sec">${title}</h2>${clearButton}</div>
+          <div class="nlist">${list.map((c) => `<div class="ncw" data-nid="${esc(nItemId(c))}"><button class="nc-del" data-act="ndel" aria-label="Удалить уведомление" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 6.5h17M9 6.5v-2a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 4.5v2M5.5 6.5V19a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V6.5M10 10.5V17m4-6.5V17"/></svg></button>${(c.src === "app" ? appItemHTML : c.src === "grade" ? gradeItemHTML : changeHTML)(c, String(c.ts) > seen)}</div>`).join("")}</div>`;
+        clearButton = "";
       }
       html += `<div class="nfoot">${foot}</div>`;
     }
@@ -3926,6 +3919,7 @@ window.__appStart = () => {
       const rows = [...app.querySelectorAll(".ncw")].filter((w) => !ws.includes(w));
       const top = (el) => el.getBoundingClientRect().top;
       const before = new Map([...blocks, ...rows].map((el) => [el, top(el)]));
+      const clearButton = app.querySelector(".nclear");
       for (const w of ws) w.remove();
       for (const list of app.querySelectorAll(".nlist")) {
         if (list.querySelector(".ncw")) continue;
@@ -3939,7 +3933,7 @@ window.__appStart = () => {
         try { if (em) em.animate([{ opacity: 0, transform: "translateY(10px) scale(.98)" }, { opacity: 1, transform: "none" }], { duration: 320, easing: "cubic-bezier(.2, .9, .3, 1)" }); } catch (e) { /* без анимации */ }
         return;
       }
-      // дальний путь (очистили большой раздел) — чуть дольше, чтобы не «прыгало»
+      if (clearButton && !clearButton.isConnected) app.querySelector(".nsec")?.append(clearButton);
       const o = (dy) => ({ duration: 320 + Math.min(200, Math.abs(dy) * 0.18), easing: "cubic-bezier(.25, .9, .3, 1)" });
       for (const el of blocks) {
         if (!el.isConnected || !before.has(el)) continue;
@@ -3955,7 +3949,7 @@ window.__appStart = () => {
       // «N новых» вверху — по оставшимся
       const sum = app.querySelector(".nsum"), un = app.querySelectorAll(".ncw .nc.unread").length;
       if (sum) { const b = sum.querySelector("b"); if (b && un) b.textContent = `${un} ${plural(un, "новое", "новых", "новых")}`; else if (b) sum.textContent = sum.textContent.replace(/^.*?·\s*/, ""); }
-      // в «Очистить» у оставшихся разделов уже правильные списки; обновляем только счётчик на колокольчике
+      // Обновляем счётчик на колокольчике.
       syncBadge();
     }, t);
     toast(ids.length > 1 ? "Уведомления удалены" : "Уведомление удалено", "Вернуть", () => {
@@ -4957,7 +4951,6 @@ window.__appStart = () => {
       <div class="list pad"><span class="lbl15">Тема</span>
         <div class="seg3" role="group" aria-label="Тема">${opts.map(([v, l]) =>
           `<button data-act="theme" data-v="${v}" aria-pressed="${pref === v}" class="${pref === v ? "on" : ""}">${l}</button>`).join("")}</div></div>
-      ${textSizeHTML()}
       ${fsSupported() ? `<div class="list" style="margin-top:10px"><div class="srow"><div class="body"><span class="nm">Во весь экран</span>
         <span class="sub">Без шапки Telegram, больше места для пар</span></div>
         <button class="sw" role="switch" data-act="fs" aria-checked="${!!tg.isFullscreen}" aria-label="Во весь экран"><span class="tr"><span class="kn"></span></span></button></div></div>` : ""}
@@ -5361,10 +5354,49 @@ window.__appStart = () => {
       const w = el.closest(".ncw");
       if (w) ncRemove([w]);
     } else if (act === "nclear") {
-      let ids = [];
-      try { ids = JSON.parse(el.dataset.ids || "[]"); } catch (e) { ids = []; }
-      const ws = [...app.querySelectorAll(".ncw")].filter((w) => ids.includes(w.dataset.nid));
-      if (ws.length) ncRemove(ws);
+      if (el.disabled) return;
+      const rows = [...app.querySelectorAll(".ncw:not(.gone)")];
+      const ids = [...new Set(rows.map(w => w.dataset.nid).filter(Boolean))];
+      if (!ids.length) return;
+      el.disabled = true;
+      haptic("light");
+      ncOpenW = null;
+      nHide(ids, true);
+      const animate = !REDUCED && typeof el.animate === "function";
+      const effects = [];
+      rows.forEach((row, i) => {
+        row.classList.add("gone");
+        row.inert = true;
+        if (!animate) return;
+        const delay = Math.min(i, 5) * 46;
+        effects.push(row.animate([
+          {transform:"translate3d(0,0,0)", opacity:1},
+          {transform:"translate3d(-105%,0,0)", opacity:0}
+        ], {duration:320, delay, easing:"cubic-bezier(.42,0,.4,1)", fill:"both"}));
+      });
+      if (animate) {
+        for (const part of app.querySelectorAll(".nsum,.nsec,.nfoot")) {
+          part.inert = true;
+          effects.push(part.animate([{opacity:1},{opacity:0}],{duration:280,easing:"ease-out",fill:"both"}));
+        }
+        let timer;
+        await Promise.race([
+          Promise.allSettled(effects.map(a=>a.finished)),
+          new Promise(resolve=>{timer=setTimeout(resolve,680)})
+        ]);
+        clearTimeout(timer);
+      }
+      if (view === "notif" && app.contains(el)) {
+        render();
+        const empty=app.querySelector(".nempty");
+        if (animate && empty) empty.animate([
+          {opacity:0,transform:"translateY(10px)"},{opacity:1,transform:"translateY(0)"}
+        ],{duration:300,easing:"cubic-bezier(.2,.8,.25,1)"});
+      }
+      toast("Все уведомления удалены", "Вернуть", () => {
+        nHide(ids, false);
+        if (view === "notif") render();
+      });
     } else if (act === "jump") {
       const date = el.dataset.date;
       const g = mem.g;
@@ -5393,8 +5425,6 @@ window.__appStart = () => {
       haptic("light"); store.set("installDone", "0"); renderSettings();
     } else if (act === "onb") {
       haptic("light"); showOnboarding();
-    } else if (act === "tsz-sys") {
-      toggleSystemTextSize();
     } else if (act === "theme") {
       rememberSeg(el.closest(".seg3"));
       store.set("theme", el.dataset.v);
@@ -6353,79 +6383,7 @@ window.__appStart = () => {
     }
     segFrom = null;
   }
-  // ---------------- размер текста ----------------
-  // Все размеры шрифтов в стилях умножаются на --fs (это делает сборка, build.mjs → scaleFonts).
-  // «Как в iPhone»: берём крупный шрифт из настроек iOS (Экран и яркость → Размер текста) —
-  // Safari и Telegram на iPhone отдают его через шрифт -apple-system-body (обычный размер — 17 px).
-  // Где так нельзя (Android, компьютер) — свой ползунок в Настройках.
-  const FS_STEPS = [0.88, 0.94, 1, 1.08, 1.16, 1.25, 1.35];
-  const FS_SYS_OK = !!(window.CSS && CSS.supports && CSS.supports("font", "-apple-system-body"));
-  function systemTextScale() {
-    if (!FS_SYS_OK) return 1;
-    const el = document.createElement("span");
-    el.style.cssText = "font:-apple-system-body;position:absolute;visibility:hidden;pointer-events:none";
-    el.textContent = "A";
-    document.body.appendChild(el);
-    const px = parseFloat(getComputedStyle(el).fontSize) || 17;
-    el.remove();
-    return Math.max(FS_STEPS[0], Math.min(FS_STEPS[FS_STEPS.length - 1], px / 17));
-  }
-  function textSizePref() {   // "auto" — как в системе, иначе — число из FS_STEPS
-    const v = store.get("textSize");
-    return v && v !== "auto" && FS_STEPS.includes(+v) ? +v : "auto";
-  }
-  const textScale = () => { const p = textSizePref(); return p === "auto" ? systemTextScale() : p; };
-  const fsStepIndex = (s) => FS_STEPS.reduce((best, v, i) => (Math.abs(v - s) < Math.abs(FS_STEPS[best] - s) ? i : best), 0);
-  let fsNow = 1;
-  function applyTextSize(v) {
-    const s = v == null ? textScale() : v;
-    if (Math.abs(s - fsNow) < 0.001) return false;
-    fsNow = s;
-    ROOT.style.setProperty("--fs", s.toFixed(3));
-    return true;
-  }
-  applyTextSize();
-  // крупный шрифт поменяли в настройках iPhone, пока приложение было свёрнуто — подхватываем
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden || textSizePref() !== "auto") return;
-    if (applyTextSize() && view === "schedule") render();
-  });
-
-  function textSizeHTML() {
-    const auto = textSizePref() === "auto" && FS_SYS_OK, i = fsStepIndex(textScale());
-    return `<div class="list pad tsz" style="margin-top:10px"><span class="lbl15">Размер текста</span>
-      ${FS_SYS_OK ? `<div class="srow tsz-sys"><div class="body"><span class="nm">Как в iPhone</span>
-        <span class="sub">Из «Настройки → Экран и яркость → Размер текста»</span></div>
-        <button class="sw" role="switch" data-act="tsz-sys" aria-checked="${auto}" aria-label="Размер текста как в iPhone"><span class="tr"><span class="kn"></span></span></button></div>` : ""}
-      <div class="tsz-row${auto ? " off" : ""}"><span class="a1" aria-hidden="true">А</span>
-        <input type="range" min="0" max="${FS_STEPS.length - 1}" step="1" value="${i}" style="--pct:${(i / (FS_STEPS.length - 1) * 100).toFixed(1)}%"
-          aria-label="Размер текста" aria-valuetext="${Math.round(FS_STEPS[i] * 100)} %"${auto ? " disabled" : ""}>
-        <span class="a2" aria-hidden="true">А</span></div>
-      <p class="tsz-demo">Рельсовые цепи · ауд. 1301 — так будет выглядеть текст</p></div>`;
-  }
-  // ползунок: текст меняется сразу, пока ведёшь пальцем; запоминаем, когда отпустил
-  let fsLastStep = -1;
-  app.addEventListener("input", (e) => {
-    const r = e.target;
-    if (!r.matches || !r.matches(".tsz input[type=range]")) return;
-    const i = +r.value;
-    r.style.setProperty("--pct", `${(i / (FS_STEPS.length - 1) * 100).toFixed(1)}%`);
-    r.setAttribute("aria-valuetext", `${Math.round(FS_STEPS[i] * 100)} %`);
-    if (i !== fsLastStep) { fsLastStep = i; haptic("select"); }
-    applyTextSize(FS_STEPS[i]);
-  });
-  app.addEventListener("change", (e) => {
-    const r = e.target;
-    if (!r.matches || !r.matches(".tsz input[type=range]")) return;
-    store.set("textSize", String(FS_STEPS[+r.value]));
-    fsLastStep = -1;
-  });
-  function toggleSystemTextSize() {
-    if (textSizePref() === "auto") store.set("textSize", String(FS_STEPS[fsStepIndex(fsNow)]));
-    else { store.set("textSize", "auto"); applyTextSize(); }
-    haptic("select");
-    const y = scrollY; renderSettings(); scrollTo(0, y);
-  }
+  // Единый масштаб задан в css/02-base-header-week.css.
   // ---------------- знакомство при первом запуске ----------------
   // Три коротких экрана, листаются пальцем или кнопкой «Далее»: как листать дни и открывать пары,
   // напоминания о парах, ярлык на экране «Домой» (а если приложение уже ярлык — жесты).
