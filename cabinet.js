@@ -1251,7 +1251,8 @@
     const step = (now) => {
       if (!num.isConnected) return;
       const t = Math.min(1, (now - start) / 900), e = 1 - Math.pow(1 - t, 3);
-      num.textContent = t < 1 ? (a + (b - a) * e).toFixed(digits).replace(".", ",") : final;
+      const value = t < 1 ? (a + (b - a) * e).toFixed(digits).replace(".", ",") : final;
+      if (num.textContent !== value) num.textContent = value;
       if (t < 1) requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
@@ -1263,7 +1264,7 @@
     const inner = body.firstElementChild, rail = step.querySelector(".cab-rail");
     const below = [];
     for (let el = step.nextElementSibling; el; el = el.nextElementSibling) below.push(el);
-    const tops = below.map((el) => el.getBoundingClientRect().top);
+    const tops = open && !reduced() ? below.map((el) => el.getBoundingClientRect().top) : [];
     step.classList.toggle("open", open);
     head.setAttribute("aria-expanded", String(open));
     if (open) { body.hidden = false; body.removeAttribute("inert"); } else body.setAttribute("inert", "");
@@ -1273,11 +1274,12 @@
     const d = body.getBoundingClientRect().height;
     let anims, end;
     if (open) {
+      const shifts = below.map((el, i) => tops[i] - el.getBoundingClientRect().top);
       const opt = { duration: foldDur(d), easing: FOLD_EASE };
       anims = [body.animate([{ clipPath: clip(d) }, { clipPath: clip(0) }], opt)];
       if (rail) anims.push(rail.animate([{ clipPath: `inset(-40px -40px ${d}px -40px)` }, { clipPath: "inset(-40px)" }], opt));
       below.forEach((el, i) => {
-        const dy = tops[i] - el.getBoundingClientRect().top;
+        const dy = shifts[i];
         if (Math.abs(dy) > 0.5) anims.push(el.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], opt));
       });
       anims.push(inner.animate([{ opacity: 0, transform: "translateY(-14px)" }, { opacity: 1, transform: "none" }],
