@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="7eaf67419c25">
+<meta name="app-ver" content="2af6dc256117">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -149,7 +149,7 @@ html[data-theme="light"] .day.today:not(.on) :is(.n, .s) { color: #0059DB; }
 .k-oth  { --k-fg: var(--oth-fg);  --k-bar: var(--oth-bar);  --k-rgb: var(--oth-rgb); }
 /* ---------- основа ---------- */
 * { box-sizing: border-box; }
-:root { --side: 20px; --fs: 1; text-size-adjust: 100%; }   /* поля по бокам экрана */
+:root { --side: 20px; }   /* поля по бокам экрана */
 html, body { margin: 0; background: var(--bg); }
 /* Двойное касание на iPhone не должно ничего увеличивать и прокручивать — только два обычных нажатия */
 *, *::before, *::after { touch-action: manipulation; }
@@ -6383,7 +6383,41 @@ window.__appStart = () => {
     }
     segFrom = null;
   }
-  // Единый масштаб задан в css/02-base-header-week.css.
+  // ---------------- размер текста ----------------
+  // Все размеры шрифтов в стилях умножаются на --fs (это делает сборка, build.mjs → scaleFonts).
+  // «Как в iPhone»: берём крупный шрифт из настроек iOS (Экран и яркость → Размер текста) —
+  // Safari и Telegram на iPhone отдают его через шрифт -apple-system-body (обычный размер — 17 px).
+  const FS_STEPS = [0.88, 0.94, 1, 1.08, 1.16, 1.25, 1.35];
+  const FS_SYS_OK = !!(window.CSS && CSS.supports && CSS.supports("font", "-apple-system-body"));
+  function systemTextScale() {
+    if (!FS_SYS_OK) return 1;
+    const el = document.createElement("span");
+    el.style.cssText = "font:-apple-system-body;position:absolute;visibility:hidden;pointer-events:none";
+    el.textContent = "A";
+    document.body.appendChild(el);
+    const px = parseFloat(getComputedStyle(el).fontSize) || 17;
+    el.remove();
+    return Math.max(FS_STEPS[0], Math.min(FS_STEPS[FS_STEPS.length - 1], px / 17));
+  }
+  function textSizePref() {   // "auto" — как в системе, иначе — число из FS_STEPS
+    const v = store.get("textSize");
+    return v && v !== "auto" && FS_STEPS.includes(+v) ? +v : "auto";
+  }
+  const textScale = () => { const p = textSizePref(); return p === "auto" ? systemTextScale() : p; };
+  let fsNow = 1;
+  function applyTextSize(v) {
+    const s = v == null ? textScale() : v;
+    if (Math.abs(s - fsNow) < 0.001) return false;
+    fsNow = s;
+    ROOT.style.setProperty("--fs", s.toFixed(3));
+    return true;
+  }
+  applyTextSize();
+  // крупный шрифт поменяли в настройках iPhone, пока приложение было свёрнуто — подхватываем
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden || textSizePref() !== "auto") return;
+    if (applyTextSize() && view === "schedule") render();
+  });
   // ---------------- знакомство при первом запуске ----------------
   // Три коротких экрана, листаются пальцем или кнопкой «Далее»: как листать дни и открывать пары,
   // напоминания о парах, ярлык на экране «Домой» (а если приложение уже ярлык — жесты).

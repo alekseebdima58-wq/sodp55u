@@ -318,13 +318,11 @@ html.glass .cabinet > .cab-card ~ .cab-sec + .list > .item {
   white-space:normal;
   overflow-wrap:anywhere;
   line-height:1.24;
-  letter-spacing:-.02em;
 }
 .cabinet > .cab-card ~ .cab-sec + .list .sub { font-size:calc(12px * var(--fs,1)); }
 @media (max-width:370px) {
   .cabinet > .cab-card ~ .cab-sec + .list { gap:8px; }
   .cabinet > .cab-card ~ .cab-sec + .list > .item { padding:11px 10px; }
-  .cabinet > .cab-card ~ .cab-sec + .list .nm { font-size:calc(14px * var(--fs,1)); }
 }
 @media (prefers-reduced-motion:reduce) {
   .cabinet > .cab-card ~ .cab-sec + .list > .item:active { transition:none; transform:none; }
