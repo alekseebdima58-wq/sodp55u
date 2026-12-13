@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="149ded0f6bc8">
+<meta name="app-ver" content="8c5ebea71ac3">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -338,7 +338,7 @@ h1 { margin: 6px 0 0;  font-weight: 700; letter-spacing: -.02em; line-height: 1.
 .pager::-webkit-scrollbar { display: none; }
 .page {
   position: relative; isolation: isolate; flex: 0 0 100%; min-width: 0; align-self: flex-start;
-  padding: 0 var(--side); display: flow-root;
+  padding: 0 var(--side); display: flow-root; contain: layout style;
   scroll-snap-align: start; scroll-snap-stop: always;
 }
 /* Ещё не достроенный день — пустая страница; у неё должна быть высота, иначе WebKit не считает её точкой остановки */
@@ -958,7 +958,7 @@ button.offline span { min-width: 0; text-wrap: balance; }
 
 .days .day { position: relative; z-index: 1; }
 .days .pill { position: absolute; z-index: 0; left: 0; top: 4px; bottom: 4px; width: 0; border-radius: 18px; pointer-events: none;
-  background: var(--accent);  opacity: 0; will-change: transform, width; }
+  background: var(--accent);  opacity: 0; will-change: transform; }
 .days .pill.ready { opacity: 1; }
 /* листание: на время движения каждый день — свой слой видеокарты (текст едет вместе с рамками, без дрожи) */
 /* Дни не сдвигаются трансформом — их прокручивает телефон, отдельные слои не нужны */
@@ -1388,9 +1388,15 @@ html.nb-on #app > .top h1, html.nb-on #app > .top .eyebrow { opacity: 0; }
   position: absolute; z-index: 0; top: 4px; bottom: 4px; left: 0; width: 0; border-radius: 18px; pointer-events: none;
   background: var(--surface2); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 0 0 1px var(--border);
 }
-.seg3 .thumb.go { transition: transform .45s var(--ease-spring, ease), translate .45s var(--ease-spring, ease); }
+/* Три колонки 1.45 : 1 : 1, отступы и два промежутка по 4px. */
+.seg3 .thumb { left: 4px; width: calc((100% - 16px) / 3.45); transform-origin: left center; }
+.seg3[data-pref="auto"] .thumb { transform: translateX(0) scaleX(1.45); }
+.seg3[data-pref="light"] .thumb { transform: translateX(calc(145% + 4px)) scaleX(1); }
+.seg3[data-pref="dark"] .thumb { transform: translateX(calc(245% + 8px)) scaleX(1); }
+@media (prefers-reduced-motion: no-preference) {
+  .seg3 .thumb { transition: transform .45s cubic-bezier(.22, 1, .36, 1); }
+}
 html[data-theme="light"] .seg3 .thumb { background: #FFFFFF; box-shadow: 0 1px 3px rgba(0, 0, 0, .1); }
-.seg3 .thumb.mv { animation: lensMv .45s cubic-bezier(.3, .7, .4, 1); }
 
 /* 4. круглая кнопка «Удалить» (размеры — в NC_* в 14-notif-swipe.js) */
 .nc-del { top: calc(50% - 28px); bottom: auto; height: 56px; border-radius: 30px; gap: 0; }
@@ -1894,7 +1900,7 @@ html.d3.glass[data-theme="dark"] .tab.on { color: #FFFFFF; }
 .sbar::before { transition: opacity .2s ease, box-shadow .25s ease, scale .45s var(--ease-spring); }
 .sbar:not(.stuck)::before { opacity: 0; }
 
-.seg3 .thumb.go.edge { transition-timing-function: cubic-bezier(.22, 1, .36, 1); }
+
 
 /* Вариант «wrap» (см. js/33) — свет в своём слое размером ровно с карточку */
 html.d3 .hero > .hlights { position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: inherit; pointer-events: none; will-change: transform; }
@@ -3540,6 +3546,7 @@ window.__appStart = () => {
 
     let examDays = new Set();
     try { if (!isTeacher && window.studentCabinet && window.studentCabinet.examDays) examDays = window.studentCabinet.examDays(); } catch (e) { /* без кабинета */ }
+    let digits = "";
     bar += `<nav class="days" aria-label="Дни недели"><span class="pill" aria-hidden="true"></span>`;
     for (let d = 0; d < 7; d++) {
       const date = addDays(week.monday, d);
@@ -3548,10 +3555,11 @@ window.__appStart = () => {
       const exam = !isTeacher && examDays.has(date);   // день сессии из личного кабинета — красная отметка первой
       const dots = (exam ? `<i class="k-exam"></i>` : "") + ls.slice(0, exam ? 3 : 4).map((l) => `<i class="${kindOf(l.type).cls}"></i>`).join("");
       const aria = `${DAYS[d]}, ${fmtDate(date)}${today ? ", сегодня" : ""}, ${ls.length ? ls.length + " " + plural(ls.length, "пара", "пары", "пар") : "пар нет"}${exam ? ", сессия" : ""}`;
-      bar += `<button class="day${on ? " on" : ""}${today ? " today" : ""}${dim ? " dim" : ""}" data-act="day" data-d="${d}" aria-pressed="${on}" aria-label="${esc(aria)}">
-        <span class="s">${SHORT[d]}</span><span class="n">${dayNum(date)}</span><span class="dots">${dots}</span></button>`;
+      const face = `<span class="s">${SHORT[d]}</span><span class="n">${dayNum(date)}</span><span class="dots">${dots}</span>`;
+      bar += `<button class="day${on ? " on" : ""}${today ? " today" : ""}${dim ? " dim" : ""}" data-act="day" data-d="${d}" aria-pressed="${on}" aria-label="${esc(aria)}">${face}</button>`;
+      digits += `<span class="day-o">${face}</span>`;
     }
-    bar += `</nav>`;
+    bar += `<div class="days-on" aria-hidden="true"><div class="days-on-in">${digits}</div></div></nav>`;
     return { bar, notToday: notToday && todayInData, wl, wr, prevW, nextW, isCur: label === "Эта неделя" };
   }
   function scheduleHTML(data, id, isTeacher) {
@@ -3582,6 +3590,7 @@ window.__appStart = () => {
   function drawScreen() {
     const token = ++renderToken;
     if (view !== "schedule" && view !== "teacher" && pagerGeo) {
+      pagerGeo.pg.__timeline?.forEach(a => a.cancel());
       if (pageSize) pageSize.disconnect();
       if (pagerSizes) pagerSizes.disconnect();
       activePill = pagerGeo = measuredPage = null;
@@ -5189,7 +5198,7 @@ window.__appStart = () => {
     app.innerHTML = `<div class="top"><div><div class="eyebrow">${esc((index && index.group) || "СОДП-55у")}</div><h1>Настройки</h1></div></div>
       <h2 class="sec">Оформление</h2>
       <div class="list pad"><span class="lbl15">Тема</span>
-        <div class="seg3" role="group" aria-label="Тема">${opts.map(([v, l]) =>
+        <div class="seg3" data-pref="${pref}" role="group" aria-label="Тема"><span class="thumb" aria-hidden="true"></span>${opts.map(([v, l]) =>
           `<button data-act="theme" data-v="${v}" aria-pressed="${pref === v}" class="${pref === v ? "on" : ""}">${l}</button>`).join("")}</div></div>
       ${fsSupported() ? `<div class="list" style="margin-top:10px"><div class="srow"><div class="body"><span class="nm">Во весь экран</span>
         <span class="sub">Без шапки Telegram, больше места для пар</span></div>
@@ -5209,7 +5218,7 @@ window.__appStart = () => {
       <p class="foot${dataAgeH() >= 24 ? " old" : ""}">@sodp55u_bot · <button class="flink" data-act="site">Открыть на сайте</button><br>
         ${upd ? (dataAgeH() >= 24 ? `⚠ Расписание не обновлялось с ${esc(upd)}` : `Расписание обновлено ${esc(fmtAgo(meta.updated))}`) : ""}
         <br><span class="ver">${APP_LABEL} · ${esc(((document.querySelector('meta[name="app-ver"]') || {}).content || "").slice(0, 6))}</span></p>`;
-    placeSegThumbs();
+
   }
 
   // Всплывающие подсказки — тем же стеклом, что и нижняя панель: значок по смыслу, текст, кнопка действия
@@ -5572,7 +5581,7 @@ window.__appStart = () => {
     } else if (act === "room") {
       openRoomSheet(el.dataset.key);
     } else if (act === "open") {
-      toggleCard(el.dataset.key);
+      toggleCard(el.dataset.key, el);
     } else if (act === "back") {
       goBack();
     } else if (act === "cabgrade") {
@@ -5718,11 +5727,16 @@ window.__appStart = () => {
     } else if (act === "onb") {
       haptic("light"); showOnboarding();
     } else if (act === "theme") {
-      rememberSeg(el.closest(".seg3"));
+      const seg = el.closest(".seg3");
+      if (seg.dataset.pref === el.dataset.v) return;
       store.set("theme", el.dataset.v);
+      seg.dataset.pref = el.dataset.v;
+      for (const button of seg.querySelectorAll("button")) {
+        button.classList.toggle("on", button === el);
+        button.setAttribute("aria-pressed", String(button === el));
+      }
       applyTheme();
       haptic("select");
-      renderSettings();
     } else if (act === "site") {
       const g = mem.g;
       const w = g && pos.g ? g.weeks[pos.g.w] : g && g.weeks[0];
@@ -5842,23 +5856,31 @@ window.__appStart = () => {
   }
   // ---------------- раскрытие карточки пары ----------------
   // Меняем только эту карточку и плавно тянем её высоту — остальной экран не перерисовываем
-  function toggleCard(key) {
+  function toggleCard(key, btn) {
     perfAct("карточка");
     opened.has(key) ? opened.delete(key) : opened.add(key);
     haptic("select");
     const isTeacher = view === "teacher";
     const id = isTeacher ? target : "g";
     const data = mem[id], p = pos[id];
-    const btn = [...app.querySelectorAll("[data-cur] [data-key]")].find((x) => x.dataset.key === key);
     const row = btn && btn.closest(".row");
-    if (!data || !p || !row || REDUCED || scrolling) { render(); return; }
+    if (!data || !p || !row || !row.closest("[data-cur]") || scrolling) { render(); return; }
     const m = dayModel(data, p.w, p.d, isTeacher);
     const it = m.items.find((x) => x.type === "lesson" && x.key === key);
     if (!it) { render(); return; }
-    const oldBody = row.querySelector(".card, .cc");
+    const tmp = document.createElement("ol");
+    tmp.innerHTML = lessonHTML(it, parseInt(row.style.getPropertyValue("--i"), 10) || 0, isTeacher);
+    const fresh = tmp.firstElementChild;
+    liveSig = m.sig;
+    row.parentElement.classList.remove("enter");
+    if (REDUCED || row.querySelector("[data-fx]")) {
+      row.replaceWith(fresh);
+      fitPager();
+      return;
+    }
+    const oldBody = btn;
     const ob = oldBody.getBoundingClientRect(), rb = row.getBoundingClientRect();
     const h0 = ob.height;
-    const r0 = getComputedStyle(oldBody).borderTopLeftRadius;   // скругление старой карточки (пока она ещё на странице)
     const oldTitle = oldBody.querySelector("h3");
     const t0 = oldTitle ? oldTitle.getBoundingClientRect() : null;
     const f0 = oldTitle ? parseFloat(getComputedStyle(oldTitle).fontSize) : 0;
@@ -5868,18 +5890,10 @@ window.__appStart = () => {
     // где стояли пары ниже — потом они плавно доедут до новых мест
     const after = [];
     for (let el = row.nextElementSibling; el; el = el.nextElementSibling) after.push([el, el.getBoundingClientRect().top]);
-    const list = row.parentElement;
-    if (list) list.classList.remove("enter");   // чтобы не проиграть заново анимацию появления
-    const tmp = document.createElement("ol");
-    tmp.innerHTML = lessonHTML(it, parseInt(row.style.getPropertyValue("--i"), 10) || 0, isTeacher);
-    const fresh = tmp.firstElementChild;
     row.replaceWith(fresh);
-    // новая строка пришла без отметки «конец пары спрятан» — сразу решаем заново, иначе «сейчас 12:14»
-    // ложилось прямо на «13:40» (у идущей пары после нажатия на карточку)
-    placeNowLabels(false);
-    liveSig = m.sig;
+    if (fresh.matches(".live")) placeNowLabels(false, [fresh]);
     const body = fresh.querySelector(".card, .cc");
-    const h1 = body.getBoundingClientRect().height;
+    const brR = body.getBoundingClientRect(), h1 = brR.height;
     const d = h1 - h0;   // > 0 — раскрываем, < 0 — сворачиваем
     // Всё, что нужно знать о новой карточке, меряем сразу, одним проходом — до любых изменений
     // страницы. Раньше замеры шли вперемешку со вставкой слоёв, и телефон пересчитывал раскладку 4–5 раз
@@ -5887,7 +5901,9 @@ window.__appStart = () => {
     const bcs = getComputedStyle(body);
     const radius = bcs.borderTopLeftRadius, shadowStr = bcs.boxShadow || "", shapeStr = bcs.getPropertyValue("corner-shape");
     const bwPx = parseFloat(bcs.borderTopWidth) || 0;
-    const frR = fresh.getBoundingClientRect(), brR = body.getBoundingClientRect();
+    const frR = fresh.getBoundingClientRect();
+    const margins = { marginTop: bcs.marginTop, marginBottom: bcs.marginBottom,
+      marginLeft: bcs.marginLeft, marginRight: bcs.marginRight };
     const afterTop = after.map(([el]) => el.getBoundingClientRect().top);
     const seg = fresh.querySelector(".seg");
     const s1 = seg && s0 ? seg.getBoundingClientRect().height || 1 : 1;
@@ -5914,6 +5930,8 @@ window.__appStart = () => {
     // и то и другое: свечение пропадало, а у края, где режет маска, карточка теряла контур. Поэтому на время анимации
     // их рисуют два отдельных слоя: свечение — под карточкой, кромка — поверх; оба плавно меняют высоту вместе с ней.
     // У самой карточки остаются только блики, которым маска не мешает.
+    // Высота уже известна. После добавления слоёв больше не читаем геометрию.
+    if (d >= 0) fitPager();
     const glowFx = (() => {
       const parts = shadowStr.split(/,(?![^(]*\))/).map((x) => x.trim()).filter((x) => x && x !== "none");
       const isRing = (x) => /\binset\b/.test(x) && /(^|\s)0px 0px 0px [\d.]+px/.test(x);
@@ -6014,8 +6032,7 @@ window.__appStart = () => {
       w.dataset.fx = "win";
       Object.assign(w.style, { overflow: "hidden", borderRadius: `0 0 ${radius} ${radius}`, willChange: "transform", minWidth: "0" }, wrapStyle);
       if (el === body) {   // поля карточки переносим на окно: иначе окно выше карточки на них и край «вылезает» за кромку
-        const cs = getComputedStyle(el);
-        Object.assign(w.style, { marginTop: cs.marginTop, marginBottom: cs.marginBottom, marginLeft: cs.marginLeft, marginRight: cs.marginRight });
+        Object.assign(w.style, margins);
         el.style.margin = "0";
       }
       el.replaceWith(w); w.appendChild(el);
@@ -6039,9 +6056,6 @@ window.__appStart = () => {
       win = reveal(body, h0, h1, h1, { position: "relative", zIndex: "1" });
       // старая карточка убирается, как только её текст погас (раньше конца движения);
       // а свечение и стиль самой карточки возвращаем только когда окно доехало до конца
-      const dropGhost = () => ghost.remove();   // (при раскрытии окно — у новой карточки, призрак без окна)
-      if (ghost.getAnimations) requestAnimationFrame(() => Promise.all(ghost.getAnimations({ subtree: true }).map((x) => x.finished)).then(dropGhost, dropGhost));
-      else setTimeout(dropGhost, dur + 40);   // старый iPhone без getAnimations — убираем по времени
       win.done.then(cleanup, cleanup);
     } else {
       if (glowFx) ghost.style.boxShadow = glowFx.inner;
@@ -6058,7 +6072,11 @@ window.__appStart = () => {
     }
     // старые строки (аудитория, преподаватель, тип) плавно гаснут на своих местах
     const fadeOut = { duration: 120, easing: "ease-out", fill: "forwards" };
-    for (const c of ghost.children) if (c !== gt) c.animate([{ opacity: 1 }, { opacity: 0 }], fadeOut);
+    const fades = [];
+    for (const c of ghost.children) if (c !== gt) fades.push(c.animate([{ opacity: 1 }, { opacity: 0 }], fadeOut).finished);
+    // Вверх уходит только текст. При сворачивании фон нужен до конца движения.
+    if (d >= 0) Promise.allSettled(fades).then(() => ghost.remove());
+    else for (const done of fades) done.catch(() => {});
     // 4) название переезжает на новое место
     if (t1) {
       const dx = t0.left - t1.left, dy = t0.top - t1.top, k = f0 / f1;
@@ -6079,7 +6097,7 @@ window.__appStart = () => {
       c.animate([{ opacity: 0, transform: "translateY(-3px)" }, { opacity: 1, transform: "none" }],
         { duration: 200, delay: (d >= 0 ? 50 : Math.round(dur * (morph ? 0.3 : 0.15))) + 30 * n++, easing: "ease-out", fill: "backwards" });
     }
-    if (d >= 0) fitPager(); else setTimeout(fitPager, 360);
+    if (d < 0 && !pageSize) setTimeout(fitPager, 360);
   }
   // ---------------- листание дней ----------------
   // Вчера | сегодня | завтра лежат в горизонтальной прокрутке с защёлкиванием. Листает сам телефон,
@@ -6160,6 +6178,7 @@ window.__appStart = () => {
     const pg = pagerEl();
     if (!pg) return;
     if (pagerGeo && pagerGeo.pg !== pg) {
+      pagerGeo.pg.__timeline?.forEach(a => a.cancel());
       pagerSizes?.unobserve(pagerGeo.pg);
       resetPagerMotion();
     }
@@ -6177,13 +6196,27 @@ window.__appStart = () => {
   // Теперь дни лежат в родной горизонтальной прокрутке с защёлкиванием (scroll-snap): за пальцем ведёт
   // и доводит день сама iOS — в отдельном потоке и с системной физикой, как в нативных приложениях.
   // JS только смотрит: двигает таблетку в полосе дней, а когда лента остановилась — делает день текущим.
-  // Тяжёлая работа (смена дня, перестройка недели, достройка дней) идёт только в покое.
+  // Соседей готовим с запасом. Шапку меняем после остановки, дальние дни удаляем в покое.
   let syncRender = false;
   let pgAnim = null;          // { goal } — лента едет к дню после нажатия (по полосе дней, «Сегодня», неделя)
   const DPR = Math.max(1, Math.round(window.devicePixelRatio || 1));
   const snap = (v) => Math.round(v * DPR) / DPR;
   const posOfIndex = (i) => ({ w: Math.floor(i / 7), d: i % 7 });
-  // Дни подальше от текущего сначала пустые и достраиваются в паузах; рядом — ±PAGER_SPAN — готовы сразу
+  // Все точки scroll-snap постоянны. Содержимое дальних дней освобождаем только в покое.
+  const WARM_RADIUS = 7;
+  function warmAhead(pg, x) {
+    const center = Math.round(x / pagerW(pg));
+    if (center === pg.__center || !pg.children[center]) return;
+    pg.__center = center;
+    const dir = moveDir || 1;
+    // Учитываем и скачок на несколько страниц (трекпад, полоса прокрутки).
+    fillPage(pg, center);
+    fillPage(pg, center - dir);
+    // Расширяем запас сразу на несколько дней за один проход раскладки.
+    if (fillPage(pg, center + dir) || pg.children[center + dir * 2]?.hasAttribute("data-lazy")) {
+      for (let k = 2; k <= 4; k++) fillPage(pg, center + k * dir);
+    }
+  }
   function fillPage(pg, i) {
     const el = pg && pg.children[i];
     if (!el || !el.hasAttribute("data-lazy")) return false;
@@ -6203,34 +6236,36 @@ window.__appStart = () => {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) { clearTimeout(fillTimer); return; }
     const pg = pagerEl();
-    if (pg && pg.querySelector("[data-lazy]")) pagerFillLater(pg);
+    if (pg) pagerFillLater(pg);
   });
   function pagerFillLater(pg) {
     clearTimeout(fillTimer);
     const step = () => {
-      if (pg !== pagerEl() || !pg.isConnected || !pg.querySelector("[data-lazy]")) return;
+      if (pg !== pagerEl() || !pg.isConnected) return;
       if (document.hidden) return;
       if (scrolling || pagerTouch) { fillTimer = setTimeout(step, 250); return; }   // в движении — не мешаем
-      if (navBusy || pgAnim || performance.now() - lastMotion < 200) { fillTimer = setTimeout(step, 250); return; }
-      // One DOM insertion per task. JS timing excludes later style/paint cost,
-      // so the previous 6 ms budget could still insert four expensive pages.
-      const ci = curIndex(pg), n = pg.children.length;
-      for (let k = 1; k < n; k++) {
-        if (k > PAGER_SPAN && performance.now() - lastMotion < 420) { fillTimer = setTimeout(step, 250); return; }
+      if (navBusy || pgAnim || performance.now() - lastMotion < 420) { fillTimer = setTimeout(step, 250); return; }
+      // В покое достраиваем по одному дню, оставляя время на отрисовку.
+      const ci = curIndex(pg);
+      for (let k = 1; k <= WARM_RADIUS; k++) {
         if (fillPage(pg, ci + k) || fillPage(pg, ci - k)) {
           fillTimer = setTimeout(step, 80);
           return;
         }
       }
+      for (const page of pg.children) {
+        if (Math.abs(+page.dataset.i - ci) <= WARM_RADIUS || page.hasAttribute("data-lazy")) continue;
+        page.setAttribute("data-lazy", "");
+        page.replaceChildren();
+      }
     };
-    fillTimer = setTimeout(step, 120);
+    fillTimer = setTimeout(step, 160);
   }
-  // Таблетка — за лентой: дробный номер дня в текущей неделе (в чужой неделе стоит у края)
   function pillFromScroll(pg, left = pg.scrollLeft) {
     const c = curPos();
     if (!c || !pillPos.length) return;
     // лента едет к нажатому дню той же недели — таблетку ведёт её собственная анимация (pillGo), держим цель
-    if (pgAnim && pgAnim.autoPill && !pagerTouch) return;
+    if (pg.__timeline || (pgAnim && pgAnim.autoPill && !pagerTouch)) return;
     const f = left / pagerW(pg) - c.p.w * 7;
     // Таблетка снова идёт за лентой, как раньше (переезд «к ближайшему дню» смотрелся неестественно)
     putPill(Math.max(0, Math.min(6, f)));
@@ -6319,13 +6354,14 @@ window.__appStart = () => {
     pg.__left = x;
     if (Math.abs(x - lastX) > 0.5) { moveDir = Math.sign(x - lastX); lastX = x; }
     // При нажатии соседнего дня подсветку уже ведёт браузер.
-    if (!rafOn && !(pgAnim && !pagerTouch && pgAnim.autoPill)) rafOn = requestAnimationFrame(() => {
+    const linked = pg.__timeline && !caught;
+    const needsFrame = !linked || Math.round(x / pagerW(pg)) !== pg.__center;
+    if (needsFrame && !rafOn && !(pgAnim && !pagerTouch && pgAnim.autoPill)) rafOn = requestAnimationFrame(() => {
       rafOn = 0;
       if (pg !== pagerEl()) return;
-      pillFromScroll(pg, pg.__left);
+      if (!pg.__timeline) pillFromScroll(pg, pg.__left);
       followCatch(pg);
-      // Дни по пути НЕ достраиваем на ходу — любая перестройка ленты под пальцем заставляет телефон
-      // пересчитать защёлкивание, и свайп «упирается». Они и так готовы заранее (сразу ±2 дня, остальные — в паузе).
+      warmAhead(pg, pg.__left);
     });
     armSettle(pg, 140);
   }
@@ -6365,7 +6401,7 @@ window.__appStart = () => {
     const c = curPos();
     if (!c) return;
     i = Math.max(0, Math.min(c.data.weeks.length * 7 - 1, i));
-    if (i === curIndex(pg)) { pillFromScroll(pg); markDay(c.p.d); return; }
+    if (i === curIndex(pg)) { pillFromScroll(pg); pagerFillLater(pg); return; }
     if (!quiet) haptic("select");
     commitIndex(pg, c, i);
   }
@@ -6377,10 +6413,14 @@ window.__appStart = () => {
     const np = posOfIndex(i), isTeacher = view === "teacher";
     const sameWeek = np.w === c.p.w;
     let partial = true;
-    if (isTeacher) {   // у преподавателя в шапке кнопка «Сегодня» — появилась/пропала — рисуем всё
+    if (isTeacher) {
+      const actions = app.querySelector(":scope > .top .top-actions");
       const today = samaraNow().date;
       const isToday = (q) => addDays(c.data.weeks[q.w].monday, q.d) === today;
-      if (isToday(c.p) !== isToday(np)) partial = false;
+      if (isToday(c.p) !== isToday(np)) {
+        if (actions) actions.innerHTML = isToday(np) ? "" : `<button class="btn" data-act="today">Сегодня</button>`;
+        else partial = false;
+      }
     }
     const sbar = app.querySelector(":scope > div.sbar");
     if (!sameWeek && !sbar) partial = false;
@@ -6394,9 +6434,7 @@ window.__appStart = () => {
       return;
     }
     const old = pg.querySelector(":scope > [data-cur]"), inc = pg.children[i], oi = curIndex(pg);
-    // И соседние дни (±2) — иначе при листании без пауз дальше двух дней от начала шли пустые страницы.
-    // Соседей — не в этом же кадре, а каждым днём отдельной маленькой задачей сразу после: на записи с iPhone
-    // остановка на дне стоила кадр в 40 мс (пересчёт стилей 13 мс + склейка 22 мс) — ровно когда день встаёт на место
+    pg.__center = i;
     const hadOpen = opened.size > 0;
     opened.clear();
     const model = dayModel(c.data, np.w, np.d, isTeacher);
@@ -6405,6 +6443,9 @@ window.__appStart = () => {
       inc.innerHTML = dayBodyHTML(c.data, np.w, np.d, isTeacher, false, model);
       inc.removeAttribute("data-lazy");
     }
+    // После дальнего перехода любой из двух соседей доступен даже до первой паузы.
+    fillPage(pg, i - 1);
+    fillPage(pg, i + 1);
     if (old) {
       old.removeAttribute("data-cur");
       // раскрытые карточки ушедшего дня — свёрнутыми (страница за краем, подмену не видно)
@@ -6442,8 +6483,12 @@ window.__appStart = () => {
       putPill(pillFrom);
       pillGo(np.d, 380, pillSpring(), true);
     } else if (sameWeek) putPill(np.d);
-    pagerScrollToCurrent(pg);
-    lastX = pg.scrollLeft;
+    // При обычном свайпе координата уже проверена в armSettle. Чтение scrollLeft
+    // после смены классов принудительно пересчитывало всю ленту.
+    if (anim || Math.abs(lastX - i * pagerW(pg)) > 0.5) {
+      pagerScrollToCurrent(pg);
+      lastX = pg.scrollLeft;
+    }
     pagerFillLater(pg);
   }
   // Сразу на день (кнопки недели, «Сегодня», нажатие на дальний день): лента встаёт на место без прокрутки
@@ -6482,7 +6527,7 @@ window.__appStart = () => {
     pgAnim = { goal: np, autoPill: !instant && np.w === c.p.w && Math.abs(np.d - c.p.d) === 1 };
     scrolling = true;
     // соседний день той же недели: таблетка едет сама (см. pillGo), а не кадр за кадром за прокруткой
-    if (pgAnim.autoPill) pillGo(np.d, 300, "cubic-bezier(.42, 0, .58, 1)", false);
+    if (pgAnim.autoPill && !pg.__timeline) pillGo(np.d, 300, "cubic-bezier(.42, 0, .58, 1)", false);
     pg.scrollTo({ left: i * pagerW(pg), behavior: instant || REDUCED ? "auto" : "smooth" });
     armSettle(pg, 160);
     return true;
@@ -6500,7 +6545,9 @@ window.__appStart = () => {
   }
   function measurePill() {
     const days = app.querySelectorAll(".days .day");
-    pillPos = [...days].map((b) => [b.offsetLeft, b.offsetWidth]);
+    // Одинаковые треки grid округляются до разных целых. Ширину фиксируем на весь жест.
+    const width = days.length ? Math.round([...days].reduce((sum, b) => sum + b.offsetWidth, 0) / days.length) : 0;
+    pillPos = [...days].map((b) => [b.offsetLeft, width]);
   }
   function pillAt(f) {   // f — дробный номер дня 0…6
     if (!pillPos.length) return null;
@@ -6525,20 +6572,13 @@ window.__appStart = () => {
     if (on) {
       if (on.style.width !== w) on.style.width = w;
       on.style.transform = `translate3d(${x}px,0,0)`;
-      if (on.firstElementChild) on.firstElementChild.style.transform = x ? `translate3d(${-x}px,0,0)` : "none";
+      if (on.firstElementChild) on.firstElementChild.style.transform = `translate3d(${-x}px,0,0)`;
     }
   }
   function setupPill() {
     const el = pillEl(), c = curPos();
     if (!el || !c) return;
     const nav = el.parentNode;
-    if (!nav.querySelector(".days-on")) {
-      const on = document.createElement("div");
-      on.className = "days-on";
-      on.setAttribute("aria-hidden", "true");
-      on.innerHTML = `<div class="days-on-in">${[...nav.querySelectorAll(".day")].map((b) => `<span class="day-o">${b.innerHTML}</span>`).join("")}</div>`;
-      nav.appendChild(on);
-    }
     measurePill();
     pillW = nav.clientWidth;
     const inn = nav.querySelector(".days-on-in"), cs = getComputedStyle(nav);
@@ -6548,6 +6588,7 @@ window.__appStart = () => {
     inn.style.columnGap = gap;
     putPill(c.p.d);
     el.classList.add("ready");
+    linkPill(pagerEl(), c.p.w, [el, inn.parentElement, inn]);
     // день сменили нажатием / кнопкой «Сегодня» в той же неделе — таблетка переезжает, а не прыгает
     const wk = c.data.weeks[c.p.w].monday;
     if (pillPrev && pillPrev.week === wk && pillPrev.d !== c.p.d && !REDUCED) {
@@ -6564,6 +6605,34 @@ window.__appStart = () => {
   //  • соседний день: таблетку двигал JS за прокруткой, и посередине пути (когда в кадр въезжает новый день
   //    и основной поток его рисует) она замирала на кадр и догоняла. Теперь у неё своя анимация с той же
   //    длительностью и кривой, что у родной прокрутки ленты (~0,3 с, плавный разгон и торможение).
+  // На поддерживаемых устройствах браузер сам синхронизирует три слоя с прокруткой.
+  // Вне текущей недели фиксируем крайний день до обновления шапки.
+  function linkPill(pg, week, layers) {
+    if (!pg) return;
+    pg.__timeline?.forEach(a => a.cancel());
+    pg.__timeline = null;
+    const last = pg.children.length - 1;
+    if (REDUCED || !window.ScrollTimeline || last < 6 || pillPos.length !== 7) return;
+    const animations = [];
+    try {
+      const timeline = new ScrollTimeline({ source: pg, axis: "x" });
+      for (const layer of layers) {
+        const sign = layer === layers[2] ? -1 : 1;
+        const keys = pillPos.map(([x], d) => ({
+          offset: (week * 7 + d) / last, transform: `translate3d(${sign * x}px,0,0)`
+        }));
+        if (week) keys.unshift({ ...keys[0], offset: 0 });
+        if (keys[keys.length - 1].offset < 1)
+          keys.push({ ...keys[keys.length - 1], offset: 1 });
+        const a = layer.animate(keys, { timeline, fill: "both" });
+        animations.push(a);
+        if (a.timeline !== timeline) throw new Error("ScrollTimeline unavailable");
+      }
+      pg.__timeline = animations;
+    } catch {
+      animations.forEach(a => a.cancel());
+    }
+  }
   let pillAnims = [];
   function pillGo(to, dur, easing, waitFrame) {
     const pl = pillEl(), on = pl && pl.parentNode.querySelector(".days-on");
@@ -6728,40 +6797,6 @@ window.__appStart = () => {
   } else window.addEventListener("resize", queueFitTabs, { passive: true });
   if (document.fonts) document.fonts.ready.then(queueFitTabs);
 
-  // Ползунок переключателя: стоит под выбранным вариантом; если выбор поменяли — переезжает со старого места.
-  let segFrom = null;   // { left, width } прежнего варианта — запоминается перед перерисовкой
-  function rememberSeg(seg) {
-    const on = seg && seg.querySelector("button.on");
-    if (on) segFrom = { left: on.offsetLeft, width: on.offsetWidth };
-  }
-  function placeSegThumbs() {
-    for (const seg of app.querySelectorAll(".seg3")) {
-      let th = seg.querySelector(".thumb");
-      if (!th) { th = document.createElement("span"); th.className = "thumb"; th.setAttribute("aria-hidden", "true"); seg.prepend(th); }
-      const on = seg.querySelector("button.on");
-      if (!on) { th.style.width = "0"; continue; }
-      const to = { left: on.offsetLeft, width: on.offsetWidth };
-      // Ширина ставится сразу конечная, а разницу доигрывает scaleX (от центра) — только видеокарта
-      th.style.width = `${to.width}px`;
-      // Сдвиг — отдельным свойством translate (оно применяется после всех растяжений). Сжатие и «желе» тянутся
-      // от края, который внутри полосы: у первого варианта — от левого, у последнего — от правого, у среднего — от центра.
-      // К крайнему варианту ползунок едет без пружинного перелёта. Раньше «желе» тянуло от точки у левого края полосы
-      // и у «Тёмной» выносило ползунок за край на ~30 точек.
-      const btns = [...seg.querySelectorAll("button")], idx = btns.indexOf(on);
-      const f = idx === 0 ? 0 : idx === btns.length - 1 ? 1 : 0.5;
-      th.style.transformOrigin = `${f * 100}% 50%`;
-      th.classList.toggle("edge", f !== 0.5);
-      if (segFrom && !REDUCED && (segFrom.left !== to.left)) {
-        th.classList.remove("go");
-        const k = segFrom.width / (to.width || 1);
-        th.style.translate = `${segFrom.left - f * (to.width - segFrom.width)}px 0`; th.style.transform = `scaleX(${k.toFixed(4)})`;
-        void th.offsetWidth;
-        th.classList.add("go", "mv");
-      }
-      th.style.translate = `${to.left}px 0`; th.style.transform = "";
-    }
-    segFrom = null;
-  }
   // ---------------- размер текста ----------------
   // Все размеры шрифтов в стилях умножаются на --fs (это делает сборка, build.mjs → scaleFonts).
   // «Как в iPhone»: берём крупный шрифт из настроек iOS (Экран и яркость → Размер текста) —
