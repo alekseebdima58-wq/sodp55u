@@ -46,6 +46,7 @@
   // открывался бы другой человек или предмет, если список изменился
   const shortId = (text) => { let h = 2166136261; for (const c of String(text)) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
 
+  let homeDirty = true, homeDay = "";
   let root, request, refreshRequest, page = "home", pageArg = "", searchText = "";
   let connection = readConnection();
   let data = null, dataTag = "";   // снимок кабинета и его ETag с сервера
@@ -100,6 +101,7 @@
   const accountScope = (value) => value ? `${value.url}|${value.key.split(".")[0]}` : "";
   const scopedKey = (key, value = connection) => `${key}:${accountScope(value)}`;
   function replaceConnection(value) {
+    homeDirty = true;
     const accountChanged = accountScope(connection) !== accountScope(value);
     request?.abort();
     refreshRequest?.abort();
@@ -1043,8 +1045,18 @@
   }
 
   // ---------- отрисовка ----------
-  let lastView = "";
+  let lastView = "", pendingDraw = 0;
+  // Поступившие оценки сохраняем сразу. Обновление уже открытого экрана ждёт паузы в жесте.
+  function drawWhenIdle() {
+    homeDirty = true;
+    if (!root?.isConnected) return;
+    if (!app().interacting?.()) { draw(); return; }
+    clearTimeout(pendingDraw);
+    pendingDraw = setTimeout(drawWhenIdle, 120);
+  }
   function draw() {
+    clearTimeout(pendingDraw);
+    homeDirty = true;
     if (!root?.isConnected) return;
     // перерисовка того же экрана (выбор семестра, раскрытие приказа, свежие данные) не сбрасывает прокрутку и фокус
     const view = `${connection ? 1 : 0}|${page}|${pageArg}|${!data && loadError ? "err" : ""}`;
@@ -1059,6 +1071,8 @@
     // возврате в кабинет и при обновлении статуса («Обновляем с сайта вуза…») карточка заметно дёргалась
     const oldHero = root.querySelector(".cab-hero");
     paint();
+    homeDirty = false;
+    homeDay = +today();
     const newHero = oldHero && root.querySelector(".cab-hero");
     if (newHero && newHero.dataset.k === oldHero.dataset.k && newHero !== oldHero) newHero.replaceWith(oldHero);
     else if (newHero && keepY !== null && newHero.classList.contains("cab-session-hero") === oldHero.classList.contains("cab-session-hero")) tweenHero(oldHero, newHero);
@@ -1112,7 +1126,12 @@
       if (connection !== thisConnection || request !== controller) return;
       const hadError = loadError;
       loadError = "";
-      if (!next.notModified && JSON.stringify(data) !== JSON.stringify(next.snapshot)) { remember(next.snapshot, next.etag); noteGrades(); draw(); }
+      if (!next.notModified && JSON.stringify(data) !== JSON.stringify(next.snapshot)) {
+        const defer = data && next.snapshot.status !== "expired" && next.snapshot.status === data.status;
+        remember(next.snapshot, next.etag);
+        noteGrades();
+        if (defer) drawWhenIdle(); else draw();
+      }
       else {
         if (!next.notModified && next.etag !== dataTag) remember(data, next.etag);
         if (hadError) setStatus();
@@ -1482,6 +1501,15 @@
       const match = /^cab:(\w+)(?::([\w-]+))?$/.exec(String(target));
       const next = match?.[1] || "home", arg = match?.[2] ?? "";
       if (root?.parentNode === container && root.isConnected && next === page && arg === pageArg) return;
+      // Повторно подключаем только готовую главную страницу. Формы и истёкшие сессии не кэшируем.
+      if (next === "home" && page === next && root && !root.isConnected &&
+          !homeDirty && homeDay === +today() && connection && data &&
+          !loadError && !reauthenticating && data.status !== "expired" && !root.querySelector("form, input, dialog")) {
+        container.replaceChildren(root);
+        setStatus();
+        load();
+        return;
+      }
       page = next;
       pageArg = arg;
       if (root?.parentNode !== container) {
