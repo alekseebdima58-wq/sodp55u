@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="83d5b652a214">
+<meta name="app-ver" content="9d838f7885e1">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -3576,13 +3576,13 @@ window.__appStart = () => {
   let nHidden = {};
   try { nHidden = JSON.parse(store.get("nHidden") || "{}") || {}; } catch (e) { nHidden = {}; }
   function nHide(ids, on) {
-    const today = samaraNow().date;
+    const today = samaraNow().date, cutoff = addDays(today, -21);
     for (const id of ids) { if (on) nHidden[id] = today; else delete nHidden[id]; }
-    for (const [id, d] of Object.entries(nHidden)) if (d < addDays(today, -21)) delete nHidden[id];
+    for (const [id, d] of Object.entries(nHidden)) if (d < cutoff) delete nHidden[id];
     store.set("nHidden", JSON.stringify(nHidden));
   }
   function feedItems() {
-    return feedItemsAll().filter((c) => !nHidden[nItemId(c)]);
+    return feedItemsAll().filter((c) => !nHidden[nItemId(c)]).sort((a, b) => String(a.ts) < String(b.ts) ? -1 : String(a.ts) > String(b.ts) ? 1 : 0).reverse();
   }
   function feedItemsAll() {
     const out = changeItems().map((c) => Object.assign({ src: "change" }, c));
@@ -3593,7 +3593,7 @@ window.__appStart = () => {
     // вчера вечером — «пары на завтра» (то есть на сегодня)
     const tl = dayLessons(today);
     if (tl.length) out.push({ src: "app", kind: "evening", date: today, ts: isoAt(yesterday, EVENING_SEC), lessons: tl });
-    const ls = dayLessons(today);
+    const ls = tl;
     if (ls.length && now.sec >= MORNING_SEC) out.push({ src: "app", kind: "morning", date: today, ts: isoAt(today, MORNING_SEC), lessons: ls });
     for (const st of [...new Set(ls.map((l) => l.start))]) {
       const at = hmSec(st) - lead * 60;
@@ -3603,13 +3603,11 @@ window.__appStart = () => {
       const tm = addDays(today, 1), tml = dayLessons(tm);
       if (tml.length) out.push({ src: "app", kind: "evening", date: tm, ts: isoAt(today, EVENING_SEC), lessons: tml });
     }
-    return out.sort((x, y) => (String(x.ts) < String(y.ts) ? -1 : String(x.ts) > String(y.ts) ? 1 : 0));
+    return out;
   }
   function hasUnseen() {
-    const items = feedItems();
-    if (!items.length) return false;
     const seen = store.get("seenChanges") || "";
-    return String(items[items.length - 1].ts) > seen;
+    return feedItemsAll().some(c => String(c.ts) > seen && !nHidden[nItemId(c)]);
   }
   function openNotifySettings() {
     const bot = (index && index.bot) || "sodp55u_bot";
@@ -3951,7 +3949,7 @@ window.__appStart = () => {
       try { changes = await fetchJSON("data/changes.json"); } catch (e) { changes = { items: [] }; }
       if (token !== renderToken) return;
     }
-    const items = feedItems().slice().reverse();
+    const items = feedItems();
     const seen = store.get("seenChanges") || "";
     const today = samaraNow().date, yesterday = addDays(today, -1);
     const groups = [["Сегодня", []], ["Вчера", []], ["Ранее", []]];
@@ -3962,7 +3960,7 @@ window.__appStart = () => {
     const backBtn = inTG ? "" : `<button class="btn icon-btn" data-act="back" aria-label="Назад">${I.left}</button>`;
     const fresh = items.filter((c) => String(c.ts) > seen).length;
     let html = `<div class="top"><div style="display:flex;align-items:center;gap:10px">${backBtn}<div><div class="eyebrow">${esc((index && index.group) || "СОДП-55у")}</div><h1>Уведомления</h1></div></div></div>`;
-    if (items.length) html += `<p class="nsum">${fresh ? `<b>${fresh} ${plural(fresh, "новое", "новых", "новых")}</b> · ` : ""}напоминания, сводки и изменения — нажмите, чтобы открыть день</p>`;
+    if (fresh) html += `<p class="nsum"><b>${fresh} ${plural(fresh, "новое", "новых", "новых")}</b></p>`;
     const foot = `<button class="btn wide" data-act="to-settings">${I.bell}Настроить уведомления</button>`;
     if (!items.length) {
       // Пусто: колокольчик, текст и кнопка — одним блоком посередине экрана
@@ -4086,21 +4084,26 @@ window.__appStart = () => {
         return;
       }
       if (clearButton && !clearButton.isConnected) app.querySelector(".nsec")?.append(clearButton);
+      // Обновляем счётчик до замеров, чтобы его исчезновение не сдвигало список после анимации.
+      const sum = app.querySelector(".nsum");
+      if (sum) {
+        const un = app.querySelectorAll(".ncw .nc.unread").length;
+        if (un) sum.querySelector("b").textContent = `${un} ${plural(un, "новое", "новых", "новых")}`;
+        else sum.remove();
+      }
+      const after = new Map([...before.keys()].filter(el => el.isConnected).map(el => [el, top(el)]));
       const o = (dy) => ({ duration: 320 + Math.min(200, Math.abs(dy) * 0.18), easing: "cubic-bezier(.25, .9, .3, 1)" });
       for (const el of blocks) {
         if (!el.isConnected || !before.has(el)) continue;
-        const dy = before.get(el) - top(el);
+        const dy = before.get(el) - after.get(el);
         if (Math.abs(dy) > 0.5) try { el.animate([{ transform: `translate3d(0,${dy}px,0)` }, { transform: "none" }], o(dy)); } catch (e) { /* без анимации */ }
       }
       for (const w of rows) {
         if (!w.isConnected) continue;
         const list = w.parentElement;
-        const dy = (before.get(w) - (before.get(list) ?? top(list))) - (top(w) - top(list));
-        if (Math.abs(dy) > 0.5) try { w.animate([{ transform: `translate3d(0,${dy}px,0)` }, { transform: "none" }], o(before.get(w) - top(w))); } catch (e) { /* без анимации */ }
+        const dy = (before.get(w) - before.get(list)) - (after.get(w) - after.get(list));
+        if (Math.abs(dy) > 0.5) try { w.animate([{ transform: `translate3d(0,${dy}px,0)` }, { transform: "none" }], o(before.get(w) - after.get(w))); } catch (e) { /* без анимации */ }
       }
-      // «N новых» вверху — по оставшимся
-      const sum = app.querySelector(".nsum"), un = app.querySelectorAll(".ncw .nc.unread").length;
-      if (sum) { const b = sum.querySelector("b"); if (b && un) b.textContent = `${un} ${plural(un, "новое", "новых", "новых")}`; else if (b) sum.textContent = sum.textContent.replace(/^.*?·\s*/, ""); }
       // Обновляем счётчик на колокольчике.
       syncBadge();
     }, t);
@@ -4602,7 +4605,8 @@ window.__appStart = () => {
     if (await sendTelemetry({ q: "seen", t: id })) store.set(k, String(now));
   }
   function groupHeadHTML(s) {
-    const bell = `<button class="btn icon-btn bell" data-act="notif" aria-label="Изменения в расписании${hasUnseen() ? ", есть новые" : ""}">${I.bell}${hasUnseen() ? `<span class="badge"></span>` : ""}</button>`;
+    const unseen = hasUnseen();
+    const bell = `<button class="btn icon-btn bell" data-act="notif" aria-label="Изменения в расписании${unseen ? ", есть новые" : ""}">${I.bell}${unseen ? `<span class="badge"></span>` : ""}</button>`;
     return `<div class="top week whead"><div class="ht"><div class="eyebrow">${s.isCur ? `<span class="grp">${esc((index && index.group) || "СОДП-55у")} · </span>` : ""}${s.wl}</div><h1 class="wr" aria-live="polite">${s.wr}</h1></div>
         <div class="top-actions">${s.prevW}${s.nextW}${bell}</div></div>`;
   }
@@ -5242,7 +5246,7 @@ window.__appStart = () => {
     return moved;
   }
   function tick() {
-    if (scrolling || pagerTouch) return;   // индексы дней ленты должны оставаться прежними до конца жеста
+    if (document.hidden || scrolling || pagerTouch) return;   // индексы дней ленты должны оставаться прежними до конца жеста
     if (rollDay() && (view === "schedule" || view === "teacher")) { opened.clear(); render(); return; }
     if (view !== "schedule" && view !== "teacher") return;
     const id = view === "teacher" ? target : "g";
@@ -5392,8 +5396,11 @@ window.__appStart = () => {
       if (CAN_FLIP && !REDUCED) setTimeout(() => { if (bar.isConnected && !bar.__geo && !bar.classList.contains("vsmall") && !scrolling && !pagerTouch) barGeo(bar); }, 600);
     }
     const sp = bar.__sp && bar.__sp.isConnected ? bar.__sp : null;
-    const natTop = sp ? sp.getBoundingClientRect().top + bar.__mt : bar.getBoundingClientRect().top;
-    const stuck = y > 2 && (bar === app.firstElementChild || natTop <= barTop + 1);
+    const first = bar === app.firstElementChild;
+    const natTop = (IOS && y > 0) || (!first && y > 2)
+      ? (sp ? sp.getBoundingClientRect().top + bar.__mt : bar.getBoundingClientRect().top)
+      : Infinity;
+    const stuck = y > 2 && (first || natTop <= barTop + 1);
     bar.classList.toggle("stuck", stuck);
     if (IOS) pinBar(bar, natTop <= barTop + 0.5 && y > 0);   // закрепляем, только когда шапка уже упёрлась в верх
     // Полоса под часами темнеет вместе со стеклом шапки — иначе по верхнему краю шапки шла граница
@@ -5533,10 +5540,17 @@ window.__appStart = () => {
       nHide(ids, true);
       const animate = !REDUCED && typeof el.animate === "function";
       const effects = [];
-      rows.forEach((row, i) => {
+      // Снимаем координаты до изменения DOM. Вне экрана карточки удаляются без отдельных анимаций.
+      const height = window.innerHeight;
+      const visible = animate ? rows.filter(row => {
+        const r = row.getBoundingClientRect();
+        return r.bottom > -32 && r.top < height + 32;
+      }) : [];
+      for (const row of rows) {
         row.classList.add("gone");
         row.inert = true;
-        if (!animate) return;
+      }
+      visible.forEach((row, i) => {
         const delay = Math.min(i, 5) * 46;
         effects.push(row.animate([
           {transform:"translate3d(0,0,0)", opacity:1},
