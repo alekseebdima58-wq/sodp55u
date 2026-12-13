@@ -1435,7 +1435,36 @@
     }
   }
 
+  // Для сопоставления с расписанием нужны только названия дисциплин.
+  // Семестры определяются содержимым плана, без календарных границ.
+  function teachingTerms(group) {
+    if (!connection || !data || data.status === "expired") return [];
+    const fields = profileFields(), own = fields.get("Группа") || fields.get("Учебная группа");
+    const id = s => subjKey(s).replace(/ /g,"");
+    if (own && id(own) !== id(group)) return [];
+    const terms = new Map();
+    for (const [n, rows] of planItems()) if (n > 0) terms.set(n, rows.map(r => r.subject));
+    const dateKey = title => {
+      const match = /(\d{4})\s*\/\s*\d{4}.*?(зим|осен|лет|весен)/i.exec(title);
+      return match ? 2 * +match[1] + Number(/лет|весен/i.test(match[2])) : 0;
+    };
+    const traj = [...(sections("trajectory") || [])].sort((a,b) => dateKey(a.title) - dateKey(b.title));
+    const planKeys = [...terms].map(([n,rows]) => [n,new Set(rows.map(subjKey))]);
+    for (const [i, block] of traj.entries()) {
+      const match = /(?:^(\d+)\s*сем|семестр\s*№?\s*(\d+))/i.exec(block.title || "");
+      const names = trajectoryItems(block.rows).map(r => r.subject);
+      const scores = planKeys.map(([n,keys]) => [n,names.filter(x => keys.has(subjKey(x))).length]).sort((a,b) => b[1]-a[1]);
+      const aligned = scores.length && scores[0][1] > (scores[1]?.[1] || 0) ? scores[0][0] : 0;
+      const n = match ? +(match[1] || match[2]) : aligned || (!planKeys.length || traj.length >= Math.max(...terms.keys()) ? i+1 : 0);
+      if (!n) continue;
+      if (!terms.has(n)) terms.set(n, []);
+      const known = terms.get(n);
+      for (const name of names) if (!known.includes(name)) known.push(name);
+    }
+    return [...terms];
+  }
   window.studentCabinet = {
+    teachingTerms,
     refresh,
     scheduleChanged() { if (canViewSession() && (page === "session" || page === "home")) draw(); },
     reload: () => load(),

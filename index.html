@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="48dd93e46b72">
+<meta name="app-ver" content="d4be40d9bda2">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -2650,9 +2650,25 @@ window.__appStart = () => {
   const pending = {};
   function load(id) {
     if (mem[id]) return Promise.resolve(mem[id]);
+    if (id.startsWith("local-")) {
+      const data = groupOnlySchedule(id);
+      if (!data) return Promise.reject(new Error("Преподаватель отсутствует в расписании"));
+      return Promise.resolve(mem[id] = data);
+    }
     if (!pending[id]) {
       pending[id] = fetchJSON(`data/${id}.json`)
-        .then((j) => { mem[id] = visibleSchedule(j); return mem[id]; })
+        .then((j) => {
+          if (id === "g") { rawGroup = j; updateRoster(j); }
+          if (id !== "g" && j.name && teacherName(id) && normTeacher(j.name) !== normTeacher(teacherName(id))) {
+            throw new Error("Справочник преподавателей обновляется");
+          }
+          return mem[id] = visibleSchedule(j);
+        })
+        .catch(err => {
+          const fallback = id !== "g" && groupOnlySchedule(id);
+          if (!fallback) throw err;
+          return fallback;
+        })
         .finally(() => { delete pending[id]; });
     }
     return pending[id];
@@ -2665,7 +2681,7 @@ window.__appStart = () => {
     const c = navigator.connection;
     if (c && (c.saveData || /2g/.test(c.effectiveType || ""))) return;
     prefetched = true;
-    const ids = index.teachers.map((t) => t.id).filter((id) => /^t\d{1,3}$/.test(id) && !mem[id]);
+    const ids = roster.map((t) => t.id).filter((id) => /^t\d{1,3}$/.test(id) && !mem[id]);
     let i = 0;
     const next = () => {
       if (i >= ids.length || document.hidden) { if (i < ids.length) prefetched = false; return; }
@@ -2673,37 +2689,160 @@ window.__appStart = () => {
     };
     next();
   }
+  // Берём назначения до воскресного отсечения недель. В историю попадают только
+  // данные общего расписания, без оценок и других сведений из личного кабинета.
+  const normTeacher = s => String(s || "").toLowerCase().replace(/ё/g,"е").replace(/[^а-яa-z0-9]+/g," ").trim();
+  const teacherParts = s => String(s || "").split(/[,;\n\/]+/).map(x => x.trim()).filter(Boolean);
+  const localTeacherId = name => "local-" + encodeURIComponent(normTeacher(name));
+  let roster = [], rosterSubjects = new Map(), rosterNames = new Map(), rawGroup = null;
+  let historyKey = "", termHistory = null, rosterDay = "", termFloor = "";
+  function resolveTeacher(name, people) {
+    const key = normTeacher(name);
+    if (!key) return null;
+    const exact = people.find(t => normTeacher(t.name) === key);
+    if (exact) return exact;
+    const parts = key.split(" ");
+    const matches = people.filter(t => {
+      const words = normTeacher(t.name).split(" ");
+      return parts.every((x,i) => x === words[i] || (i > 0 && x.length === 1 && words[i]?.startsWith(x)));
+    });
+    return matches.length === 1 ? matches[0] : null;
+  }
+  function namesIn(extra, people) {
+    const names = [];
+    for (const text of teacherParts(extra)) {
+      const known = resolveTeacher(text, people);
+      if (known) names.push(known.name);
+      else if (/^[А-ЯЁA-Z][а-яёa-z-]+(?:\s+[А-ЯЁA-Z][а-яёa-z-]+){1,2}$/.test(text)
+        || /^[А-ЯЁA-Z][а-яёa-z-]+\s+[А-ЯЁA-Z]\.\s*[А-ЯЁA-Z]\.$/.test(text)) names.push(text);
+    }
+    return names;
+  }
+  // Новый семестр подтверждают разные дисциплины, однозначно относящиеся
+  // к одному семестру. Сквозные предметы и разовая замена его не переключают.
+  function detectBoundary(weeks, plan, first) {
+    const terms = new Map();
+    for (const [n, list] of plan) for (const subject of list) {
+      const key = normTeacher(subject);
+      if (key) terms.set(key, terms.has(key) && terms.get(key) !== n ? 0 : n);
+    }
+    let start = 0, current = 0;
+    const evidence = new Map();
+    for (let i = 0; i < weeks.length; i++) {
+      const subjects = new Set(weeks[i][1].map(r => normTeacher(r[1])).filter(Boolean));
+      const votes = new Map();
+      for (const subject of subjects) {
+        const n = terms.get(subject);
+        if (n) votes.set(n, (votes.get(n) || 0) + 1);
+      }
+      const winner = [...votes].sort((a,b) => b[1] - a[1])[0];
+      if (!winner || winner[1] * 2 <= [...votes.values()].reduce((a,b) => a+b,0)) continue;
+      const n = winner[0];
+      if (!evidence.has(n)) evidence.set(n, {from:i, names:new Set()});
+      const block = evidence.get(n);
+      for (const subject of subjects) if (terms.get(subject) === n) block.names.add(subject);
+      if (block.names.size < 2) continue;
+      if (!current) current = n;
+      if (n <= current) {
+        if (n === current) for (const other of evidence.keys()) if (other > n) evidence.delete(other);
+        continue;
+      }
+      // Пока у группы есть более ранние предстоящие занятия, не убираем их.
+      if (weeks.slice(0,block.from).some(([m]) => m >= first) && weeks[block.from][0] > first) break;
+      start = block.from;
+      current = winner[0];
+    }
+    return start;
+  }
+  function updateRoster(groupData = rawGroup) {
+    if (!groupData) return;
+    rawGroup = groupData;
+    if (!index) return;
+    const group = index.group || groupData.name || "СОДП-55у";
+    const key = "teacher-weeks-v1:" + group;
+    if (key !== historyKey) {
+      historyKey = key;
+      termFloor = store.get(key + ":from") || "";
+      try {
+        const saved = JSON.parse(store.get(key) || "[]");
+        termHistory = new Map(saved.filter(([m,rows]) => /^\d{4}-\d\d-\d\d$/.test(m) && Array.isArray(rows)
+          && rows.every(r => Array.isArray(r) && r.length === 2 && r.every(x => typeof x === "string"))));
+      } catch { termHistory = new Map(); }
+    }
+    const people = Array.isArray(index.teachers) ? index.teachers : [];
+    // Справочник бота общий для всей группы, работает и на новом устройстве.
+    const shared = index.teacherDirectory === 1;
+    const floor = shared ? index.teacherStart : "";
+    if (/^\d{4}-\d{2}-\d{2}$/.test(floor) && floor > termFloor) {
+      termFloor = floor;
+      store.set(key + ":from", termFloor);
+      for (const m of termHistory.keys()) if (m < termFloor) termHistory.delete(m);
+    }
+    const now = samaraNow(), first = firstScheduleMonday(now);
+    rosterDay = now.date;
+    for (const week of groupData.weeks) {
+      if (week.monday < termFloor) continue;
+      const unique = new Map();
+      for (const day of week.days) for (const l of day.lessons) {
+        for (const name of namesIn(l.extra, people)) {
+          const subject = String(l.subject || "").trim();
+          unique.set(normTeacher(name) + "|" + normTeacher(subject), [name,subject]);
+        }
+      }
+      if (unique.size) termHistory.set(week.monday, [...unique.values()]);
+    }
+    let weeks = [...termHistory].sort(([a],[b]) => a.localeCompare(b));
+    let plan = [];
+    try { plan = window.studentCabinet?.teachingTerms?.(group) || []; } catch { /* неполные данные кабинета */ }
+    const boundary = detectBoundary(weeks, plan, first);
+    if (boundary) {
+      termFloor = weeks[boundary][0];
+      store.set(key + ":from",termFloor);
+    }
+    weeks = weeks.slice(boundary).slice(-52);
+    termHistory = new Map(weeks);
+    const json = JSON.stringify(weeks);
+    if (json !== store.get(key)) store.set(key, json);
+    const byName = new Map(), subjects = new Map();
+    for (const [,rows] of weeks) for (const [name, subject] of rows) {
+      const person = resolveTeacher(name, people) || {name, id:localTeacherId(name)};
+      byName.set(normTeacher(person.name),person);
+      if (!subjects.has(person.id)) subjects.set(person.id,new Set());
+      if (subject) subjects.get(person.id).add(subject);
+    }
+    if (shared && (!termFloor || floor === termFloor)) {
+      for (const t of people) {
+        if (!Array.isArray(t.subjects)) continue;
+        byName.set(normTeacher(t.name),t);
+        if (!subjects.has(t.id)) subjects.set(t.id,new Set());
+        for (const subject of t.subjects) if (typeof subject === "string" && subject) subjects.get(t.id).add(subject);
+      }
+    }
+    const rank = new Map(people.map((t,i) => [t.id,i]));
+    roster = [...byName.values()].sort((a,b) => {
+      return (rank.get(a.id) ?? people.length) - (rank.get(b.id) ?? people.length) || a.name.localeCompare(b.name,"ru");
+    });
+    rosterNames = byName;
+    rosterSubjects = subjects;
+    const box = view === "teachers" && app.querySelector("#tlists");
+    if (box) box.innerHTML = teacherListsHTML();
+  }
   function teacherName(id) {
-    const t = index && index.teachers.find((x) => x.id === id);
-    return t ? t.name : "";
+    return roster.find(t => t.id === id)?.name || index?.teachers?.find(t => t.id === id)?.name || "";
   }
-  // Ищем преподавателя по фамилии в поле «extra» пары группы
   function matchTeacher(extra) {
-    if (!index || !extra) return null;
-    const low = extra.toLowerCase();
-    let best = null, bestPos = Infinity;
-    for (const t of index.teachers) {
-      const surname = t.name.split(/\s+/)[0].toLowerCase();
-      const pos = low.indexOf(surname);
-      if (pos >= 0 && pos < bestPos) { best = t; bestPos = pos; }
-    }
-    return best;
+    if (!extra || teacherParts(extra).length !== 1) return null;
+    return rosterNames.get(normTeacher(extra)) || resolveTeacher(extra,roster) || resolveTeacher(extra,index?.teachers || []);
   }
-  // Предметы каждого преподавателя у группы — из расписания группы
-  let subjectCache;
-  function groupTeacherSubjects() {
-    const res = new Map();
-    const g = mem.g;
-    if (!g || !index) return res;
-    if (subjectCache && subjectCache.g === g && subjectCache.index === index) return subjectCache.res;
-    for (const w of g.weeks) for (const d of w.days) for (const l of d.lessons) {
-      const t = matchTeacher(l.extra);
-      if (!t) continue;
-      if (!res.has(t.id)) res.set(t.id, new Set());
-      if (l.subject) res.get(t.id).add(l.subject);
-    }
-    subjectCache = { g, index, res };
-    return res;
+  function groupTeacherSubjects() { return rosterSubjects; }
+  // Для нового ФИО без отдельного файла показываем только занятия этой группы.
+  function groupOnlySchedule(id) {
+    const name = teacherName(id), g = mem.g;
+    if (!name || !g) return null;
+    const weeks = g.weeks.map(w => ({...w,days:w.days.map(d => ({...d,lessons:d.lessons
+      .filter(l => namesIn(l.extra,roster).some(x => normTeacher(x) === normTeacher(name)))
+      .map(l => ({...l,extra:index.group || g.name}))}))}));
+    return {type:"teacher",name,weeks,groupOnly:true,_offline:g._offline};
   }
   // ---------------- тема ----------------
   function themePref() { const p = store.get("theme"); return p === "light" || p === "dark" ? p : "auto"; }
@@ -3413,7 +3552,7 @@ window.__appStart = () => {
     notifyLabel: async () => (nkey && window.crypto && crypto.subtle ? hmacRaw(Uint8Array.from(nkey.match(/../g).map((h) => parseInt(h, 16))), utf8("cabinet")) : ""),
     relay: () => (index && index.relay) || "",
     // кабинет берёт полные имена преподавателей для карточки дисциплины
-    teachers: () => (index && Array.isArray(index.teachers) ? index.teachers : []),
+    teachers: () => roster.slice(),
     groupSchedule: () => mem.g,
     refreshGroupSchedule: () => { loadedAt = 0; return reloadIfStale(true); } };
   // ---------------- уведомления ----------------
@@ -4483,7 +4622,14 @@ window.__appStart = () => {
     }
     if (token !== renderToken) return;
     if (isTeacher) noteTeacherSeen(id);
-    if (!data.weeks.length) { app.innerHTML = errorHTML(true); return; }
+    if (!data.weeks.length) {
+      if (isTeacher && data.groupOnly) {
+        app.innerHTML = `<div class="top"><button class="btn icon-btn" data-act="back" aria-label="Назад">${I.left}</button></div>
+          <div class="empty"><div class="h">${esc(data.name)}</div><div class="p">В расписании группы пока нет новых занятий.</div>
+          <a class="flink" target="_blank" rel="noopener noreferrer" href="https://www.samgups.ru/raspisanie_v2/?type=teacher&amp;name=${encodeURIComponent(data.name)}">Расписание вуза</a></div>`;
+      } else app.innerHTML = errorHTML(true);
+      return;
+    }
     if (keepMonday[id] && pos[id]) {
       const w = data.weeks.findIndex((x) => x.monday === keepMonday[id]);
       pos[id] = w >= 0 ? { w, d: pos[id].d } : pickDefault(data);
@@ -4500,12 +4646,13 @@ window.__appStart = () => {
     if (isTeacher) {
       const name = teacherName(id) || data.name || "";
       const subj = [...(groupTeacherSubjects().get(id) || [])];
+      const source = (data.groupOnly || data.weeks[p.w]?.groupOnly) ? `<div class="sub wrap">Только занятия группы ${esc(index.group || mem.g?.name)} · <a class="flink" target="_blank" rel="noopener noreferrer" href="https://www.samgups.ru/raspisanie_v2/?type=teacher&amp;name=${encodeURIComponent(name)}">Расписание вуза</a></div>` : "";
       const backBtn = inTG ? "" : `<button class="btn icon-btn" data-act="back" aria-label="Назад">${I.left}</button>`;
       head = `<div class="top"><div style="display:flex;align-items:center;gap:10px">${backBtn}<div class="eyebrow">${esc((index && index.group) || "СОДП-55у")}</div></div>
           <div class="top-actions">${todayBtn}</div></div>
         <div class="tcard"><div class="av big" style="--h:${hue(name)}" aria-hidden="true">${esc(initials(name))}</div>
           <div style="min-width:0"><h1 class="nm">${esc(name)}</h1>
-          <div class="sub">${subj.length ? esc(subj.join(", ")) : "Расписание преподавателя"}</div></div></div>`;
+          <div class="sub">${subj.length ? esc(subj.join(", ")) : "Расписание преподавателя"}</div>${source}</div></div>`;
     } else {
       head = groupHeadHTML(s);
     }
@@ -4558,30 +4705,29 @@ window.__appStart = () => {
     const q = query.trim().toLowerCase();
     // ищем по началу слов (фамилия, имя, отчество): «ис» — Исайчева, а не СтанИСлавовна и ЛарИСа
     const words = q.split(/\s+/).filter(Boolean);
-    const all = index.teachers.filter((t) => {
+    const all = roster.filter((t) => {
       if (!words.length) return true;
       const parts = t.name.toLowerCase().replace(/ё/g, "е").split(/\s+/);
       return words.every((w) => parts.some((p) => p.startsWith(w.replace(/ё/g, "е"))));
     });
-    const mine = all.filter((t) => subjects.has(t.id));
-    const others = all.filter((t) => !subjects.has(t.id));
-    let html = "";
-    if (mine.length || !q) html += `<h2 class="sec">Ведут занятия у группы</h2><div class="list">${teacherRowsHTML(mine, subjects)}</div>`;
-    if (q && !all.length) html += `<div class="list" style="margin-top:14px">${teacherRowsHTML([], subjects)}</div>`;
-    else if (others.length) html += `<h2 class="sec">Другие преподаватели</h2><div class="list">${teacherRowsHTML(others, subjects)}</div>`;
-    return html;
+    if (!all.length && !q) return '<div class="list"><div class="nothing">В расписании пока нет преподавателей</div></div>';
+    return `<h2 class="sec">Ведут занятия у группы</h2><div class="list">${teacherRowsHTML(all, subjects)}</div>`;
   }
   async function renderTeachers(token) {
     if (!prefetched) setTimeout(prefetchTeachers, 550);
+    if (mem.g && index) reloadIfStale(false, true);
     if (!index) app.innerHTML = skeletonHTML();
     try {
-      if (!index) index = await fetchJSON("data/index.json");
+      if (!index) index = await fetchJSON("data/index.json").catch(() => null);
       await load("g").catch(() => null);
+      if (!index && rawGroup) index = {group:rawGroup.name, teachers:[]};
+      if (!index) throw new Error("Расписание недоступно");
     } catch (e) {
       if (token === renderToken) app.innerHTML = errorHTML();
       return;
     }
     if (token !== renderToken) return;
+    if (!roster.length || rosterDay !== samaraNow().date) updateRoster();
     app.innerHTML = `<div class="top"><div><div class="eyebrow">${esc((index && index.group) || "СОДП-55у")}</div><h1>Преподаватели</h1></div></div>
       <label class="search">${I.search}<input id="q" type="search" placeholder="Поиск по фамилии" aria-label="Поиск преподавателя" autocomplete="off" value="${esc(query)}"></label>
       <div id="tlists">${teacherListsHTML()}</div>`;
@@ -5076,6 +5222,7 @@ window.__appStart = () => {
     if (now.date === tickDate) return false;
     const was = tickDate;
     tickDate = now.date;
+    updateRoster();
     let moved = false;
     for (const id of new Set([...Object.keys(mem), ...Object.keys(pos)])) {
       const data = mem[id], p = pos[id], week = p && data?.weeks[p.w];
@@ -5275,6 +5422,7 @@ window.__appStart = () => {
   // Личный кабинет получил свежие данные (вход, обновление, первая загрузка) — в расписании группы
   // появляются или меняются карточки сессии. Перерисовываем, только если расписание на экране и ничего не едет.
   window.addEventListener("cabinet:data", () => {
+    updateRoster();
     if (view === "schedule" && !navBusy && !pgAnim && mem.g) render();
   });
   app.addEventListener("click", async (ev) => {
@@ -5535,6 +5683,7 @@ window.__appStart = () => {
       // тихая проверка после быстрого запуска: всё то же самое — экран не трогаем совсем
       const same = (a, b) => { try { return JSON.stringify(a) === JSON.stringify(b); } catch (e) { return false; } };
       if (quiet && same(g, mem.g) && same(i, index) && same(ch, changes)) {
+        updateRoster(schedule);
         meta = mt; loadedAt = Date.now(); loadedDate = samaraNow().date;
         syncBadge();
         return true;
@@ -5547,6 +5696,7 @@ window.__appStart = () => {
       }
       for (const k of Object.keys(mem)) delete mem[k];
       index = i; meta = mt; changes = ch; mem.g = g;
+      updateRoster(schedule);
       loadedAt = Date.now(); loadedDate = samaraNow().date;
       opened.clear();
       if (view !== "teachers") render();   // в списке преподавателей не сбиваем поиск
@@ -6730,6 +6880,7 @@ window.__appStart = () => {
       // such immediately. Otherwise the schedule is shown without the
       // "показано сохранённое" banner until the background refresh finishes.
       if (navigator.onLine === false) sg._offline = true;
+      rawGroup = sg;
       mem.g = visibleSchedule(sg);
       setTimeout(() => { loadedAt = 0; reloadIfStale(true, true); }, 120);
     })
@@ -6740,6 +6891,7 @@ window.__appStart = () => {
       load("g").catch(() => {}),
     ]).then(() => { loadedAt = Date.now(); });
   startData.then(() => {
+    updateRoster();
     window.__bootDataAt = performance.now();   // Для разбора медленного запуска
     setTimeout(() => window.hideSplash && window.hideSplash(), 0);
     let restore = null;
@@ -6826,6 +6978,7 @@ window.__appStart = () => {
   });
 
   setInterval(tick, 15000);
+  setInterval(() => { if (view === "teachers" && !document.hidden) reloadIfStale(false, true); }, 60000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { tick(); reloadIfStale(); } });
   // ================= ярлык на экране «Домой» =================
   // --- своя заставка: держим не меньше полсекунды (иначе мелькает), убираем плавно ---
