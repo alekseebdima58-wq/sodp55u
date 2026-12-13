@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="6a77c7808296">
+<meta name="app-ver" content="c718242bb377">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -1953,6 +1953,20 @@ html.d3[data-lv="static"] .hero .hglow, html.d3[data-lv="static"] .hero .hstreak
 }
 </style>
 <link rel="stylesheet" href="cabinet.css">
+<style>
+[data-phone-test]{-webkit-user-select:none;user-select:none;touch-action:manipulation}
+#phone-stop{position:fixed;z-index:2147483646;top:calc(max(env(safe-area-inset-top),var(--safe-top,0px)) + var(--top-gap,0px) + 4px);left:50%;transform:translateX(-50%);border:1px solid #fff4;background:#9c193d;color:white;border-radius:24px;padding:10px 16px;font:600 14px system-ui;font-variant-numeric:tabular-nums}
+#phone-test{margin:auto;padding:20px;box-sizing:border-box;width:min(92vw,410px);max-height:84dvh;overflow:auto;overscroll-behavior:contain;color:#eff4ff;background:#121d30;border:1px solid #ffffff24;border-radius:24px;text-align:left;font:15px/1.35 system-ui}
+#phone-test::backdrop{background:#020811aa}
+#phone-test h2{margin:0;font:700 21px system-ui}
+#phone-test p{margin:10px 0;color:#c7d3e6}
+#phone-test button{width:100%;margin-top:7px;padding:12px;border-radius:14px;color:#eaf2ff;background:#243553;font:600 16px system-ui}
+#phone-test [hidden]{display:none}
+#phone-test [data-p=start],#phone-test [data-p=copy]{background:#1563ce;color:white}
+#phone-test [data-p=delete]{color:#ffabb6}
+#phone-test textarea{width:100%;box-sizing:border-box;margin-top:12px;padding:10px;height:120px;background:#071121;color:white;font:16px/1.25 monospace;border:0;border-radius:12px;user-select:text;-webkit-user-select:text}
+#phone-test [role=status]:not(:empty){margin-top:10px;color:#9bead6}
+</style>
 </head>
 <body>
 <!-- Заставка ярлыка: iPhone свою картинку-заставку берёт только при добавлении на экран «Домой»
@@ -2966,7 +2980,7 @@ window.__appStart = () => {
   let stack = [];             // для кнопки «назад»
   let query = "";
   let liveSig = "";
-  let renderToken = 0;
+  let renderToken = 0, measureScreen = null;
   let enterNext = false;   // карточки дня больше не «разлетаются» при открытии — экраны появляются одинаково
   let slideDir = 0;           // 1 — пришли свайпом влево (следующий день), -1 — вправо
   const pos = {};             // id -> { w, d }
@@ -3564,6 +3578,9 @@ window.__appStart = () => {
 
   // ---------------- экраны ----------------
   function render() {
+    return measureScreen ? measureScreen(drawScreen) : drawScreen();
+  }
+  function drawScreen() {
     const token = ++renderToken;
     if (view !== "schedule" && view !== "teacher" && pagerGeo) {
       if (pageSize) pageSize.disconnect();
@@ -5159,7 +5176,7 @@ window.__appStart = () => {
     const pref = themePref();
     const opts = [["auto", inTG ? "Как в Telegram" : "Как в системе"], ["light", "Светлая"], ["dark", "Тёмная"]];
     const upd = meta && meta.updated ? fmtUpdated(meta.updated) : "";
-    app.innerHTML = `<div class="top"><div><div class="eyebrow">${esc((index && index.group) || "СОДП-55у")}</div><h1>Настройки</h1></div></div>
+    app.innerHTML = `<div class="top"><div><div class="eyebrow">${esc((index && index.group) || "СОДП-55у")}</div><h1 data-phone-test>Настройки</h1></div></div>
       <h2 class="sec">Оформление</h2>
       <div class="list pad"><span class="lbl15">Тема</span>
         <div class="seg3" role="group" aria-label="Тема">${opts.map(([v, l]) =>
@@ -7523,6 +7540,177 @@ window.__appStart = () => {
   // миллисекунд набежало сверх ровных кадров. Отдельно — сколько длился сам обработчик нажатия.
   // Всё складывается по «экран · действие» в хранилище телефона; в «Статистике» — кнопка «Скопировать отчёт».
   // В покое замер не работает вообще; во время движения — один requestAnimationFrame на кадр.
+  // Короткий локальный тест. В отчёт попадают только числовые метрики и фиксированные названия.
+  const phoneTest = (() => {
+    const key = "sodp.phone.v1", build = document.querySelector('meta[name="app-ver"]').content;
+    const screens = {schedule:"Расписание",teachers:"Преподаватели",teacher:"Пары преподавателя",settings:"Настройки",notif:"Уведомления",cabinet:"Кабинет",stats:"Статистика"};
+    const screenName = () => screens[view] || "Другой экран";
+    let run = null, result = "", panel, badge, taps = 0, lastTap = 0, pending = false;
+    try { result = sessionStorage.getItem(key) || ""; } catch {}
+    const num = n => Math.round(n*10)/10;
+    function stats(a, frames) {
+      if (!a.length) return "нет данных";
+      const sorted = a.slice().sort((x,y)=>x-y), n = a.length;
+      const avg = a.reduce((x,y)=>x+y,0)/n;
+      return (frames ? num(1000/avg)+" Гц rAF · " : "") + "n="+n+" · медиана "+num(sorted[Math.floor((n-1)/2)])+
+        " · p95 "+num(sorted[Math.ceil(.95*n)-1])+" · макс. "+num(sorted[n-1])+" мс"+
+        (frames ? " · <12 мс "+num(100*a.filter(x=>x<12).length/n)+"% · >25 мс "+a.filter(x=>x>25).length : "");
+    }
+    function note(name) {
+      if (!run) return;
+      const now = performance.now();
+      if (name==="касание" && run.until>now) return;
+      run.action = screenName()+" / "+name;
+      run.until = now+500;
+    }
+    function frame(t) {
+      const r=run;
+      if (!r) return;
+      if (r.prev!==null && t>r.prev) {
+        const d=t-r.prev;
+        r.all.push(d);
+        const label=r.prev<r.until ? r.action : screenName()+" / покой";
+        (r.by[label] ||= []).push(d);
+        if (d>=40) r.slow.push([num(d),num((t-r.start)/1000),label]);
+      }
+      r.prev=t;
+      const left=Math.ceil((r.start+60000-performance.now())/1000);
+      if (left<=0) return finish("Лимит времени");
+      if (left!==r.left) { r.left=left; badge.textContent="Стоп · "+left+" с"; }
+      r.raf=requestAnimationFrame(frame);
+    }
+    function click(e) {
+      if (!run || badge.contains(e.target)) return;
+      const r=run, begin=performance.now(), label=screenName();
+      const el=e.target.closest("[data-tab],[data-act]");
+      note(el?.dataset.tab ? "вкладка" : el?.dataset.act==="day" ? "выбор дня" : "нажатие");
+      if (e.timeStamp>0 && begin>=e.timeStamp && begin-e.timeStamp<60000) r.queue.push(begin-e.timeStamp);
+      requestAnimationFrame(()=>{
+        if (run===r) (r.clicks[label] ||= []).push(performance.now()-begin);
+      });
+    }
+    function start() {
+      panel.close();
+      badge=document.createElement("button");
+      badge.id="phone-stop";
+      badge.textContent="Стоп · 60 с";
+      badge.onclick=()=>finish("Остановлено вручную");
+      document.body.append(badge);
+      const r=run={start:performance.now(),prev:null,all:[],by:{},slow:[],clicks:{},queue:[],updates:{},draws:{},until:0,left:60};
+      measureScreen=draw=>{
+        const begin=performance.now(), name=screenName();
+        const value=draw(), token=renderToken;
+        const done=()=>{
+          if(run===r && token===renderToken) (r.draws[name] ||= []).push(performance.now()-begin);
+        };
+        if (value && typeof value.then==="function") return value.then(v=>{done();return v;});
+        done();
+        return value;
+      };
+      r.observer=new MutationObserver(()=>{
+        if (run!==r || r.waiting) return;
+        r.waiting=true;
+        const begin=performance.now(), name=screenName();
+        requestAnimationFrame(()=>{
+          if (run!==r) return;
+          r.waiting=false;
+          (r.updates[name] ||= []).push(performance.now()-begin);
+        });
+      });
+      r.observer.observe(app,{childList:true});
+      window.addEventListener("click",click,true);
+      r.raf=requestAnimationFrame(frame);
+      r.timer=setTimeout(()=>finish("Лимит времени"),60000);
+    }
+    function finish(reason) {
+      const r=run;
+      if (!r) return;
+      run=null;
+      measureScreen=null;
+      clearTimeout(r.timer);
+      cancelAnimationFrame(r.raf);
+      r.observer.disconnect();
+      window.removeEventListener("click",click,true);
+      badge.remove();
+      const lines=["СОДП-55у · "+build+" · "+(inTG?"Telegram":STANDALONE?"PWA":"браузер"),
+        reason+" · "+num((performance.now()-r.start)/1000)+" с · "+innerWidth+"×"+innerHeight+" · DPR "+devicePixelRatio+
+        " · снижение движения "+(matchMedia("(prefers-reduced-motion: reduce)").matches?"вкл":"выкл"),
+        "Интервалы requestAnimationFrame, не физическая частота дисплея",
+        "Весь тест · "+stats(r.all,true)];
+      const list=(heading,obj,frames=false)=>{
+        lines.push("",heading);
+        if (!Object.keys(obj).length) lines.push("нет данных");
+        for (const [k,v] of Object.entries(obj)) lines.push(k+" · "+stats(v,frames));
+      };
+      list("Интервалы по действиям (окно 500 мс)",r.by,true);
+      lines.push("","От события click до обработчика · "+stats(r.queue));
+      list("От обработчика click до следующего rAF",r.clicks);
+      list("Подготовка экрана с учётом ожидания данных",r.draws);
+      list("От обновления корня экрана до следующего rAF",r.updates);
+      lines.push("","Самые длинные интервалы от 40 мс ("+r.slow.length+")");
+      for (const [d,s,k] of r.slow.sort((a,b)=>b[0]-a[0]).slice(0,8)) lines.push(s+" с · "+k+" · "+d+" мс");
+      result=lines.join("\n");
+      try { sessionStorage.setItem(key,result); } catch {}
+      if (document.hidden || reason==="Уход со страницы") pending=true;
+      else openPanel();
+    }
+    function openPanel() {
+      if (run || panel?.open) return;
+      pending=false;
+      if (!panel) {
+        panel=document.createElement("dialog");
+        panel.id="phone-test";
+        panel.setAttribute("aria-labelledby","phone-title");
+        panel.innerHTML=`<h2 id="phone-title">Проверка плавности</h2>
+          <p>Листай дни, открывай карточки и меняй вкладки. Запись завершится через минуту, при сворачивании или по кнопке «Стоп».</p>
+          <p>Измеряем интервалы между вызовами браузера. Частота экрана может отличаться. Отчёт остаётся в этой вкладке.</p>
+          <button data-p="start">Начать запись</button>
+          <section><textarea readonly aria-label="Отчёт о плавности"></textarea>
+          <button data-p="copy">Скопировать отчёт</button><button data-p="share">Поделиться</button>
+          <button data-p="delete">Удалить отчёт</button></section>
+          <div role="status"></div><button data-p="close">Закрыть</button>`;
+        document.body.append(panel);
+        panel.onclick=async e=>{
+          const action=e.target.dataset.p, status=panel.querySelector('[role=status]'), area=panel.querySelector("textarea");
+          if (action==="start") start();
+          if (action==="close") panel.close();
+          if (action==="delete") {
+            result=area.value="";
+            try {sessionStorage.removeItem(key);} catch {}
+            panel.querySelector("section").hidden=true;
+            status.textContent="Отчёт удалён";
+          }
+          if (action==="copy") {
+            try { await navigator.clipboard.writeText(result); status.textContent="Скопировано. Вставь отчёт в чат."; }
+            catch { area.focus(); area.select(); area.setSelectionRange(0,area.value.length); status.textContent="Скопируй выделенный текст вручную."; }
+          }
+          if (action==="share") {
+            try { await navigator.share({text:result}); }
+            catch (err) { if(err.name!=="AbortError") status.textContent="Скопируй отчёт вручную."; }
+          }
+        };
+      }
+      panel.querySelector("section").hidden=!result;
+      panel.querySelector("textarea").value=result;
+      panel.querySelector('[data-p=share]').hidden=!navigator.share;
+      panel.querySelector('[role=status]').textContent="";
+      panel.querySelector('[data-p=start]').textContent=result?"Новый замер на 60 с":"Начать замер на 60 с";
+      panel.showModal();
+      panel.scrollTop=0;
+    }
+    app.addEventListener("click",e=>{
+      if (run || !e.target.closest("[data-phone-test]")) return;
+      const now=performance.now();
+      taps=now-lastTap<1000?taps+1:1;
+      lastTap=now;
+      if (taps>=5) { taps=0; openPanel(); }
+    });
+    function resume() { if (pending && !document.hidden) openPanel(); }
+    document.addEventListener("visibilitychange",()=>document.hidden?finish("Приложение свёрнуто"):resume());
+    window.addEventListener("pagehide",()=>finish("Уход со страницы"));
+    window.addEventListener("pageshow",resume);
+    return {note};
+  })();
   const PERF = (() => {
     const KEY = "perf3";
     const build = document.querySelector('meta[name="app-ver"]')?.content || "";
@@ -7562,6 +7750,7 @@ window.__appStart = () => {
     }
     const scr = () => (typeof view === "string" ? view : "?");
     function act(label) {
+      phoneTest.note(label);
       if (document.hidden || !window.requestAnimationFrame) return;
       const now = performance.now();
       if (cur && now - (lastTs ?? cur.t0) >= FRAME_PAUSE_MS) framePause();
