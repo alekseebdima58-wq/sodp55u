@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="ae7f499cf9c1">
+<meta name="app-ver" content="149ded0f6bc8">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -3811,10 +3811,11 @@ window.__appStart = () => {
   }
   async function loadAdminStats(fresh) {
     if (!nkey || !window.crypto || !crypto.subtle) return null;
+    const requestKey = nkey;
     const today = samaraNow().date;
     // владелец: сразу показываем прошлую сводку из памяти телефона, свежую подгружаем следом
     if (!fresh && !adminStats && store.get("isAdmin") === "1") {
-      try { const st = await openStats(JSON.parse(store.get("cache:data/stats.json") || "null") || {}); if (st) adminStats = st; } catch (e) { /* нет кэша */ }
+      try { const st = await openStats(JSON.parse(store.get("cache:data/stats.json") || "null") || {}); if (st && requestKey === nkey) adminStats = st; } catch (e) { /* нет кэша */ }
     }
     // у обычных пользователей не дёргаем сервер каждый запуск: проверяем раз в 3 дня
     if (store.get("isAdmin") !== "1" && QS.get("open") !== "stats" && store.get("adminTry") && store.get("adminTry") > addDays(today, -3)) return null;
@@ -3822,6 +3823,7 @@ window.__appStart = () => {
     try {
       const j = await fetchJSON("data/stats.json");
       const st = j && !j._offline ? await openStats(j) : null;
+      if (requestKey !== nkey) return null;
       if (!st) return adminStats;
       adminStats = st;
       store.set("isAdmin", "1");
@@ -3904,8 +3906,11 @@ window.__appStart = () => {
     const backBtn = inTG ? "" : `<button class="btn icon-btn" data-act="back" aria-label="Назад">${I.left}</button>`;
     const upd = x && x.updated ? `Обновлено ${fmtAgo(x.updated)}` : "";
     let html = `<div class="top"><div style="display:flex;align-items:center;gap:10px">${backBtn}<div><div class="eyebrow">${esc((index && index.group) || "СОДП-55у")}</div><h1>Статистика</h1></div></div></div>`;
-    html += perfHTML();
     if (!x) { app.innerHTML = html + `<div class="empty"><div class="h">Сводки пока нет</div><div class="p">Бот выкладывает её раз в полчаса. Потяните экран вниз, чтобы проверить.</div></div>`; return; }
+    html += `<div class="list" style="margin-top:10px"><button type="button" class="item" data-phone-test aria-haspopup="dialog">
+        <span class="sic sic-blue" aria-hidden="true">${svg('<path d="M3 18a10 10 0 1 1 18 0M12 14l5-6"/><circle cx="12" cy="14" r="1.5"/>', 18)}</span>
+        <span class="body"><span class="nm">Проверка плавности</span><span class="sub wrap">Замер на 60 секунд и отчёт</span></span>
+        <span class="chev" aria-hidden="true">${I.chev}</span></button></div>` + perfHTML();
     const n = (v) => +v || 0;
     const dev = (k) => plural(k, "устройство", "устройства", "устройств");
     const daily = (x.daily || []).slice(-statsRange);
@@ -4440,6 +4445,12 @@ window.__appStart = () => {
   });
   function linkDone(res) {
     linkBusy = false;
+    if (nkey !== res.key) {
+      adminStats=null;
+      store.set("isAdmin","0");
+      phoneTest.revoke();
+      if (view === "stats") go("settings");
+    }
     nkey = res.key;
     store.set("nkey", JSON.stringify({ k: res.key, u: TG_USER }));
     nstate = parseCode(res.n);
@@ -5185,16 +5196,12 @@ window.__appStart = () => {
         <button class="sw" role="switch" data-act="fs" aria-checked="${!!tg.isFullscreen}" aria-label="Во весь экран"><span class="tr"><span class="kn"></span></span></button></div></div>` : ""}
       <h2 class="sec" id="nsec">Уведомления</h2>
       ${notifSettingsHTML()}
-      <h2 class="sec" id="asec">Приложение</h2>
+      ${!STANDALONE || adminStats ? `<h2 class="sec" id="asec">Приложение</h2>` : ""}
       ${adminStats ? `<div class="list" style="margin-bottom:10px"><button class="item" data-act="stats">
         <span class="sic sic-blue" aria-hidden="true">${svg('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>', 18)}</span>
         <span class="body"><span class="nm">Статистика</span><span class="sub">Сегодня ${adminStats.today} · за неделю ${adminStats.week}</span></span>
         <span class="chev" aria-hidden="true">${I.chev}</span></button></div>` : ""}
       ${STANDALONE ? "" : installWizardHTML()}
-      <div class="list" style="margin-top:10px"><button type="button" class="item" data-phone-test aria-haspopup="dialog">
-        <span class="sic sic-blue" aria-hidden="true">${svg('<path d="M3 18a10 10 0 1 1 18 0M12 14l5-6"/><circle cx="12" cy="14" r="1.5"/>', 18)}</span>
-        <span class="body"><span class="nm">Проверка плавности</span><span class="sub wrap">Замер на 60 секунд и отчёт</span></span>
-        <span class="chev" aria-hidden="true">${I.chev}</span></button></div>
       <div class="list" style="margin-top:10px"><button class="item" data-act="onb">
         <span class="sic sic-blue" aria-hidden="true">${svg('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 0 1 5 1c0 1.8-2.5 2.2-2.5 3.8M12 17.5h.01"/>', 18)}</span>
         <span class="body"><span class="nm">Как пользоваться</span><span class="sub wrap">Дни недели, уведомления, личный кабинет и жесты</span></span>
@@ -5580,11 +5587,11 @@ window.__appStart = () => {
     } else if (act === "srange") {
       const r = +el.dataset.v;
       if (r !== statsRange) { haptic("light"); statsRange = r; statsPick = -1; store.set("statsRange", String(r)); const y = window.scrollY; render(); window.scrollTo(0, y); }
-    } else if (act === "perfcopy") {
+    } else if (act === "perfcopy" && adminStats && view === "stats") {
       perfCopy(el);
-    } else if (act === "perfreset") {
+    } else if (act === "perfreset" && adminStats && view === "stats") {
       PERF.reset(); haptic("light"); render();
-    } else if (act === "stats") {
+    } else if (act === "stats" && adminStats) {
       haptic("light");
       statsPick = -1;
       go("stats", null, true);
@@ -7593,6 +7600,7 @@ window.__appStart = () => {
       });
     }
     function start() {
+      if (!adminStats || run) return;
       panel.close();
       badge=document.createElement("button");
       badge.id="phone-stop";
@@ -7658,7 +7666,7 @@ window.__appStart = () => {
       else openPanel();
     }
     function openPanel() {
-      if (run || panel?.open) return;
+      if (!adminStats || run || panel?.open) return;
       pending=false;
       if (!panel) {
         panel=document.createElement("dialog");
@@ -7674,6 +7682,7 @@ window.__appStart = () => {
           <div role="status"></div><button data-p="close">Закрыть</button>`;
         document.body.append(panel);
         panel.onclick=async e=>{
+          if (!adminStats) return;
           const action=e.target.dataset.p, status=panel.querySelector('[role=status]'), area=panel.querySelector("textarea");
           if (action==="start") start();
           if (action==="close") panel.close();
@@ -7702,7 +7711,7 @@ window.__appStart = () => {
       panel.scrollTop=0;
     }
     app.addEventListener("click",e=>{
-      if (!e.target.closest("[data-phone-test]")) return;
+      if (!adminStats || view !== "stats" || !e.target.closest("[data-phone-test]")) return;
       if (run) { toast("Замер идёт. Чтобы получить отчёт, нажми «Стоп»."); return; }
       openPanel();
     });
@@ -7710,7 +7719,16 @@ window.__appStart = () => {
     document.addEventListener("visibilitychange",()=>document.hidden?finish("Приложение свёрнуто"):resume());
     window.addEventListener("pagehide",()=>finish("Уход со страницы"));
     window.addEventListener("pageshow",resume);
-    return {note};
+    function revoke() {
+      if (run) { pending=true; finish("Уход со страницы"); }
+      pending=false;
+      result="";
+      panel?.close();
+      panel?.remove();
+      panel=null;
+      try { sessionStorage.removeItem(key); } catch {}
+    }
+    return {note,revoke};
   })();
   const PERF = (() => {
     const KEY = "perf3";
@@ -7849,11 +7867,10 @@ window.__appStart = () => {
     }
     return { act, report, reset, count: () => Object.values(box.acts).reduce((s, a) => s + a.n, 0) };
   })();
-  window.perfReport = () => PERF.report();   // для проверки
   function perfAct(label) { try { PERF.act(label); } catch (e) { /* замер не должен ничего ломать */ } }
   function perfHTML() {
     const n = PERF.count();
-    return `<div class="list" style="margin:14px 0 6px"><div class="srow"><div class="body"><span class="nm">Замер плавности</span>
+    return `<div class="list" style="margin:14px 0 6px"><div class="srow"><div class="body"><span class="nm">Сводка движений</span>
       <span class="sub">${n ? `Записано движений: ${n}` : "Пока ничего не записано — просто пользуйтесь приложением"}</span></div></div>
       <button class="item" data-act="perfcopy"><span class="body"><span class="nm">Скопировать отчёт</span></span></button>
       <button class="item" data-act="perfreset"><span class="body"><span class="nm">Начать замер заново</span></span></button></div>`;
