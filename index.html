@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="810b64c5f705">
+<meta name="app-ver" content="6a77c7808296">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -2700,6 +2700,10 @@ window.__appStart = () => {
     let i = 0;
     const next = () => {
       if (i >= ids.length || document.hidden) { if (i < ids.length) prefetched = false; return; }
+      if (scrolling || pagerTouch || navBusy || pgAnim || performance.now() - lastMotion < 420) {
+        setTimeout(next, 300);
+        return;
+      }
       load(ids[i++]).catch(() => {}).then(() => setTimeout(next, 120));
     };
     next();
@@ -3357,7 +3361,7 @@ window.__appStart = () => {
         <div class="hr"><b class="${!roomMain ? "none" : roomMain.length > 14 ? "lg" : ""}">${esc(roomMain || "Аудитория не указана")}</b><span>${esc(sub)}</span></div></div>`;
     // ring: ровная дуга без свечения, pathLength=100 — дуга ровно p%
     const vis = `<div class="ring" aria-hidden="true"><svg viewBox="0 0 80 80"><circle class="trk" cx="40" cy="40" r="34" pathLength="100"/>
-        ${h.p > 0 ? `<circle class="arc" data-hfill cx="40" cy="40" r="34" pathLength="100" stroke-dasharray="100" style="stroke-dashoffset:${100 - h.p}"/>` : ""}</svg>
+        <circle class="arc" data-hfill cx="40" cy="40" r="34" pathLength="100" stroke-dasharray="100" style="stroke-dashoffset:${100 - h.p};opacity:${h.p > 0 ? 1 : 0}"/></svg>
         <span class="rv"><b data-hbig>${t.big}</b><small data-hunit>${t.unit}</small></span></div>`;
     return `<section class="hero hv-ring ${h.main.col} ${h.mode}" data-hero>${vis}${info}${next}</section>`;
   }
@@ -3555,7 +3559,7 @@ window.__appStart = () => {
     }
     html += `</div>`;
     liveSig = m.sig;
-    return { ...b, html };
+    return { ...b, html, model:m };
   }
 
   // ---------------- экраны ----------------
@@ -4650,6 +4654,15 @@ window.__appStart = () => {
     return `<div class="top week whead"><div class="ht"><div class="eyebrow">${s.isCur ? `<span class="grp">${esc((index && index.group) || "СОДП-55у")} · </span>` : ""}${s.wl}</div><h1 class="wr" aria-live="polite">${s.wr}</h1></div>
         <div class="top-actions">${s.prevW}${s.nextW}${bell}</div></div>`;
   }
+  function syncAmbient(model) {
+    if (!D3) return;
+    const cls = model.hero?.main.col;
+    const color = cls ? `var(--${cls.slice(2)}-rgb)` : "";
+    if (ROOT.style.getPropertyValue("--amb") === color) return;
+    if (color) ROOT.style.setProperty("--amb", color);
+    else ROOT.style.removeProperty("--amb");
+    queueBackdrop();
+  }
   async function renderSchedule(token) {
     if (!scrolling && !pagerTouch && rollDay()) opened.clear();
     const isTeacher = view === "teacher";
@@ -4708,16 +4721,7 @@ window.__appStart = () => {
     app.innerHTML = isTeacher
       ? head + off + `<div class="sbar">${s.bar}</div>` + s.html
       : `<div class="sbar">${head}${s.bar}</div>` + off + s.html;
-    if (D3) {   // фон — цветом идущей (или ближайшей) пары
-      const h = app.querySelector("[data-cur] .hero");
-      const rgb = h && getComputedStyle(h).getPropertyValue("--k-rgb").trim();
-      // Только если цвет поменялся — переменная у <html> заставляет пересчитать стили всей страницы
-      // и заново нарисовать фон (на записи с iPhone — при каждой перерисовке расписания)
-      if ((rgb || "") !== (ROOT.style.getPropertyValue("--amb") || "").trim()) {
-        if (rgb) ROOT.style.setProperty("--amb", rgb); else ROOT.style.removeProperty("--amb");
-        queueBackdrop();
-      }
-    }
+    syncAmbient(s.model);
     syncBar();
     setupPager();
     placeNowLabels(false);
@@ -5297,6 +5301,9 @@ window.__appStart = () => {
     }
     return moved;
   }
+  function setLabel(el, value) {
+    if (el && el.textContent !== String(value)) el.textContent = value;
+  }
   function tick() {
     if (document.hidden || scrolling || pagerTouch) return;   // индексы дней ленты должны оставаться прежними до конца жеста
     if (rollDay() && (view === "schedule" || view === "teacher")) { opened.clear(); render(); return; }
@@ -5305,7 +5312,17 @@ window.__appStart = () => {
     const data = mem[id];
     if (!data || !pos[id] || !data.weeks[pos[id].w]) return;
     const m = dayModel(data, pos[id].w, pos[id].d, view === "teacher");
-    if (m.sig !== liveSig) { render(); return; }
+    const pg = pagerEl(), page = pg?.querySelector("[data-cur]");
+    if (m.sig !== liveSig) {
+      if (!page || +page.dataset.i !== pos[id].w * 7 + pos[id].d || !m.isToday) { render(); return; }
+      // Смена пары не должна уничтожать всю ленту, сбрасывать жест или заново грузить соседей.
+      page.innerHTML = dayBodyHTML(data, pos[id].w, pos[id].d, view === "teacher", false, m);
+      liveSig = m.sig;
+      syncAmbient(m);
+      fitQuiet(pg);
+      return;
+    }
+    if (!m.isToday || !page) return;
     for (const it of m.items) {
       if (it.type === "lesson" && it.st === "live") {
         const row = app.querySelector(`[data-cur] [data-row="${it.i}"]`);
@@ -5313,32 +5330,35 @@ window.__appStart = () => {
         const seg = row.querySelector(".seg");
         if (seg) { seg.style.setProperty("--p", it.p + "%"); seg.style.setProperty("--pn", String(it.p / 100)); }
         const st = row.querySelector("[data-status]");
-        if (st) st.textContent = it.statusText;
+        setLabel(st, it.statusText);
         const lbl = row.querySelector("[data-nowlbl]");
-        if (lbl) { lbl.textContent = it.nowLabel; lbl.hidden = !it.showNow; }
-        placeNowLabels(true);
+        if (lbl) { setLabel(lbl, it.nowLabel); if (lbl.hidden === it.showNow) lbl.hidden = !it.showNow; }
       } else if (it.type === "lesson" && it.st === "next") {
         const st = app.querySelector(`[data-cur] [data-row="${it.i}"] [data-status]`);
-        if (st) st.textContent = it.statusText;
+        setLabel(st, it.statusText);
       } else if (it.type === "break" && it.active) {
         const b = app.querySelector(`[data-cur] [data-brk="${it.i}"]`);
         if (!b) continue;
         b.style.setProperty("--p", it.p + "%"); b.style.setProperty("--pn", String(it.p / 100));
         const t = b.querySelector("[data-btext]");
-        if (t) t.textContent = `Перерыв · ${it.text}`;
+        setLabel(t, `Перерыв · ${it.text}`);
         const nl = b.querySelector("[data-bnow]");
-        if (nl) nl.textContent = it.nowLabel;
+        setLabel(nl, it.nowLabel);
       }
     }
     const hero = m.hero && app.querySelector("[data-cur] [data-hero]");
     if (hero) {
       const t = heroLeft(m.hero);
       const fill = hero.querySelector("[data-hfill]");
-      if (fill) { if (fill.tagName.toLowerCase() === "circle") fill.style.strokeDashoffset = 100 - m.hero.p; else fill.style.width = m.hero.p + "%"; }
+      if (fill) {
+        fill.style.strokeDashoffset = 100 - m.hero.p;
+        fill.style.opacity = m.hero.p > 0 ? "1" : "0";
+      }
       const big = hero.querySelector("[data-hbig]"), unit = hero.querySelector("[data-hunit]");
-      if (big) big.textContent = t.big;
-      if (unit) unit.textContent = t.unit;
+      setLabel(big, t.big);
+      setLabel(unit, t.unit);
     }
+    placeNowLabels(true, page.querySelectorAll(".row.live"));
   }
   // ---------------- пружины и переходы ----------------
   let springCache = null;
@@ -5358,6 +5378,17 @@ window.__appStart = () => {
     // иначе день появлялся заново, а таблетка прыгала назад и ехала ещё раз
     if (pgAnim && pgAnim.goal && pgAnim.goal.w === np.w && pgAnim.goal.d === np.d) return;
     const k = (np.w - c.p.w) * 7 + (np.d - c.p.d);
+    // Повторный выбор во время прокрутки отменяет старую цель, даже если нажат исходный день.
+    if (pgAnim && !pagerTouch && pagerEl()) {
+      const pg = pagerEl();
+      resetPagerMotion();
+      if (!k) {
+        pg.scrollTo({left:curIndex(pg)*pagerW(pg), behavior:"instant"});
+        putPill(c.p.d);
+        markDay(c.p.d);
+        return;
+      }
+    }
     if (!k) return;
     // Соседний день — родной плавной прокруткой ленты (таблетка едет за лентой, день становится
     // текущим, когда лента встала). Дальний день или другая неделя — сразу на место, а содержимое дня
@@ -6088,10 +6119,23 @@ window.__appStart = () => {
     const h = `${Math.max(cur.offsetHeight, Math.round(visible))}px`;
     if (pg.style.height !== h) pg.style.height = h;
   }
+  function resetPagerMotion() {
+    clearTimeout(settleTimer);
+    cancelAnimationFrame(rafOn);
+    rafOn = 0;
+    scrolling = pagerTouch = false;
+    lastLeft = -1;
+    caught = tapGoal = pgAnim = null;
+    pillAnims.forEach(a => a.cancel());
+    pillAnims = [];
+  }
   function setupPager() {
     const pg = pagerEl();
     if (!pg) return;
-    if (pagerSizes && pagerGeo && pagerGeo.pg !== pg) pagerSizes.unobserve(pagerGeo.pg);
+    if (pagerGeo && pagerGeo.pg !== pg) {
+      pagerSizes?.unobserve(pagerGeo.pg);
+      resetPagerMotion();
+    }
     fitPager(true);
     pagerScrollToCurrent(pg);
     lastX = pg.scrollLeft; moveDir = 0;
@@ -6124,9 +6168,9 @@ window.__appStart = () => {
     el.removeAttribute("data-lazy");
     return true;
   }
-  function fillAround(pg, i, r = PAGER_SPAN) { for (let k = i - r; k <= i + r; k++) fillPage(pg, k); }
   let fillTimer = 0, lastMotion = -Infinity;
   function noteMotion() { lastMotion = performance.now(); }
+  app.addEventListener("click", noteMotion, { passive:true, capture:true });
   window.addEventListener("scroll", noteMotion, {passive:true});
   document.addEventListener("touchstart", noteMotion, {passive:true, capture:true});
   document.addEventListener("visibilitychange", () => {
@@ -6137,7 +6181,7 @@ window.__appStart = () => {
   function pagerFillLater(pg) {
     clearTimeout(fillTimer);
     const step = () => {
-      if (pg !== pagerEl() || !pg.isConnected) return;
+      if (pg !== pagerEl() || !pg.isConnected || !pg.querySelector("[data-lazy]")) return;
       if (document.hidden) return;
       if (scrolling || pagerTouch) { fillTimer = setTimeout(step, 250); return; }   // в движении — не мешаем
       if (navBusy || pgAnim || performance.now() - lastMotion < 200) { fillTimer = setTimeout(step, 250); return; }
@@ -6262,16 +6306,19 @@ window.__appStart = () => {
   function armSettle(pg, ms) {
     clearTimeout(settleTimer);
     settleTimer = setTimeout(() => {
-      if (pg !== pagerEl()) { scrolling = false; return; }
+      if (pg !== pagerEl()) return;
       const W = pagerW(pg), x = pg.scrollLeft, f = x / W;
-      if (pagerTouch || Math.abs(x - lastLeft) > 0.5 || Math.abs(f - Math.round(f)) > 0.02) { lastLeft = x; armSettle(pg, 100); return; }
+      if (pagerTouch || Math.abs(x - lastLeft) > 0.5) { lastLeft = x; armSettle(pg, 100); return; }
       lastLeft = -1;
       // Перекладываем ленту в начале кадра — касание, если палец уже коснулся, к этому моменту
       // обработано, и мы не меняем ленту под пальцем
       requestAnimationFrame(() => {
         if (pg !== pagerEl()) return;
         if (pagerTouch || Math.abs(pg.scrollLeft - x) > 0.5) { armSettle(pg, 100); return; }
-        pagerSettle(pg, Math.round(f));
+        // Если WebKit остановился между днями, выравниваем ленту один раз.
+        const index = Math.max(0, Math.min(pg.children.length - 1, Math.round(f)));
+        if (Math.abs(f - index) > 0.02 && pg.clientWidth) pg.scrollLeft = index * W;
+        pagerSettle(pg, index);
       });
     }, ms);
   }
@@ -6323,12 +6370,18 @@ window.__appStart = () => {
     // И соседние дни (±2) — иначе при листании без пауз дальше двух дней от начала шли пустые страницы.
     // Соседей — не в этом же кадре, а каждым днём отдельной маленькой задачей сразу после: на записи с iPhone
     // остановка на дне стоила кадр в 40 мс (пересчёт стилей 13 мс + склейка 22 мс) — ровно когда день встаёт на место
-    fillPage(pg, i);
-    // Neighbours are prepared by pagerFillLater after the active frame, one at a time.
+    const hadOpen = opened.size > 0;
+    opened.clear();
+    const model = dayModel(c.data, np.w, np.d, isTeacher);
+    // В закэшированном «сегодня» за время отсутствия могла смениться пара.
+    if (inc.hasAttribute("data-lazy") || model.isToday) {
+      inc.innerHTML = dayBodyHTML(c.data, np.w, np.d, isTeacher, false, model);
+      inc.removeAttribute("data-lazy");
+    }
     if (old) {
       old.removeAttribute("data-cur");
       // раскрытые карточки ушедшего дня — свёрнутыми (страница за краем, подмену не видно)
-      if (opened.size) old.innerHTML = dayBodyHTML(c.data, c.p.w, c.p.d, isTeacher, false);
+      if (hadOpen) old.innerHTML = dayBodyHTML(c.data, c.p.w, c.p.d, isTeacher, false);
       old.setAttribute("aria-hidden", "true");
       old.inert = true;
     }
@@ -6347,7 +6400,6 @@ window.__appStart = () => {
     inc.inert = false;
     const pillFrom = sameWeek && anim ? c.p.d : null;
     pos[c.id] = np;
-    opened.clear();
     enterNext = false;
     slideDir = 0;
     if (!sameWeek) {
@@ -6356,7 +6408,8 @@ window.__appStart = () => {
       pillPrev = null;
       setupPill();
     } else markDay(np.d);
-    liveSig = dayModel(c.data, np.w, np.d, isTeacher).sig;
+    liveSig = model.sig;
+    syncAmbient(model);
     fitQuiet(pg);
     if (pillFrom != null) {   // нажали на дальний день той же недели — таблетка переезжает, а не прыгает
       putPill(pillFrom);
@@ -6398,7 +6451,7 @@ window.__appStart = () => {
     const pg = pagerEl(), c = curPos();
     if (!pg || !c || pg.children.length !== c.data.weeks.length * 7) return false;
     const i = np.w * 7 + np.d;
-    fillAround(pg, i);
+    fillPage(pg, i);
     pgAnim = { goal: np, autoPill: !instant && np.w === c.p.w && Math.abs(np.d - c.p.d) === 1 };
     scrolling = true;
     // соседний день той же недели: таблетка едет сама (см. pillGo), а не кадр за кадром за прокруткой
