@@ -1114,7 +1114,7 @@
       loadError = "";
       if (!next.notModified && JSON.stringify(data) !== JSON.stringify(next.snapshot)) { remember(next.snapshot, next.etag); noteGrades(); draw(); }
       else {
-        if (!next.notModified && next.etag !== dataTag) remember(next.snapshot, next.etag);
+        if (!next.notModified && next.etag !== dataTag) remember(data, next.etag);
         if (hadError) setStatus();
       }
       linkNotify();
@@ -1250,7 +1250,7 @@
     const final = num.textContent, digits = final.includes(",") ? 1 : 0, start = performance.now();
     const step = (now) => {
       if (!num.isConnected) return;
-      const t = Math.min(1, (now - start) / 900), e = 1 - Math.pow(1 - t, 3);
+      const t = Math.max(0, Math.min(1, (now - start) / 900)), e = 1 - Math.pow(1 - t, 3);
       const value = t < 1 ? (a + (b - a) * e).toFixed(digits).replace(".", ",") : final;
       if (num.textContent !== value) num.textContent = value;
       if (t < 1) requestAnimationFrame(step);
@@ -1264,7 +1264,8 @@
     const inner = body.firstElementChild, rail = step.querySelector(".cab-rail");
     const below = [];
     for (let el = step.nextElementSibling; el; el = el.nextElementSibling) below.push(el);
-    const tops = open && !reduced() ? below.map((el) => el.getBoundingClientRect().top) : [];
+    const viewport = innerHeight + 96;
+    const tops = reduced() ? [] : below.map(el => el.getBoundingClientRect().top);
     step.classList.toggle("open", open);
     head.setAttribute("aria-expanded", String(open));
     if (open) { body.hidden = false; body.removeAttribute("inert"); } else body.setAttribute("inert", "");
@@ -1280,7 +1281,7 @@
       if (rail) anims.push(rail.animate([{ clipPath: `inset(-40px -40px ${d}px -40px)` }, { clipPath: "inset(-40px)" }], opt));
       below.forEach((el, i) => {
         const dy = shifts[i];
-        if (Math.abs(dy) > 0.5) anims.push(el.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], opt));
+        if (tops[i] < viewport && Math.abs(dy) > 0.5) anims.push(el.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], opt));
       });
       anims.push(inner.animate([{ opacity: 0, transform: "translateY(-14px)" }, { opacity: 1, transform: "none" }],
         { duration: opt.duration, delay: 30, easing: FOLD_EASE, fill: "backwards" }));
@@ -1290,7 +1291,7 @@
       const opt = { duration: Math.round(foldDur(d) * 0.85), easing: FOLD_EASE, fill: "forwards" };
       anims = [body.animate([{ clipPath: clip(0) }, { clipPath: clip(d) }], opt)];
       if (rail) anims.push(rail.animate([{ clipPath: "inset(-40px)" }, { clipPath: `inset(-40px -40px ${d}px -40px)` }], opt));
-      for (const el of below) anims.push(el.animate([{ transform: "none" }, { transform: `translateY(${-d}px)` }], opt));
+      for (const [i, el] of below.entries()) if (tops[i] - d < viewport) anims.push(el.animate([{ transform: "none" }, { transform: `translateY(${-d}px)` }], opt));
       anims.push(inner.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-10px)" }],
         { duration: Math.round(opt.duration * 0.6), easing: "ease-in", fill: "forwards" }));
       end = () => { if (stepAnim !== end) return; stepAnim = null; body.hidden = true; anims.forEach((a) => a.cancel()); };
