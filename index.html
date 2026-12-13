@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="d4be40d9bda2">
+<meta name="app-ver" content="83d5b652a214">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -1900,7 +1900,8 @@ html.d3[data-lv="static"] .hero .hglow, html.d3[data-lv="static"] .hero .hstreak
 
 }
 /* Размер подписей — в cabinet.css (.tabs .tab): там он задан с учётом нижней панели целиком */
-.tab .tl { letter-spacing: -.15px; }
+.tab .tl { letter-spacing: -.15px; } @media (max-width: 360px) { .tabs { left: 9px; right: 9px; } }
+@media (max-width: 430px) { .tabs .in .tab { padding-inline: 2px; } }
 
 /* 2. Названия пар переносятся по словам, строки выравниваются по длине:
    «Технологии / искусственного интеллекта», а не «Технологии искус- / ственного интеллекта».
@@ -6440,7 +6441,7 @@ window.__appStart = () => {
   // (оформление — в css/13-ios26.css)
 
   // Сетка и подсветка используют одни и те же доли панели.
-  const TAB_WEIGHTS = { schedule: 1.05, teachers: 1.3, cabinet: 0.9, settings: 1 };
+  const TAB_WEIGHTS = { schedule: 1.06, teachers: 1.48, cabinet: 0.8, settings: 1.02 };
   const tabWeights = [...tabs].map((b) => TAB_WEIGHTS[b.dataset.tab] || 1);
   const tabTotal = tabWeights.reduce((a, b) => a + b, 0);
   const tabInner = document.querySelector(".tabs .in");
@@ -6524,12 +6525,13 @@ window.__appStart = () => {
     let scale = 1;
     for (const {tab, spans} of probes) {
       const cs = getComputedStyle(tab);
-      const room = tab.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0) - 4;
+      const room = tab.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0) - 1;
       const width = Math.max(...spans.map(node => node.getBoundingClientRect().width));
       if (room > 0 && width > room) scale = Math.min(scale, room / width);
     }
     for (const {spans} of probes) for (const span of spans) span.remove();
-    if (scale < 1) bar.style.setProperty("--tl-fs", `${Math.max(10, Math.floor(base * scale * 10) / 10)}px`);
+    const minSize = bar.clientWidth >= 325 ? 11.5 : 10;
+    if (scale < 1) bar.style.setProperty("--tl-fs", `${Math.max(minSize, Math.floor(base * scale * 10) / 10)}px`);
   }
   let fitFrameTabs = 0;
   function queueFitTabs() {
