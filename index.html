@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="c718242bb377">
+<meta name="app-ver" content="ae7f499cf9c1">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -1954,7 +1954,6 @@ html.d3[data-lv="static"] .hero .hglow, html.d3[data-lv="static"] .hero .hstreak
 </style>
 <link rel="stylesheet" href="cabinet.css">
 <style>
-[data-phone-test]{-webkit-user-select:none;user-select:none;touch-action:manipulation}
 #phone-stop{position:fixed;z-index:2147483646;top:calc(max(env(safe-area-inset-top),var(--safe-top,0px)) + var(--top-gap,0px) + 4px);left:50%;transform:translateX(-50%);border:1px solid #fff4;background:#9c193d;color:white;border-radius:24px;padding:10px 16px;font:600 14px system-ui;font-variant-numeric:tabular-nums}
 #phone-test{margin:auto;padding:20px;box-sizing:border-box;width:min(92vw,410px);max-height:84dvh;overflow:auto;overscroll-behavior:contain;color:#eff4ff;background:#121d30;border:1px solid #ffffff24;border-radius:24px;text-align:left;font:15px/1.35 system-ui}
 #phone-test::backdrop{background:#020811aa}
@@ -5176,7 +5175,7 @@ window.__appStart = () => {
     const pref = themePref();
     const opts = [["auto", inTG ? "Как в Telegram" : "Как в системе"], ["light", "Светлая"], ["dark", "Тёмная"]];
     const upd = meta && meta.updated ? fmtUpdated(meta.updated) : "";
-    app.innerHTML = `<div class="top"><div><div class="eyebrow">${esc((index && index.group) || "СОДП-55у")}</div><h1 data-phone-test>Настройки</h1></div></div>
+    app.innerHTML = `<div class="top"><div><div class="eyebrow">${esc((index && index.group) || "СОДП-55у")}</div><h1>Настройки</h1></div></div>
       <h2 class="sec">Оформление</h2>
       <div class="list pad"><span class="lbl15">Тема</span>
         <div class="seg3" role="group" aria-label="Тема">${opts.map(([v, l]) =>
@@ -5186,12 +5185,16 @@ window.__appStart = () => {
         <button class="sw" role="switch" data-act="fs" aria-checked="${!!tg.isFullscreen}" aria-label="Во весь экран"><span class="tr"><span class="kn"></span></span></button></div></div>` : ""}
       <h2 class="sec" id="nsec">Уведомления</h2>
       ${notifSettingsHTML()}
-      ${!STANDALONE || adminStats ? `<h2 class="sec" id="asec">Приложение</h2>` : ""}
+      <h2 class="sec" id="asec">Приложение</h2>
       ${adminStats ? `<div class="list" style="margin-bottom:10px"><button class="item" data-act="stats">
         <span class="sic sic-blue" aria-hidden="true">${svg('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>', 18)}</span>
         <span class="body"><span class="nm">Статистика</span><span class="sub">Сегодня ${adminStats.today} · за неделю ${adminStats.week}</span></span>
         <span class="chev" aria-hidden="true">${I.chev}</span></button></div>` : ""}
       ${STANDALONE ? "" : installWizardHTML()}
+      <div class="list" style="margin-top:10px"><button type="button" class="item" data-phone-test aria-haspopup="dialog">
+        <span class="sic sic-blue" aria-hidden="true">${svg('<path d="M3 18a10 10 0 1 1 18 0M12 14l5-6"/><circle cx="12" cy="14" r="1.5"/>', 18)}</span>
+        <span class="body"><span class="nm">Проверка плавности</span><span class="sub wrap">Замер на 60 секунд и отчёт</span></span>
+        <span class="chev" aria-hidden="true">${I.chev}</span></button></div>
       <div class="list" style="margin-top:10px"><button class="item" data-act="onb">
         <span class="sic sic-blue" aria-hidden="true">${svg('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 0 1 5 1c0 1.8-2.5 2.2-2.5 3.8M12 17.5h.01"/>', 18)}</span>
         <span class="body"><span class="nm">Как пользоваться</span><span class="sub wrap">Дни недели, уведомления, личный кабинет и жесты</span></span>
@@ -7545,7 +7548,7 @@ window.__appStart = () => {
     const key = "sodp.phone.v1", build = document.querySelector('meta[name="app-ver"]').content;
     const screens = {schedule:"Расписание",teachers:"Преподаватели",teacher:"Пары преподавателя",settings:"Настройки",notif:"Уведомления",cabinet:"Кабинет",stats:"Статистика"};
     const screenName = () => screens[view] || "Другой экран";
-    let run = null, result = "", panel, badge, taps = 0, lastTap = 0, pending = false;
+    let run = null, result = "", panel, badge, pending = false;
     try { result = sessionStorage.getItem(key) || ""; } catch {}
     const num = n => Math.round(n*10)/10;
     function stats(a, frames) {
@@ -7699,11 +7702,9 @@ window.__appStart = () => {
       panel.scrollTop=0;
     }
     app.addEventListener("click",e=>{
-      if (run || !e.target.closest("[data-phone-test]")) return;
-      const now=performance.now();
-      taps=now-lastTap<1000?taps+1:1;
-      lastTap=now;
-      if (taps>=5) { taps=0; openPanel(); }
+      if (!e.target.closest("[data-phone-test]")) return;
+      if (run) { toast("Замер идёт. Чтобы получить отчёт, нажми «Стоп»."); return; }
+      openPanel();
     });
     function resume() { if (pending && !document.hidden) openPanel(); }
     document.addEventListener("visibilitychange",()=>document.hidden?finish("Приложение свёрнуто"):resume());
