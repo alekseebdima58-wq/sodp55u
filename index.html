@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="641ea3eb1ba0">
+<meta name="app-ver" content="79c66708910d">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -3042,7 +3042,9 @@ window.__appStart = () => {
   // картинку (в 2 раза меньше экрана — пятна размытые, разницы не видно) и растягиваются: перерисовка почти бесплатная.
   // Та же картинка — у снимка прошлого экрана и подложки уезжающего экрана (--g-img). Пока картинки нет
   // (самый первый кадр, старый браузер) — работают прежние CSS-градиенты.
-  const gradientCache = new Map();
+  // У темы пять палитр: базовая и четыре типа занятий. Размер окна меняет только картинку.
+  const gradientCache = new Map(), backdropPalettes = new Map();
+  const pendingBackgrounds = new Set();
   let ambientChanged = false;
   let bdKey = "", bdUrl = "", bdQueued = 0;
   // Смешиваем готовые фоны, не рисуя градиенты в каждом кадре.
@@ -3098,36 +3100,39 @@ window.__appStart = () => {
   function paintBackdrop() {
     return timing ? timed("Фон · подготовка", paintBackdropImpl) : paintBackdropImpl();
   }
+  function readBackdropPalette() {
+    const probe = document.createElement("i");
+    probe.style.cssText = "position:fixed;left:0;top:0;width:0;visibility:hidden;pointer-events:none;height:0";
+    for (const name of ["--g-a", "--g-b", "--g-c", "--bg"]) {
+      const sample = document.createElement("i");
+      sample.style.color = `var(${name})`;
+      probe.appendChild(sample);
+    }
+    const pc = document.createElement("canvas"); pc.width = 4; pc.height = 1;
+    const px = pc.getContext("2d", { willReadFrequently:true });
+    if (!px) return;
+    let op;
+    document.body.appendChild(probe);
+    try {
+      [...probe.children].forEach((el,i) => {
+        px.fillStyle = "#000";
+        px.fillStyle = getComputedStyle(el).color;
+        px.fillRect(i,0,1,1);
+      });
+      op = Math.max(0, Math.min(1, parseFloat(getComputedStyle(ROOT).getPropertyValue("--g-op")) || 0));
+    } finally { probe.remove(); }
+    const pixels = px.getImageData(0,0,4,1).data;
+    const [A,B,C,BG] = [0,4,8,12].map(i => [pixels[i],pixels[i+1],pixels[i+2]]);
+    return {A,B,C,BG,op};
+  }
   function paintBackdropImpl() {
     if (diagnosticOff.has("background")) return;
     if (busyFrames() && bdUrl && !ambientChanged) { clearTimeout(backdropTimer); backdropTimer = setTimeout(queueBackdrop, 250); return; }
     if (!ROOT.classList.contains("glass") || !document.body) return;
     try {
       const W = Math.max(1, Math.round(innerWidth)), H = Math.max(64, Math.round(innerHeight / 64) * 64);   // высота — с шагом 64: панели браузера то прячутся, то появляются — пятна размытые, растяжение на пару процентов не видно
-      const probe = document.createElement("i");
-      probe.style.cssText = "position:fixed;left:0;top:0;width:0;visibility:hidden;pointer-events:none;height:calc(var(--safe-top, 0px) + var(--top-gap, 0px))";
-      for (const name of ["--g-a", "--g-b", "--g-c", "--bg"]) {
-        const sample = document.createElement("i");
-        sample.style.color = `var(${name})`;
-        probe.appendChild(sample);
-      }
-      const pc = document.createElement("canvas"); pc.width = 4; pc.height = 1;
-      const px = pc.getContext("2d", { willReadFrequently:true });
-      if (!px) return;
-      let veil, op;
-      document.body.appendChild(probe);
-      try {
-        [...probe.children].forEach((el,i) => {
-          px.fillStyle = "#000";
-          px.fillStyle = getComputedStyle(el).color;
-          px.fillRect(i,0,1,1);
-        });
-        veil = probe.getBoundingClientRect().height || 0;
-        op = Math.max(0, Math.min(1, parseFloat(getComputedStyle(ROOT).getPropertyValue("--g-op")) || 0));
-      } finally { probe.remove(); }
-      const pixels = px.getImageData(0,0,4,1).data;
-      const [A,B,C,BG] = [0,4,8,12].map(i => [pixels[i],pixels[i+1],pixels[i+2]]);
-      const key = [W, H, A, B, C, BG, op, Math.round(veil)].join("|");
+      const paletteKey = ROOT.dataset.theme + "|" + ROOT.style.getPropertyValue("--amb");
+      const key = W + "|" + H + "|" + paletteKey;
       // Шапка под часами растягивает ту же картинку на ту же высоту, что и фон под ней (100vh на iPhone
       // бывает не равна высоте окна — картинки не совпадали, и по краю шапки шла видимая граница)
       const bh = `${Math.round(innerHeight)}px`;
@@ -3136,9 +3141,23 @@ window.__appStart = () => {
       if (key === bdKey) return;
       bdKey = key;
       if (gradientCache.has(key)) {
-        showBackdrop(key, gradientCache.get(key));
+        const begin = timing && performance.now();
+        const cached = gradientCache.get(key);
+        gradientCache.delete(key);
+        gradientCache.set(key, cached);
+        showBackdrop(key, cached);
+        if (timing) recordTime("Фон · готовая картинка", begin);
         return;
       }
+      if (pendingBackgrounds.has(key)) return;
+      let palette = backdropPalettes.get(paletteKey);
+      if (!palette) {
+        palette = timing ? timed("Фон · чтение цветов", readBackdropPalette) : readBackdropPalette();
+        if (!palette) { bdKey = ""; return; }
+        backdropPalettes.set(paletteKey, palette);
+      }
+      const {A,B,C,BG,op} = palette;
+      const drawStart = timing && performance.now();
       const cw = Math.ceil(W / 2), ch = Math.ceil(H / 2);
       const off = document.createElement("canvas"); off.width = cw; off.height = ch;
       const o = off.getContext("2d");
@@ -3158,18 +3177,32 @@ window.__appStart = () => {
       x.fillStyle = `rgb(${BG[0]},${BG[1]},${BG[2]})`; x.fillRect(0, 0, cw, ch);
       x.globalAlpha = op; x.drawImage(off, 0, 0);
       const apply = (url) => {
-        if (key !== bdKey) { if (url.startsWith("blob:")) URL.revokeObjectURL(url); return; }   // пока рисовали — всё поменялось
+        pendingBackgrounds.delete(key);
+        if (!url) { if (key === bdKey) bdKey = ""; return; }
+        // Сохраняем и фон дня, с которого успели уйти. Показываем только актуальный.
         gradientCache.set(key, url);
-        if (gradientCache.size > 4) {
-          const first = gradientCache.keys().next().value, stale = gradientCache.get(first);
-          gradientCache.delete(first);
-          if (stale.startsWith("blob:")) setTimeout(() => URL.revokeObjectURL(stale), 2000);
+        if (gradientCache.size > 5) {
+          for (const [id, stale] of gradientCache) {
+            if (id === bdKey || stale === bdUrl) continue;
+            gradientCache.delete(id);
+            if (stale.startsWith("blob:")) setTimeout(() => URL.revokeObjectURL(stale), 2000);
+            break;
+          }
         }
-        showBackdrop(key, url);
+        if (key === bdKey) showBackdrop(key, url);
       };
-      if (cv.toBlob && window.URL && URL.createObjectURL) cv.toBlob((b) => { if (b) apply(URL.createObjectURL(b)); }, "image/png");
-      else apply(cv.toDataURL("image/png"));
-    } catch (e) { /* без картинки — остаются CSS-градиенты */ }
+      if (cv.toBlob && window.URL && URL.createObjectURL) {
+        pendingBackgrounds.add(key);
+        try {
+          cv.toBlob(b => {
+            let url;
+            try { url = b ? URL.createObjectURL(b) : cv.toDataURL("image/png"); } catch {}
+            apply(url);
+          }, "image/png");
+        } catch { pendingBackgrounds.delete(key); apply(cv.toDataURL("image/png")); }
+      } else apply(cv.toDataURL("image/png"));
+      if (timing) recordTime("Фон · новая картинка", drawStart);
+    } catch (e) { bdKey = ""; /* без картинки — остаются CSS-градиенты */ }
   }
   let backdropTimer = 0;
   window.addEventListener("resize", () => {
@@ -7587,7 +7620,7 @@ window.__appStart = () => {
     ROOT.style.setProperty("--safe-top", fs ? `${(+sa.top || 0) + (+ca.top || 0)}px` : "0px");
     ROOT.style.setProperty("--safe-bottom", `${(+sa.bottom || 0) + (+ca.bottom || 0)}px`);
     ROOT.classList.toggle("fs", fs);
-    queueBackdrop();   // пятна фона плавно сходят на нет под часами — высота шторки поменялась
+    queueBackdrop();   // Проверить высоту фона под часами при изменении окна.
   }
   function setFullscreen(on) {
     if (!fsSupported()) return;
