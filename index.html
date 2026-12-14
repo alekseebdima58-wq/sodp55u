@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="bf5e6575f990">
+<meta name="app-ver" content="3e47677495c0">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -975,6 +975,9 @@ button.offline span { min-width: 0; text-wrap: balance; }
 .days:has(.days-on) .day.on { color: var(--text); }
 .days:has(.days-on) .day.on .dots i { background: var(--k-bar); }
 .days:has(.days-on) .day.on .s { opacity: .65; }
+/* Под движущейся плиткой дата уже синяя. Белые цифры внутри рисует .days-on. */
+.days .pill.ready ~ .day.today :is(.n, .s) { color: var(--accent); opacity: 1; }
+html[data-theme="light"] .days .pill.ready ~ .day.today :is(.n, .s) { color: #0050CC; }
 .days-on { position: absolute; z-index: 2; left: 0; top: 4px; bottom: 4px; width: 0; overflow: hidden; border-radius: 18px; pointer-events: none; will-change: transform; }
 .days-on-in { position: absolute; left: 0; top: -4px; bottom: -4px; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: 100%; align-items: stretch;
   color: var(--on-accent); will-change: transform; }
@@ -3039,55 +3042,95 @@ window.__appStart = () => {
   // картинку (в 2 раза меньше экрана — пятна размытые, разницы не видно) и растягиваются: перерисовка почти бесплатная.
   // Та же картинка — у снимка прошлого экрана и подложки уезжающего экрана (--g-img). Пока картинки нет
   // (самый первый кадр, старый браузер) — работают прежние CSS-градиенты.
-  const gradientCache = new Map();
+  // У темы пять палитр: базовая и четыре типа занятий. Размер окна меняет только картинку.
+  const gradientCache = new Map(), backdropPalettes = new Map();
+  const pendingBackgrounds = new Set();
   let ambientChanged = false;
   let bdKey = "", bdUrl = "", bdQueued = 0;
-  // Смешиваем готовые фоны, не рисуя градиенты в каждом кадре.
-  const fadingBackgrounds = new Set();
-  function clearBackdropFades() {
-    for (const remove of fadingBackgrounds) remove();
-  }
-  async function showBackdrop(key, url) {
-    if (url === bdUrl) return;
-    const fade = bdUrl && !document.hidden && !navRM() && document.body.animate;
-    if (fade) {
-      const img = new Image();
-      img.src = url;
-      try { await img.decode(); } catch {}
-    }
-    if (key !== bdKey || url === bdUrl) return;
-    if (diagnosticOff.has("background")) { bdKey = ""; return; }
-    const previous = bdUrl;
-    bdUrl = url;
+  // Основу не трогаем до завершения перехода. Поверх проявляем уже декодированное изображение.
+  let bdBase = "", bdRequest = 0, bdFade = null;
+  const bdLayers = new Set();
+  function commitBackdrop(url) {
+    if (!url || url === bdBase) return;
+    bdBase = url;
     ROOT.style.setProperty("--g-img", `url("${url}")`);
     ROOT.classList.add("gpic");
-    if (!fade || document.hidden || navRM()) { clearBackdropFades(); return; }
-    const layers = [];
-    let timer;
-    const remove = () => {
-      clearTimeout(timer);
-      for (const layer of layers) layer.remove();
-      fadingBackgrounds.delete(remove);
-    };
-    fadingBackgrounds.add(remove);
+  }
+  function dropBackdropLayers(layers) {
+    for (const layer of layers) {
+      if (!bdLayers.delete(layer)) continue;
+      for (const anim of layer.animations) {
+        anim.onfinish = anim.oncancel = null;
+        anim.cancel();
+      }
+      for (const el of layer.nodes) el.remove();
+    }
+  }
+  function clearBackdropFades() {
+    bdFade = null;
+    commitBackdrop(bdUrl);
+    dropBackdropLayers(bdLayers);
+  }
+  function finishBackdrop(layer) {
+    if (bdFade !== layer) return;
+    bdFade = null;
+    commitBackdrop(bdUrl);
+    // Подложка должна успеть отрисоваться до удаления непрозрачного верхнего слоя.
+    const done = [...bdLayers];
+    requestAnimationFrame(() => requestAnimationFrame(() => dropBackdropLayers(done)));
+  }
+  async function showBackdrop(key, url) {
+    const request = ++bdRequest;
+    if (key !== bdKey || url === bdUrl) return;
+    if (diagnosticOff.has("background")) { bdKey = ""; return; }
+    if (!bdUrl || document.hidden || navRM() || !document.body.animate) {
+      bdUrl = url;
+      clearBackdropFades();
+      return;
+    }
+    // При возврате на исходный день разворачиваем переход с текущего кадра.
+    if (bdFade && (url === bdFade.url || url === bdFade.from)) {
+      bdUrl = url;
+      try { for (const a of bdFade.animations) a.reverse(); }
+      catch { clearBackdropFades(); }
+      return;
+    }
+    const image = new Image();
+    image.src = url;
+    try { await image.decode(); } catch {}
+    if (request !== bdRequest || key !== bdKey || url === bdUrl) return;
+    if (diagnosticOff.has("background")) { bdKey = ""; return; }
+    const layer = {url, from:bdFade ? null : bdBase, nodes:[], animations:[]};
+    bdUrl = url;
+    if (document.hidden || navRM()) { clearBackdropFades(); return; }
     try {
-      // Новый слой под уже исчезающими слоями сохраняет текущую смесь при быстром свайпе.
-      const cover = (host, top) => {
-        if (!host) return;
-        const el = document.createElement("div");
-        layers.push(el);
-        el.setAttribute("aria-hidden", "true");
-        el.style.cssText = `pointer-events:none;position:${top ? "absolute" : "fixed"};inset:0;z-index:-1;background:url("${previous}") 0 0 / 100% ${top ? "var(--bd-h, 100vh)" : "100%"} no-repeat`;
-        host.prepend(el);
-        return el.animate([{opacity:1},{opacity:0}], {duration:420,easing:"ease-in-out",fill:"forwards"});
-      };
-      const main = cover(document.body, false);
-      cover(document.querySelector(".topveil"), true);
-      main.onfinish = main.oncancel = remove;
-      timer = setTimeout(remove, 650);
-    } catch { remove(); }
+      // Для третьего цвета сохраняем уже видимую смесь до окончания нового перехода.
+      if (bdFade) for (const a of bdFade.animations) a.pause();
+      bdFade = layer;
+      bdLayers.add(layer);
+      image.alt = "";
+      image.setAttribute("aria-hidden", "true");
+      image.style.cssText = "position:fixed;inset:0;z-index:0;width:100%;height:100%;pointer-events:none;opacity:0";
+      layer.nodes.push(image);
+      document.body.appendChild(image);
+      const veil = document.querySelector(".topveil");
+      if (veil) {
+        const band = document.createElement("div");
+        band.setAttribute("aria-hidden", "true");
+        band.style.cssText = `pointer-events:none;position:absolute;inset:0;z-index:-1;opacity:0;background:url("${url}") 0 0 / 100% var(--bd-h, 100vh) no-repeat`;
+        layer.nodes.push(band);
+        veil.appendChild(band);
+      }
+      for (const el of layer.nodes) {
+        layer.animations.push(el.animate([{opacity:0},{opacity:1}], {duration:520,easing:"ease-in-out",fill:"both"}));
+      }
+      const main = layer.animations[0];
+      main.onfinish = () => finishBackdrop(layer);
+      main.oncancel = () => { if (bdFade === layer) clearBackdropFades(); };
+    } catch { clearBackdropFades(); }
   }
   document.addEventListener("visibilitychange", () => { if (document.hidden) clearBackdropFades(); });
+  window.addEventListener("pagehide", clearBackdropFades);
   function queueBackdrop() {
     if (bdQueued) return;
     bdQueued = requestAnimationFrame(() => setTimeout(() => { bdQueued = 0; paintBackdrop(); }, 0));
@@ -3095,36 +3138,39 @@ window.__appStart = () => {
   function paintBackdrop() {
     return timing ? timed("Фон · подготовка", paintBackdropImpl) : paintBackdropImpl();
   }
+  function readBackdropPalette() {
+    const probe = document.createElement("i");
+    probe.style.cssText = "position:fixed;left:0;top:0;width:0;visibility:hidden;pointer-events:none;height:0";
+    for (const name of ["--g-a", "--g-b", "--g-c", "--bg"]) {
+      const sample = document.createElement("i");
+      sample.style.color = `var(${name})`;
+      probe.appendChild(sample);
+    }
+    const pc = document.createElement("canvas"); pc.width = 4; pc.height = 1;
+    const px = pc.getContext("2d", { willReadFrequently:true });
+    if (!px) return;
+    let op;
+    document.body.appendChild(probe);
+    try {
+      [...probe.children].forEach((el,i) => {
+        px.fillStyle = "#000";
+        px.fillStyle = getComputedStyle(el).color;
+        px.fillRect(i,0,1,1);
+      });
+      op = Math.max(0, Math.min(1, parseFloat(getComputedStyle(ROOT).getPropertyValue("--g-op")) || 0));
+    } finally { probe.remove(); }
+    const pixels = px.getImageData(0,0,4,1).data;
+    const [A,B,C,BG] = [0,4,8,12].map(i => [pixels[i],pixels[i+1],pixels[i+2]]);
+    return {A,B,C,BG,op};
+  }
   function paintBackdropImpl() {
     if (diagnosticOff.has("background")) return;
     if (busyFrames() && bdUrl && !ambientChanged) { clearTimeout(backdropTimer); backdropTimer = setTimeout(queueBackdrop, 250); return; }
     if (!ROOT.classList.contains("glass") || !document.body) return;
     try {
       const W = Math.max(1, Math.round(innerWidth)), H = Math.max(64, Math.round(innerHeight / 64) * 64);   // высота — с шагом 64: панели браузера то прячутся, то появляются — пятна размытые, растяжение на пару процентов не видно
-      const probe = document.createElement("i");
-      probe.style.cssText = "position:fixed;left:0;top:0;width:0;visibility:hidden;pointer-events:none;height:calc(var(--safe-top, 0px) + var(--top-gap, 0px))";
-      for (const name of ["--g-a", "--g-b", "--g-c", "--bg"]) {
-        const sample = document.createElement("i");
-        sample.style.color = `var(${name})`;
-        probe.appendChild(sample);
-      }
-      const pc = document.createElement("canvas"); pc.width = 4; pc.height = 1;
-      const px = pc.getContext("2d", { willReadFrequently:true });
-      if (!px) return;
-      let veil, op;
-      document.body.appendChild(probe);
-      try {
-        [...probe.children].forEach((el,i) => {
-          px.fillStyle = "#000";
-          px.fillStyle = getComputedStyle(el).color;
-          px.fillRect(i,0,1,1);
-        });
-        veil = probe.getBoundingClientRect().height || 0;
-        op = Math.max(0, Math.min(1, parseFloat(getComputedStyle(ROOT).getPropertyValue("--g-op")) || 0));
-      } finally { probe.remove(); }
-      const pixels = px.getImageData(0,0,4,1).data;
-      const [A,B,C,BG] = [0,4,8,12].map(i => [pixels[i],pixels[i+1],pixels[i+2]]);
-      const key = [W, H, A, B, C, BG, op, Math.round(veil)].join("|");
+      const paletteKey = ROOT.dataset.theme + "|" + ROOT.style.getPropertyValue("--amb");
+      const key = W + "|" + H + "|" + paletteKey;
       // Шапка под часами растягивает ту же картинку на ту же высоту, что и фон под ней (100vh на iPhone
       // бывает не равна высоте окна — картинки не совпадали, и по краю шапки шла видимая граница)
       const bh = `${Math.round(innerHeight)}px`;
@@ -3133,9 +3179,23 @@ window.__appStart = () => {
       if (key === bdKey) return;
       bdKey = key;
       if (gradientCache.has(key)) {
-        showBackdrop(key, gradientCache.get(key));
+        const begin = timing && performance.now();
+        const cached = gradientCache.get(key);
+        gradientCache.delete(key);
+        gradientCache.set(key, cached);
+        showBackdrop(key, cached);
+        if (timing) recordTime("Фон · готовая картинка", begin);
         return;
       }
+      if (pendingBackgrounds.has(key)) return;
+      let palette = backdropPalettes.get(paletteKey);
+      if (!palette) {
+        palette = timing ? timed("Фон · чтение цветов", readBackdropPalette) : readBackdropPalette();
+        if (!palette) { bdKey = ""; return; }
+        backdropPalettes.set(paletteKey, palette);
+      }
+      const {A,B,C,BG,op} = palette;
+      const drawStart = timing && performance.now();
       const cw = Math.ceil(W / 2), ch = Math.ceil(H / 2);
       const off = document.createElement("canvas"); off.width = cw; off.height = ch;
       const o = off.getContext("2d");
@@ -3155,18 +3215,36 @@ window.__appStart = () => {
       x.fillStyle = `rgb(${BG[0]},${BG[1]},${BG[2]})`; x.fillRect(0, 0, cw, ch);
       x.globalAlpha = op; x.drawImage(off, 0, 0);
       const apply = (url) => {
-        if (key !== bdKey) { if (url.startsWith("blob:")) URL.revokeObjectURL(url); return; }   // пока рисовали — всё поменялось
+        pendingBackgrounds.delete(key);
+        if (!url) { if (key === bdKey) bdKey = ""; return; }
+        // Сохраняем и фон дня, с которого успели уйти. Показываем только актуальный.
         gradientCache.set(key, url);
-        if (gradientCache.size > 4) {
-          const first = gradientCache.keys().next().value, stale = gradientCache.get(first);
-          gradientCache.delete(first);
-          if (stale.startsWith("blob:")) setTimeout(() => URL.revokeObjectURL(stale), 2000);
+        if (gradientCache.size > 5) {
+          for (const [id, stale] of gradientCache) {
+            if (id === bdKey || stale === bdUrl || stale === bdBase) continue;
+            gradientCache.delete(id);
+            if (stale.startsWith("blob:")) setTimeout(function release() {
+              if (stale === bdBase || stale === bdUrl || [...bdLayers].some(layer => layer.url === stale)) {
+                setTimeout(release, 2000);
+              } else URL.revokeObjectURL(stale);
+            }, 2000);
+            break;
+          }
         }
-        showBackdrop(key, url);
+        if (key === bdKey) showBackdrop(key, url);
       };
-      if (cv.toBlob && window.URL && URL.createObjectURL) cv.toBlob((b) => { if (b) apply(URL.createObjectURL(b)); }, "image/png");
-      else apply(cv.toDataURL("image/png"));
-    } catch (e) { /* без картинки — остаются CSS-градиенты */ }
+      if (cv.toBlob && window.URL && URL.createObjectURL) {
+        pendingBackgrounds.add(key);
+        try {
+          cv.toBlob(b => {
+            let url;
+            try { url = b ? URL.createObjectURL(b) : cv.toDataURL("image/png"); } catch {}
+            apply(url);
+          }, "image/png");
+        } catch { pendingBackgrounds.delete(key); apply(cv.toDataURL("image/png")); }
+      } else apply(cv.toDataURL("image/png"));
+      if (timing) recordTime("Фон · новая картинка", drawStart);
+    } catch (e) { bdKey = ""; /* без картинки — остаются CSS-градиенты */ }
   }
   let backdropTimer = 0;
   window.addEventListener("resize", () => {
@@ -3867,7 +3945,7 @@ window.__appStart = () => {
   function drawScreen() {
     const token = ++renderToken;
     if (view !== "schedule" && view !== "teacher" && pagerGeo) {
-      pagerGeo.pg.__timeline?.forEach(a => a.cancel());
+      unlinkPill(pagerGeo.pg);
       if (pageSize) pageSize.disconnect();
       if (pagerSizes) pagerSizes.disconnect();
       activePill = pagerGeo = measuredPage = null;
@@ -6588,6 +6666,7 @@ window.__appStart = () => {
     apply();
   }
   function resetPagerMotion() {
+    unlinkPill(pagerGeo?.pg);
     clearTimeout(settleTimer); settling = null;
     frameJobs.delete("pager");
     rafOn = 0;
@@ -6601,7 +6680,6 @@ window.__appStart = () => {
     const pg = pagerEl();
     if (!pg) return;
     if (pagerGeo && pagerGeo.pg !== pg) {
-      pagerGeo.pg.__timeline?.forEach(a => a.cancel());
       pagerSizes?.unobserve(pagerGeo.pg);
       resetPagerMotion();
     }
@@ -6618,7 +6696,7 @@ window.__appStart = () => {
   // и любая занятость приложения (перестройка дня, отрисовка) была видна рывком под пальцем.
   // Теперь дни лежат в родной горизонтальной прокрутке с защёлкиванием (scroll-snap): за пальцем ведёт
   // и доводит день сама iOS — в отдельном потоке и с системной физикой, как в нативных приложениях.
-  // JS только смотрит: двигает таблетку в полосе дней, а когда лента остановилась — делает день текущим.
+  // После остановки фиксируем положение плитки и делаем день текущим.
   // Соседей готовим с запасом. Шапку меняем после остановки, дальние дни удаляем в покое.
   let syncRender = false;
   let pgAnim = null;          // { goal } — лента едет к дню после нажатия (по полосе дней, «Сегодня», неделя)
@@ -6702,7 +6780,13 @@ window.__appStart = () => {
   window.addEventListener("scroll", noteMotion, {passive:true});
   document.addEventListener("touchstart", noteMotion, {passive:true, capture:true});
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { clearTimeout(fillTimer); return; }
+    if (document.hidden) {
+      clearTimeout(fillTimer);
+      const pg = pagerGeo?.pg;
+      if (pg?.__timeline) unlinkPill(pg, pg.scrollLeft / pagerW(pg));
+      pagerTouch = false;
+      return;
+    }
     const pg = pagerEl();
     if (pg) pagerFillLater(pg);
   });
@@ -6825,6 +6909,11 @@ window.__appStart = () => {
     scrolling = true;
     const x = pg.scrollLeft;
     pg.__left = x;
+    if (!pg.__timeline && pg.__pillLayers && !pgAnim?.autoPill && !document.hidden) {
+      const c = curPos();
+      if (c && Math.abs(x - (c.p.w * 7 + c.p.d) * pagerW(pg)) > 0.5)
+        linkPill(pg, c.p.w, pg.__pillLayers);
+    }
     if (Math.abs(x - lastX) > 0.5) { moveDir = Math.sign(x - lastX); lastX = x; }
     // При нажатии соседнего дня подсветку уже ведёт браузер.
     pg.__nextCenter = Math.round(x / pagerW(pg));
@@ -6881,6 +6970,8 @@ window.__appStart = () => {
       return;
     }
     tapGoal = null;
+    // Сначала зафиксировать конечную позицию всех трёх слоёв, затем снять привязку.
+    unlinkPill(pg, i);
     scrolling = false;
     moveDir = 0; lastX = pg.scrollLeft; caught = null;
     clearPass(pg);
@@ -7025,6 +7116,7 @@ window.__appStart = () => {
     if (!pg || !c || pg.children.length !== c.data.weeks.length * 7) return false;
     const i = np.w * 7 + np.d;
     fillPage(pg, i);
+    if (pg.__timeline) unlinkPill(pg, pg.scrollLeft / pagerW(pg));
     pgAnim = { goal: np, autoPill: !instant && np.w === c.p.w && Math.abs(np.d - c.p.d) === 1 };
     scrolling = true;
     // соседний день той же недели: таблетка едет сама (см. pillGo), а не кадр за кадром за прокруткой
@@ -7033,11 +7125,8 @@ window.__appStart = () => {
     armSettle(pg, 160);
     return true;
   }
-  // Таблетку снова двигает JS по событиям прокрутки. Раньше её вела анимация, привязанная к прокрутке
-  // (ScrollTimeline), но запись «Временной шкалы» с iPhone показала: Safari обновляет такие анимации на КАЖДОМ кадре,
-  // даже когда ничего не движется, — 20–76 пересчётов стилей и пересборок слоёв в секунду в покое (без неё — ноль,
-  // а во время свайпов пересчётов в 3–4 раза меньше). Плавнее от неё не стало, а лишней работы — заметно.
-  // ---- таблетка выбранного дня: плавно едет за листанием и к нажатому дню ----
+  // При свайпе браузер ведёт плитку вместе с лентой до конца инерции.
+  // В покое привязки нет. Если ScrollTimeline недоступен, работает pillFromScroll.
   let pillPos = [];
   let activePill = null;
   function pillEl() {
@@ -7089,7 +7178,12 @@ window.__appStart = () => {
     inn.style.columnGap = gap;
     putPill(c.p.d);
     el.classList.add("ready");
-    linkPill(pagerEl(), c.p.w, [el, inn.parentElement, inn]);
+    const pg = pagerEl();
+    if (pg) {
+      unlinkPill(pg);
+      pg.__pillLayers = !REDUCED && window.ScrollTimeline && pillPos.length === 7
+        ? [el, inn.parentElement, inn] : null;
+    }
     // день сменили нажатием / кнопкой «Сегодня» в той же неделе — таблетка переезжает, а не прыгает
     const wk = c.data.weeks[c.p.w].monday;
     if (pillPrev && pillPrev.week === wk && pillPrev.d !== c.p.d && !REDUCED) {
@@ -7108,14 +7202,16 @@ window.__appStart = () => {
   //    длительностью и кривой, что у родной прокрутки ленты (~0,3 с, плавный разгон и торможение).
   // На поддерживаемых устройствах браузер сам синхронизирует три слоя с прокруткой.
   // Вне текущей недели фиксируем крайний день до обновления шапки.
-  function linkPill(pg, week, layers) {
-    if (!pg) return;
-    pg.__timeline?.forEach(a => a.cancel());
+  function unlinkPill(pg, index) {
+    if (!pg?.__timeline) return;
+    if (Number.isFinite(index)) putPill(Math.max(0, Math.min(6, index - pg.__pillWeek * 7)));
+    const running = pg.__timeline;
     pg.__timeline = null;
+    for (const a of running) a.cancel();
+  }
+  function linkPill(pg, week, layers) {
     const last = pg.children.length - 1;
-    // В WebKit на iOS три постоянные анимации нагружали даже неподвижный экран.
-    // При свайпе используем существующий обработчик scroll, при нажатии — pillGo.
-    if (IOS || REDUCED || !window.ScrollTimeline || last < 6 || pillPos.length !== 7) return;
+    if (last < 6 || pg.__timeline) return;
     const animations = [];
     try {
       const timeline = new ScrollTimeline({ source: pg, axis: "x" });
@@ -7131,8 +7227,13 @@ window.__appStart = () => {
         animations.push(a);
         if (a.timeline !== timeline) throw new Error("ScrollTimeline unavailable");
       }
+      pillAnims.forEach(a => a.cancel());
+      pillAnims = [];
+      pg.__pillWeek = week;
       pg.__timeline = animations;
     } catch {
+      pg.__timeline = null;
+      pg.__pillLayers = null; // Не повторять неудавшуюся попытку на каждом кадре.
       animations.forEach(a => a.cancel());
     }
   }
@@ -7561,7 +7662,7 @@ window.__appStart = () => {
     ROOT.style.setProperty("--safe-top", fs ? `${(+sa.top || 0) + (+ca.top || 0)}px` : "0px");
     ROOT.style.setProperty("--safe-bottom", `${(+sa.bottom || 0) + (+ca.bottom || 0)}px`);
     ROOT.classList.toggle("fs", fs);
-    queueBackdrop();   // пятна фона плавно сходят на нет под часами — высота шторки поменялась
+    queueBackdrop();   // Проверить высоту фона под часами при изменении окна.
   }
   function setFullscreen(on) {
     if (!fsSupported()) return;
