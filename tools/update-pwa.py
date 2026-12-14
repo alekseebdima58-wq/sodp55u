@@ -18,13 +18,13 @@ API = f"https://storage.yandexcloud.net/{BUCKET}/"
 REPO = "https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/"
 MIME = {"cabinet.js": "application/javascript", "index.html": "text/html; charset=utf-8", "sw.js": "application/javascript",
         "version.json": "application/json"}
-VERSION = "bf5e6575f990"
+VERSION = "5cbeaf1663fb"
 PREVIOUS = "394408734bd1"
 HASH = {
     "cabinet.js": "ecfcf14c48ffcea0a5dd93b008efc90ecaf64920e0c127b9252000b505a707ab",
-    "index.html": "6717db0ad0e419ecef8e346aede1d7be191ca5ed54bdb79302f3037ee64f8f03",
-    "sw.js": "f30ccd51139bab670c25f8b82cdefafee515beef5e612c2b0d0b62d7e29e4286",
-    "version.json": "2a7e0da62737a211cc6b03e5e1be69391bfa3fd8ca711dfec660765e43c9d1e1"
+    "index.html": "8e4aa53a0fff8f8235e0e847a76023a187fe104a4c38306b12938a77fd40e736",
+    "sw.js": "cbc046f23147dbe2b7feb03877cddb13b0aaf6adc3f343aeae7678a1e019debc",
+    "version.json": "e2aa1832eccea3aaa3bc08d5c3fbdbae3a7e7c17c2637b18e514e29a76b32a6b"
 }
 
 
@@ -111,12 +111,12 @@ def install(rev):
     for folder in (local, cloud):
         version = json.loads((folder/"version.json").read_bytes())["v"]
         print(folder.name, version, flush=True)
-        if version not in (PREVIOUS, "41429022303c", VERSION):
+        if version not in (PREVIOUS, "41429022303c", "bf5e6575f990", VERSION):
             raise RuntimeError("Другая версия, установка остановлена")
         if digest((folder/"cabinet.js").read_bytes()) not in (HASH["cabinet.js"], "3b3aaa431cec5c9f58586c49a86bc69e487f1b5bae4ba44e40ef185cddb3328c"):
             raise RuntimeError("На сервере или в облаке обнаружена другая версия cabinet.js")
         for n in ("index.html", "sw.js"):
-            if not any(v.encode() in (folder/n).read_bytes() for v in (PREVIOUS, "41429022303c", VERSION)):
+            if not any(v.encode() in (folder/n).read_bytes() for v in (PREVIOUS, "41429022303c", "bf5e6575f990", VERSION)):
                 raise RuntimeError("Неизвестный файл: " + n)
     done = []
     try:

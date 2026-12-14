@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="bf5e6575f990">
+<meta name="app-ver" content="5cbeaf1663fb">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -3867,7 +3867,7 @@ window.__appStart = () => {
   function drawScreen() {
     const token = ++renderToken;
     if (view !== "schedule" && view !== "teacher" && pagerGeo) {
-      pagerGeo.pg.__timeline?.forEach(a => a.cancel());
+      unlinkPill(pagerGeo.pg);
       if (pageSize) pageSize.disconnect();
       if (pagerSizes) pagerSizes.disconnect();
       activePill = pagerGeo = measuredPage = null;
@@ -6588,6 +6588,7 @@ window.__appStart = () => {
     apply();
   }
   function resetPagerMotion() {
+    unlinkPill(pagerGeo?.pg);
     clearTimeout(settleTimer); settling = null;
     frameJobs.delete("pager");
     rafOn = 0;
@@ -6601,7 +6602,6 @@ window.__appStart = () => {
     const pg = pagerEl();
     if (!pg) return;
     if (pagerGeo && pagerGeo.pg !== pg) {
-      pagerGeo.pg.__timeline?.forEach(a => a.cancel());
       pagerSizes?.unobserve(pagerGeo.pg);
       resetPagerMotion();
     }
@@ -6618,7 +6618,7 @@ window.__appStart = () => {
   // и любая занятость приложения (перестройка дня, отрисовка) была видна рывком под пальцем.
   // Теперь дни лежат в родной горизонтальной прокрутке с защёлкиванием (scroll-snap): за пальцем ведёт
   // и доводит день сама iOS — в отдельном потоке и с системной физикой, как в нативных приложениях.
-  // JS только смотрит: двигает таблетку в полосе дней, а когда лента остановилась — делает день текущим.
+  // После остановки фиксируем положение плитки и делаем день текущим.
   // Соседей готовим с запасом. Шапку меняем после остановки, дальние дни удаляем в покое.
   let syncRender = false;
   let pgAnim = null;          // { goal } — лента едет к дню после нажатия (по полосе дней, «Сегодня», неделя)
@@ -6702,7 +6702,13 @@ window.__appStart = () => {
   window.addEventListener("scroll", noteMotion, {passive:true});
   document.addEventListener("touchstart", noteMotion, {passive:true, capture:true});
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { clearTimeout(fillTimer); return; }
+    if (document.hidden) {
+      clearTimeout(fillTimer);
+      const pg = pagerGeo?.pg;
+      if (pg?.__timeline) unlinkPill(pg, pg.scrollLeft / pagerW(pg));
+      pagerTouch = false;
+      return;
+    }
     const pg = pagerEl();
     if (pg) pagerFillLater(pg);
   });
@@ -6825,6 +6831,11 @@ window.__appStart = () => {
     scrolling = true;
     const x = pg.scrollLeft;
     pg.__left = x;
+    if (!pg.__timeline && pg.__pillLayers && !pgAnim?.autoPill && !document.hidden) {
+      const c = curPos();
+      if (c && Math.abs(x - (c.p.w * 7 + c.p.d) * pagerW(pg)) > 0.5)
+        linkPill(pg, c.p.w, pg.__pillLayers);
+    }
     if (Math.abs(x - lastX) > 0.5) { moveDir = Math.sign(x - lastX); lastX = x; }
     // При нажатии соседнего дня подсветку уже ведёт браузер.
     pg.__nextCenter = Math.round(x / pagerW(pg));
@@ -6881,6 +6892,8 @@ window.__appStart = () => {
       return;
     }
     tapGoal = null;
+    // Сначала зафиксировать конечную позицию всех трёх слоёв, затем снять привязку.
+    unlinkPill(pg, i);
     scrolling = false;
     moveDir = 0; lastX = pg.scrollLeft; caught = null;
     clearPass(pg);
@@ -7025,6 +7038,7 @@ window.__appStart = () => {
     if (!pg || !c || pg.children.length !== c.data.weeks.length * 7) return false;
     const i = np.w * 7 + np.d;
     fillPage(pg, i);
+    if (pg.__timeline) unlinkPill(pg, pg.scrollLeft / pagerW(pg));
     pgAnim = { goal: np, autoPill: !instant && np.w === c.p.w && Math.abs(np.d - c.p.d) === 1 };
     scrolling = true;
     // соседний день той же недели: таблетка едет сама (см. pillGo), а не кадр за кадром за прокруткой
@@ -7033,11 +7047,8 @@ window.__appStart = () => {
     armSettle(pg, 160);
     return true;
   }
-  // Таблетку снова двигает JS по событиям прокрутки. Раньше её вела анимация, привязанная к прокрутке
-  // (ScrollTimeline), но запись «Временной шкалы» с iPhone показала: Safari обновляет такие анимации на КАЖДОМ кадре,
-  // даже когда ничего не движется, — 20–76 пересчётов стилей и пересборок слоёв в секунду в покое (без неё — ноль,
-  // а во время свайпов пересчётов в 3–4 раза меньше). Плавнее от неё не стало, а лишней работы — заметно.
-  // ---- таблетка выбранного дня: плавно едет за листанием и к нажатому дню ----
+  // При свайпе браузер ведёт плитку вместе с лентой до конца инерции.
+  // В покое привязки нет. Если ScrollTimeline недоступен, работает pillFromScroll.
   let pillPos = [];
   let activePill = null;
   function pillEl() {
@@ -7089,7 +7100,12 @@ window.__appStart = () => {
     inn.style.columnGap = gap;
     putPill(c.p.d);
     el.classList.add("ready");
-    linkPill(pagerEl(), c.p.w, [el, inn.parentElement, inn]);
+    const pg = pagerEl();
+    if (pg) {
+      unlinkPill(pg);
+      pg.__pillLayers = !REDUCED && window.ScrollTimeline && pillPos.length === 7
+        ? [el, inn.parentElement, inn] : null;
+    }
     // день сменили нажатием / кнопкой «Сегодня» в той же неделе — таблетка переезжает, а не прыгает
     const wk = c.data.weeks[c.p.w].monday;
     if (pillPrev && pillPrev.week === wk && pillPrev.d !== c.p.d && !REDUCED) {
@@ -7108,14 +7124,16 @@ window.__appStart = () => {
   //    длительностью и кривой, что у родной прокрутки ленты (~0,3 с, плавный разгон и торможение).
   // На поддерживаемых устройствах браузер сам синхронизирует три слоя с прокруткой.
   // Вне текущей недели фиксируем крайний день до обновления шапки.
-  function linkPill(pg, week, layers) {
-    if (!pg) return;
-    pg.__timeline?.forEach(a => a.cancel());
+  function unlinkPill(pg, index) {
+    if (!pg?.__timeline) return;
+    if (Number.isFinite(index)) putPill(Math.max(0, Math.min(6, index - pg.__pillWeek * 7)));
+    const running = pg.__timeline;
     pg.__timeline = null;
+    for (const a of running) a.cancel();
+  }
+  function linkPill(pg, week, layers) {
     const last = pg.children.length - 1;
-    // В WebKit на iOS три постоянные анимации нагружали даже неподвижный экран.
-    // При свайпе используем существующий обработчик scroll, при нажатии — pillGo.
-    if (IOS || REDUCED || !window.ScrollTimeline || last < 6 || pillPos.length !== 7) return;
+    if (last < 6 || pg.__timeline) return;
     const animations = [];
     try {
       const timeline = new ScrollTimeline({ source: pg, axis: "x" });
@@ -7131,8 +7149,13 @@ window.__appStart = () => {
         animations.push(a);
         if (a.timeline !== timeline) throw new Error("ScrollTimeline unavailable");
       }
+      pillAnims.forEach(a => a.cancel());
+      pillAnims = [];
+      pg.__pillWeek = week;
       pg.__timeline = animations;
     } catch {
+      pg.__timeline = null;
+      pg.__pillLayers = null; // Не повторять неудавшуюся попытку на каждом кадре.
       animations.forEach(a => a.cancel());
     }
   }
