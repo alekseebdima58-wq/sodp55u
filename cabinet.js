@@ -157,14 +157,21 @@
   }
   const SCORE = { good: 5, ok: 4, mid: 3, bad: 2 };
   const markClass = { good: "k-lec", ok: "k-oth", mid: "k-prac", bad: "cab-bad", other: "cab-neutral" };
+  // Снимки заменяются целиком. Старые списки не удерживаем после выхода.
+  const gradesBySnapshot = new WeakMap();
   function gradeRows() {
-    return (sections("grades") || []).flatMap((section) => {
+    const source = sections("grades");
+    if (!source) return [];
+    if (gradesBySnapshot.has(source)) return gradesBySnapshot.get(source);
+    const rows = source.flatMap((section) => {
       const [d, f, dt, r, t, h, z] = ["Дисциплина", "Форма контроля", "Дата", "Результат", "Преподаватель", "Часы", "Зач. ед."].map((n) => col(section, n));
       return section.rows.map((row) => ({
         semester: section.title, subject: row[d] || row[0] || "—", form: row[f] || "", date: row[dt] || "", result: row[r] || "",
         teacher: row[t] || "", hours: row[h] || "", units: row[z] || "",
       }));
     });
+    gradesBySnapshot.set(source, rows);
+    return rows;
   }
   function average(rows) {
     const numeric = rows.map((row) => String(row.result).trim().toLowerCase())
@@ -413,7 +420,6 @@
       }
     } catch (e) { /* без системного уведомления */ }
   }
-  const isNewGrade = (r) => gradeEvents.some((e) => e.id === gradeId(r) && Date.now() - Date.parse(e.ts) < 3 * 864e5);
 
   // траектория: какие семестры раскрыты/свёрнуты вручную; план: выбранный семестр
   let openSteps = new Set(), closedSteps = new Set(), planSem = null, gradesSem = null;
@@ -505,14 +511,24 @@
     const rows = gradeRows();
     if (!rows.length) return empty(icons.empty, "Оценок пока нет", "Они появятся после первой сессии.");
     const semNo = (t) => parseInt(t, 10) || 0;
-    const sems = [...new Set(rows.map((r) => r.semester))].sort((a, b) => semNo(a) - semNo(b));
+    const now = Date.now();
+    const recent = new Set(gradeEvents.filter(e => now - Date.parse(e.ts) < 3 * 864e5).map(e => e.id));
+    const isNewGrade = r => recent.has(gradeId(r));
+    const groupsByTerm = new Map(), freshTerms = new Set(), markedTerms = new Set();
+    for (const r of rows) {
+      if (!groupsByTerm.has(r.semester)) groupsByTerm.set(r.semester, []);
+      groupsByTerm.get(r.semester).push(r);
+      if (isNewGrade(r)) freshTerms.add(r.semester);
+      if (r.result) markedTerms.add(r.semester);
+    }
+    const sems = [...groupsByTerm.keys()].sort((a, b) => semNo(a) - semNo(b));
     if (!sems.includes(gradesSem)) {
-      const withNew = sems.filter((t) => rows.some((r) => r.semester === t && isNewGrade(r)));
-      const withMarks = sems.filter((t) => rows.some((r) => r.semester === t && r.result));
+      const withNew = sems.filter((t) => freshTerms.has(t));
+      const withMarks = sems.filter((t) => markedTerms.has(t));
       gradesSem = withNew.pop() || withMarks.pop() || sems[sems.length - 1];
     }
-    const items = rows.filter((r) => r.semester === gradesSem);
-    const tabs = sems.length > 1 ? `<div class="cab-chips" role="group" aria-label="Семестр">${sems.map((t) => { const fresh = rows.some((r) => r.semester === t && isNewGrade(r)); return `<button class="cab-chip${t === gradesSem ? " on" : ""}" aria-pressed="${t === gradesSem}" data-cab="gradesem" data-arg="${esc(t)}"${fresh ? ` aria-label="${esc(`${t || "Без семестра"}, есть новые оценки`)}"` : ""}>${esc(t || "Без семестра")}${fresh ? `<i class="cab-dot" aria-hidden="true"></i>` : ""}</button>`; }).join("")}</div>` : "";
+    const items = groupsByTerm.get(gradesSem);
+    const tabs = sems.length > 1 ? `<div class="cab-chips" role="group" aria-label="Семестр">${sems.map((t) => { const fresh = freshTerms.has(t); return `<button class="cab-chip${t === gradesSem ? " on" : ""}" aria-pressed="${t === gradesSem}" data-cab="gradesem" data-arg="${esc(t)}"${fresh ? ` aria-label="${esc(`${t || "Без семестра"}, есть новые оценки`)}"` : ""}>${esc(t || "Без семестра")}${fresh ? `<i class="cab-dot" aria-hidden="true"></i>` : ""}</button>`; }).join("")}</div>` : "";
 
     // сводка: средний балл и раскладка оценок полоской
     const marked = items.filter((r) => r.result);
@@ -836,6 +852,7 @@
   // служебные столбцы сервера: кто староста и кто вы — не показываем полями, а отмечаем
   const MARKS = new Set(["Староста", "Это вы"]);
   function people() {
+    const counts = new Map();
     return (sections("group") || []).flatMap((s) => {
       const name = Math.max(0, col(s, "ФИО"));
       const flag = (r, c) => col(s, c) >= 0 && /^да$/i.test(String(r[col(s, c)] || ""));
@@ -843,9 +860,10 @@
         name: r[name], id: "", captain: flag(r, "Староста"), me: flag(r, "Это вы"),
         fields: s.columns.map((c, i) => [c, r[i]]).filter(([c, v], i) => i !== name && c && v && !MARKS.has(c)),
       }));
-    }).map((p, i, all) => {
+    }).map((p) => {
       // адрес человека — «p» и номер из ФИО; у полных тёзок — ещё порядковый номер среди них
-      const nth = all.slice(0, i).filter((x) => x.name === p.name).length;
+      const nth = counts.get(p.name) || 0;
+      counts.set(p.name, nth + 1);
       return { ...p, id: `p${shortId(nth ? `${p.name}#${nth}` : p.name)}` };
     });
   }
@@ -1070,7 +1088,8 @@
     // «Успеваемость» не пересоздаём, если она не изменилась: новый блок начинал свечение заново, и при
     // возврате в кабинет и при обновлении статуса («Обновляем с сайта вуза…») карточка заметно дёргалась
     const oldHero = root.querySelector(".cab-hero");
-    paint();
+    const measure = app().measureCabinet;
+    if (measure) measure(paint); else paint();
     homeDirty = false;
     homeDay = +today();
     const newHero = oldHero && root.querySelector(".cab-hero");
@@ -1103,16 +1122,19 @@
     const chip = root.querySelector(".cab-chip.on"), strip = chip?.parentElement;
     if (chip && strip) strip.scrollLeft = chip.offsetLeft - (strip.clientWidth - chip.offsetWidth) / 2;
   }
+  const nameParts = new WeakMap();
   function filterPeople() {
     const words = searchText.trim().toLowerCase().replace(/ё/g, "е").split(/\s+/).filter(Boolean);
     let shown = 0;
     root.querySelectorAll("[data-name]").forEach((row) => {
-      const parts = row.dataset.name.split(/\s+/);
+      let parts = nameParts.get(row);
+      if (!parts) { parts = row.dataset.name.split(/\s+/); nameParts.set(row, parts); }
       const ok = words.every((w) => parts.some((p) => p.startsWith(w)));
-      row.hidden = !ok; if (ok) shown++;
+      if (row.hidden === ok) row.hidden = !ok;
+      if (ok) shown++;
     });
     const none = root.querySelector("[data-cab-none]");
-    if (none) none.hidden = shown > 0;
+    if (none && none.hidden !== (shown > 0)) none.hidden = shown > 0;
   }
 
   async function load() {
