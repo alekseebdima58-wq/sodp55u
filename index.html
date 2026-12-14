@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="5cbeaf1663fb">
+<meta name="app-ver" content="641ea3eb1ba0">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -975,6 +975,9 @@ button.offline span { min-width: 0; text-wrap: balance; }
 .days:has(.days-on) .day.on { color: var(--text); }
 .days:has(.days-on) .day.on .dots i { background: var(--k-bar); }
 .days:has(.days-on) .day.on .s { opacity: .65; }
+/* Под движущейся плиткой дата уже синяя. Белые цифры внутри рисует .days-on. */
+.days .pill.ready ~ .day.today :is(.n, .s) { color: var(--accent); opacity: 1; }
+html[data-theme="light"] .days .pill.ready ~ .day.today :is(.n, .s) { color: #0050CC; }
 .days-on { position: absolute; z-index: 2; left: 0; top: 4px; bottom: 4px; width: 0; overflow: hidden; border-radius: 18px; pointer-events: none; will-change: transform; }
 .days-on-in { position: absolute; left: 0; top: -4px; bottom: -4px; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: 100%; align-items: stretch;
   color: var(--on-accent); will-change: transform; }
