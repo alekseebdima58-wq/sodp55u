@@ -1,4 +1,4 @@
-"""Install the three PWA files from a pinned GitHub revision. Run from the bot directory."""
+"""Install the four PWA files from a pinned GitHub revision. Run from the bot directory."""
 from pathlib import Path
 import fcntl
 import hashlib
@@ -16,14 +16,15 @@ BUCKET = "sodp55u-raspisanie"
 SITE = f"https://{BUCKET}.website.yandexcloud.net/"
 API = f"https://storage.yandexcloud.net/{BUCKET}/"
 REPO = "https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/"
-MIME = {"index.html": "text/html; charset=utf-8", "sw.js": "application/javascript",
+MIME = {"cabinet.js": "application/javascript", "index.html": "text/html; charset=utf-8", "sw.js": "application/javascript",
         "version.json": "application/json"}
-VERSION = "394408734bd1"
-PREVIOUS = "b9f8fd07838f"
+VERSION = "41429022303c"
+PREVIOUS = "394408734bd1"
 HASH = {
-    "index.html": "b026ac7b62607c4e63b7d83d02fbbf9352490922fc518c54cef5e34209bc497f",
-    "sw.js": "be44b978a1585515d5e12839032735b7d82f0086bce0dd0191b3a0c7023a38c9",
-    "version.json": "a30a056eff7ab468b5c88689eb46b9359d0d593464310005bcf53893cd50cb20",
+    "cabinet.js": "ecfcf14c48ffcea0a5dd93b008efc90ecaf64920e0c127b9252000b505a707ab",
+    "index.html": "fa73787de1e9c96535ae2fbd4dca8628b6d143adc2f8fb33fd197125424cfa00",
+    "sw.js": "aba034af2cbf7f5103c3fb69bf95820624a616ab926e0e2866a5c65a0d6f7fad",
+    "version.json": "a8387501a1a8e7ca8b0a877be93d033af3e733c7c54af64f47582f16cf2f78ee"
 }
 
 
@@ -112,6 +113,8 @@ def install(rev):
         print(folder.name, version, flush=True)
         if version not in (PREVIOUS, VERSION):
             raise RuntimeError("Другая версия, установка остановлена")
+        if digest((folder/"cabinet.js").read_bytes()) not in (HASH["cabinet.js"], "3b3aaa431cec5c9f58586c49a86bc69e487f1b5bae4ba44e40ef185cddb3328c"):
+            raise RuntimeError("На сервере или в облаке обнаружена другая версия cabinet.js")
         for n in ("index.html", "sw.js"):
             if not any(v.encode() in (folder/n).read_bytes() for v in (PREVIOUS, VERSION)):
                 raise RuntimeError("Неизвестный файл: " + n)
