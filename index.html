@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="0021357ec9c8">
+<meta name="app-ver" content="b9f8fd07838f">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -331,7 +331,12 @@ h1 { margin: 6px 0 0;  font-weight: 700; letter-spacing: -.02em; line-height: 1.
 /* Листание дней — родная прокрутка с защёлкиванием: за пальцем ведёт и доводит день сам телефон
    (в отдельном потоке, с системной физикой), по одному дню за свайп. Вертикальная прокрутка — тоже родная. */
 .pager {
-  display: flex; margin: 0 calc(-1 * var(--side)); overflow-x: auto; overflow-y: hidden;
+  /* fitPager задаёт высоту содержимого. Тень последней пары выходит за неё,
+     но место до панели и длина прокрутки остаются прежними. */
+  --shadow-room: 28px;
+  box-sizing: content-box; padding-bottom: var(--shadow-room);
+  display: flex; margin: 0 calc(-1 * var(--side)) calc(-1 * var(--shadow-room));
+  overflow-x: auto; overflow-y: hidden;
   scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch;
   overscroll-behavior-x: contain; overflow-anchor: none; scrollbar-width: none;
 }
@@ -1840,7 +1845,7 @@ html.glass.nb-on .navbar .btn.icon-btn[data-act="back"],
 html.glass .sbar .btn.icon-btn[data-act="back"] { -webkit-backdrop-filter:none; backdrop-filter:none; }
 html.glass .sbar:not(.stuck):not(.vsmall)::before { -webkit-backdrop-filter:none; backdrop-filter:none; }
 html:not(.nb-on) .navbar:not(.nb-fading) { -webkit-backdrop-filter:none; backdrop-filter:none; }
-.page:not([data-cur]) .dot::after { animation-play-state: paused; }
+.page:not([data-cur]) .row .dot::after { animation-play-state: paused; }
 html.glass .sbar .whead :is(.wbtn, .icon-btn.bell) { -webkit-backdrop-filter: none; backdrop-filter: none; }
 /* ================= «Стекло, смелее» (проба, html.d3) =================
    Та же раскладка, что и сейчас; меняется подача: фон окрашен цветом текущей пары, крупнее заголовки и время,
@@ -2081,6 +2086,13 @@ window.__appStart = () => {
   }
   const busyFrames = () => performance.now() < calmAfter;
   const tabScroll = new Map(), tabNodes = new Map();
+  let tabHits = null;
+  function countRestore(hit) {
+    if (!tabHits) return;
+    const stat = tabHits[view] ||= { hits:0, total:0 };
+    stat.total++;
+    if (hit) stat.hits++;
+  }
   let lastMarkup = "", tabFade = null, cabinetRevision = 0;
   function saveTab() {
     if (stack.length) return;
@@ -2104,6 +2116,7 @@ window.__appStart = () => {
     const saved = tabNodes.get(view);
     tabNodes.delete(view);
     lastMarkup = html;
+    countRestore(saved?.html === html);
     if (saved && saved.html === html) {
       app.replaceChildren(...saved.nodes);
     } else app.innerHTML = html;
@@ -4845,7 +4858,11 @@ window.__appStart = () => {
     const p = pos[id];
     p.w = Math.min(Math.max(0, p.w), data.weeks.length - 1);
 
-    if (!isTeacher && restoreSchedule(data, p)) return;
+    if (!isTeacher) {
+      const restored = restoreSchedule(data, p);
+      countRestore(restored);
+      if (restored) return;
+    }
     const s = scheduleHTML(data, id, isTeacher);
     let head;
     // У группы «Сегодня» — это вкладка «Расписание» внизу; у преподавателя кнопка остаётся в шапке
@@ -4899,7 +4916,15 @@ window.__appStart = () => {
     }).join("");
   }
   const searchWordCache = new Map();
+  // updateRoster заменяет массив даже при изменении только списка предметов.
+  let previousList;
   function teacherListsHTML() {
+    if (previousList?.rows === roster && previousList.query === query) return previousList.html;
+    const html = buildTeacherList();
+    previousList = { rows:roster, query, html };
+    return html;
+  }
+  function buildTeacherList() {
     const subjects = groupTeacherSubjects();
     const q = query.trim().toLowerCase().replace(/ё/g, "е");
     // ищем по началу слов (фамилия, имя, отчество): «ис» — Исайчева, а не СтанИСлавовна и ЛарИСа
@@ -5875,6 +5900,7 @@ window.__appStart = () => {
   app.addEventListener("input", (ev) => {
     if (ev.target.id !== "q") return;
     query = ev.target.value;
+    lastMarkup = null; // результаты меняются отдельно от разметки экрана
     const box = document.getElementById("tlists");
     cancelAnimationFrame(searchFrame);
     if (box && index) searchFrame = requestAnimationFrame(() => {
@@ -6389,13 +6415,15 @@ window.__appStart = () => {
   // Все точки scroll-snap постоянны. Содержимое дальних дней освобождаем только в покое.
   const WARM_RADIUS = 3;
   // Пустые слоты сохраняют ширину и точки привязки. При пролистывании сдвигаем только края окна.
-  function trimWindow(pg, center) {
+  function trimOnePage(pg, center) {
     for (const page of pg.children) {
       if (Math.abs(+page.dataset.i - center) <= WARM_RADIUS || page.hasAttribute("data-lazy") ||
           page.hasAttribute("data-cur")) continue;
       page.setAttribute("data-lazy", "");
       page.replaceChildren();
+      return true;
     }
+    return false;
   }
   function warmAhead(pg, x) {
     const center = Math.round(x / pagerW(pg));
@@ -6409,8 +6437,6 @@ window.__appStart = () => {
     if (ahead?.hasAttribute("data-lazy") || pg.children[center + 2 * dir]?.hasAttribute("data-lazy")) {
       const advance = busyFrames() ? 2 : 4;
       for (let k = 1; k <= advance; k++) fillPage(pg, center + dir * k);
-      pg.__window = center + dir * Math.max(0, advance - WARM_RADIUS);
-      trimWindow(pg, pg.__window);
     }
   }
   function fillPage(pg, i) {
@@ -6443,13 +6469,14 @@ window.__appStart = () => {
       if (navBusy || pgAnim || busyFrames() || performance.now() - lastMotion < 420) { fillTimer = setTimeout(step, 250); return; }
       // В покое достраиваем по одному дню, оставляя время на отрисовку.
       const ci = curIndex(pg);
-      if (pg.__window !== ci) { trimWindow(pg, ci); pg.__window = ci; }
+      // Сначала готовим соседей. Дальние дни освобождаем по одному после жеста.
       for (let k = 1; k <= WARM_RADIUS; k++) {
         if (fillPage(pg, ci + k) || fillPage(pg, ci - k)) {
           fillTimer = setTimeout(step, 80);
           return;
         }
       }
+      if (trimOnePage(pg, ci)) { fillTimer = setTimeout(step, 80); return; }
       prepareCards(pg);
     };
     fillTimer = setTimeout(step, 160);
@@ -6663,8 +6690,6 @@ window.__appStart = () => {
     inc.setAttribute("data-cur", "");
     inc.removeAttribute("aria-hidden");
     inc.inert = false;
-    if (anim || pg.__window == null || Math.abs(pg.__window - i) > 2) pg.__window = i;
-    trimWindow(pg, pg.__window);
     const pillFrom = sameWeek && anim ? c.p.d : null;
     pos[c.id] = np;
     enterNext = false;
@@ -6811,7 +6836,9 @@ window.__appStart = () => {
     pg.__timeline?.forEach(a => a.cancel());
     pg.__timeline = null;
     const last = pg.children.length - 1;
-    if (REDUCED || !window.ScrollTimeline || last < 6 || pillPos.length !== 7) return;
+    // В WebKit на iOS три постоянные анимации нагружали даже неподвижный экран.
+    // При свайпе используем существующий обработчик scroll, при нажатии — pillGo.
+    if (IOS || REDUCED || !window.ScrollTimeline || last < 6 || pillPos.length !== 7) return;
     const animations = [];
     try {
       const timeline = new ScrollTimeline({ source: pg, axis: "x" });
@@ -7863,6 +7890,7 @@ window.__appStart = () => {
       badge.onclick=()=>finish("Остановлено вручную");
       document.body.append(badge);
       const r=run={start:performance.now(),prev:null,all:[],by:{},slow:[],clicks:{},queue:[],updates:{},draws:{},until:0,left:60};
+      tabHits = {};
       measureScreen=draw=>{
         const begin=performance.now(), name=screenName();
         const value=draw(), token=renderToken;
@@ -7909,6 +7937,10 @@ window.__appStart = () => {
         for (const [k,v] of Object.entries(obj)) lines.push(k+" · "+stats(v,frames));
       };
       list("Интервалы по действиям (окно 500 мс)",r.by,true);
+      const names = { schedule:"Расписание", teachers:"Преподаватели", settings:"Настройки" };
+      lines.push("", "Экраны из кэша / всего открытий и перерисовок");
+      for (const [key, stat] of Object.entries(tabHits)) lines.push(names[key]+" · "+stat.hits+"/"+stat.total);
+      tabHits = null;
       lines.push("","От события click до обработчика · "+stats(r.queue));
       list("От обработчика click до следующего rAF",r.clicks);
       list("Подготовка экрана с учётом ожидания данных",r.draws);
