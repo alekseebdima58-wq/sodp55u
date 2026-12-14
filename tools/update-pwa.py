@@ -18,13 +18,13 @@ API = f"https://storage.yandexcloud.net/{BUCKET}/"
 REPO = "https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/"
 MIME = {"cabinet.js": "application/javascript", "index.html": "text/html; charset=utf-8", "sw.js": "application/javascript",
         "version.json": "application/json"}
-VERSION = "79c66708910d"
+VERSION = "3e47677495c0"
 PREVIOUS = "394408734bd1"
 HASH = {
     "cabinet.js": "ecfcf14c48ffcea0a5dd93b008efc90ecaf64920e0c127b9252000b505a707ab",
-    "index.html": "8285553e572bedc71f02b42f19445939690821b0e70e0170c4e675b246ae4a66",
-    "sw.js": "53e9cb89171dd792b1d8f1d901a751a145d64276fe3c0c0c75746a605e6bbb85",
-    "version.json": "6ead4637fc8b0e7f2762e4052f05cc2769e5fcc0acb50114bfc09523825e911f"
+    "index.html": "f62648a3cfe201f8d3b66c7f7c63ea28e94b23dbeab6d5b566a68d79c6a36ab1",
+    "sw.js": "852d8ee008e48a84baa7364545714a5168b4d3c503459251eac47599062fbe86",
+    "version.json": "f96bec0fa8d3781f1cc8f6eb0a3c1277396f0ff1e02431320e99b34ae1b3fbc3"
 }
 
 
@@ -111,12 +111,12 @@ def install(rev):
     for folder in (local, cloud):
         version = json.loads((folder/"version.json").read_bytes())["v"]
         print(folder.name, version, flush=True)
-        if version not in (PREVIOUS, "41429022303c", "bf5e6575f990", "5cbeaf1663fb", "641ea3eb1ba0", VERSION):
+        if version not in (PREVIOUS, "41429022303c", "bf5e6575f990", "5cbeaf1663fb", "641ea3eb1ba0", "79c66708910d", VERSION):
             raise RuntimeError("Другая версия, установка остановлена")
         if digest((folder/"cabinet.js").read_bytes()) not in (HASH["cabinet.js"], "3b3aaa431cec5c9f58586c49a86bc69e487f1b5bae4ba44e40ef185cddb3328c"):
             raise RuntimeError("На сервере или в облаке обнаружена другая версия cabinet.js")
         for n in ("index.html", "sw.js"):
-            if not any(v.encode() in (folder/n).read_bytes() for v in (PREVIOUS, "41429022303c", "bf5e6575f990", "5cbeaf1663fb", "641ea3eb1ba0", VERSION)):
+            if not any(v.encode() in (folder/n).read_bytes() for v in (PREVIOUS, "41429022303c", "bf5e6575f990", "5cbeaf1663fb", "641ea3eb1ba0", "79c66708910d", VERSION)):
                 raise RuntimeError("Неизвестный файл: " + n)
     done = []
     try:

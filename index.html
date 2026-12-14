@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="79c66708910d">
+<meta name="app-ver" content="3e47677495c0">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -3047,52 +3047,90 @@ window.__appStart = () => {
   const pendingBackgrounds = new Set();
   let ambientChanged = false;
   let bdKey = "", bdUrl = "", bdQueued = 0;
-  // Смешиваем готовые фоны, не рисуя градиенты в каждом кадре.
-  const fadingBackgrounds = new Set();
-  function clearBackdropFades() {
-    for (const remove of fadingBackgrounds) remove();
-  }
-  async function showBackdrop(key, url) {
-    if (url === bdUrl) return;
-    const fade = bdUrl && !document.hidden && !navRM() && document.body.animate;
-    if (fade) {
-      const img = new Image();
-      img.src = url;
-      try { await img.decode(); } catch {}
-    }
-    if (key !== bdKey || url === bdUrl) return;
-    if (diagnosticOff.has("background")) { bdKey = ""; return; }
-    const previous = bdUrl;
-    bdUrl = url;
+  // Основу не трогаем до завершения перехода. Поверх проявляем уже декодированное изображение.
+  let bdBase = "", bdRequest = 0, bdFade = null;
+  const bdLayers = new Set();
+  function commitBackdrop(url) {
+    if (!url || url === bdBase) return;
+    bdBase = url;
     ROOT.style.setProperty("--g-img", `url("${url}")`);
     ROOT.classList.add("gpic");
-    if (!fade || document.hidden || navRM()) { clearBackdropFades(); return; }
-    const layers = [];
-    let timer;
-    const remove = () => {
-      clearTimeout(timer);
-      for (const layer of layers) layer.remove();
-      fadingBackgrounds.delete(remove);
-    };
-    fadingBackgrounds.add(remove);
+  }
+  function dropBackdropLayers(layers) {
+    for (const layer of layers) {
+      if (!bdLayers.delete(layer)) continue;
+      for (const anim of layer.animations) {
+        anim.onfinish = anim.oncancel = null;
+        anim.cancel();
+      }
+      for (const el of layer.nodes) el.remove();
+    }
+  }
+  function clearBackdropFades() {
+    bdFade = null;
+    commitBackdrop(bdUrl);
+    dropBackdropLayers(bdLayers);
+  }
+  function finishBackdrop(layer) {
+    if (bdFade !== layer) return;
+    bdFade = null;
+    commitBackdrop(bdUrl);
+    // Подложка должна успеть отрисоваться до удаления непрозрачного верхнего слоя.
+    const done = [...bdLayers];
+    requestAnimationFrame(() => requestAnimationFrame(() => dropBackdropLayers(done)));
+  }
+  async function showBackdrop(key, url) {
+    const request = ++bdRequest;
+    if (key !== bdKey || url === bdUrl) return;
+    if (diagnosticOff.has("background")) { bdKey = ""; return; }
+    if (!bdUrl || document.hidden || navRM() || !document.body.animate) {
+      bdUrl = url;
+      clearBackdropFades();
+      return;
+    }
+    // При возврате на исходный день разворачиваем переход с текущего кадра.
+    if (bdFade && (url === bdFade.url || url === bdFade.from)) {
+      bdUrl = url;
+      try { for (const a of bdFade.animations) a.reverse(); }
+      catch { clearBackdropFades(); }
+      return;
+    }
+    const image = new Image();
+    image.src = url;
+    try { await image.decode(); } catch {}
+    if (request !== bdRequest || key !== bdKey || url === bdUrl) return;
+    if (diagnosticOff.has("background")) { bdKey = ""; return; }
+    const layer = {url, from:bdFade ? null : bdBase, nodes:[], animations:[]};
+    bdUrl = url;
+    if (document.hidden || navRM()) { clearBackdropFades(); return; }
     try {
-      // Новый слой под уже исчезающими слоями сохраняет текущую смесь при быстром свайпе.
-      const cover = (host, top) => {
-        if (!host) return;
-        const el = document.createElement("div");
-        layers.push(el);
-        el.setAttribute("aria-hidden", "true");
-        el.style.cssText = `pointer-events:none;position:${top ? "absolute" : "fixed"};inset:0;z-index:-1;background:url("${previous}") 0 0 / 100% ${top ? "var(--bd-h, 100vh)" : "100%"} no-repeat`;
-        host.prepend(el);
-        return el.animate([{opacity:1},{opacity:0}], {duration:420,easing:"ease-in-out",fill:"forwards"});
-      };
-      const main = cover(document.body, false);
-      cover(document.querySelector(".topveil"), true);
-      main.onfinish = main.oncancel = remove;
-      timer = setTimeout(remove, 650);
-    } catch { remove(); }
+      // Для третьего цвета сохраняем уже видимую смесь до окончания нового перехода.
+      if (bdFade) for (const a of bdFade.animations) a.pause();
+      bdFade = layer;
+      bdLayers.add(layer);
+      image.alt = "";
+      image.setAttribute("aria-hidden", "true");
+      image.style.cssText = "position:fixed;inset:0;z-index:0;width:100%;height:100%;pointer-events:none;opacity:0";
+      layer.nodes.push(image);
+      document.body.appendChild(image);
+      const veil = document.querySelector(".topveil");
+      if (veil) {
+        const band = document.createElement("div");
+        band.setAttribute("aria-hidden", "true");
+        band.style.cssText = `pointer-events:none;position:absolute;inset:0;z-index:-1;opacity:0;background:url("${url}") 0 0 / 100% var(--bd-h, 100vh) no-repeat`;
+        layer.nodes.push(band);
+        veil.appendChild(band);
+      }
+      for (const el of layer.nodes) {
+        layer.animations.push(el.animate([{opacity:0},{opacity:1}], {duration:520,easing:"ease-in-out",fill:"both"}));
+      }
+      const main = layer.animations[0];
+      main.onfinish = () => finishBackdrop(layer);
+      main.oncancel = () => { if (bdFade === layer) clearBackdropFades(); };
+    } catch { clearBackdropFades(); }
   }
   document.addEventListener("visibilitychange", () => { if (document.hidden) clearBackdropFades(); });
+  window.addEventListener("pagehide", clearBackdropFades);
   function queueBackdrop() {
     if (bdQueued) return;
     bdQueued = requestAnimationFrame(() => setTimeout(() => { bdQueued = 0; paintBackdrop(); }, 0));
@@ -3183,9 +3221,13 @@ window.__appStart = () => {
         gradientCache.set(key, url);
         if (gradientCache.size > 5) {
           for (const [id, stale] of gradientCache) {
-            if (id === bdKey || stale === bdUrl) continue;
+            if (id === bdKey || stale === bdUrl || stale === bdBase) continue;
             gradientCache.delete(id);
-            if (stale.startsWith("blob:")) setTimeout(() => URL.revokeObjectURL(stale), 2000);
+            if (stale.startsWith("blob:")) setTimeout(function release() {
+              if (stale === bdBase || stale === bdUrl || [...bdLayers].some(layer => layer.url === stale)) {
+                setTimeout(release, 2000);
+              } else URL.revokeObjectURL(stale);
+            }, 2000);
             break;
           }
         }
