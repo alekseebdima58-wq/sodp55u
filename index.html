@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="41429022303c">
+<meta name="app-ver" content="bf5e6575f990">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -3040,7 +3040,54 @@ window.__appStart = () => {
   // Та же картинка — у снимка прошлого экрана и подложки уезжающего экрана (--g-img). Пока картинки нет
   // (самый первый кадр, старый браузер) — работают прежние CSS-градиенты.
   const gradientCache = new Map();
+  let ambientChanged = false;
   let bdKey = "", bdUrl = "", bdQueued = 0;
+  // Смешиваем готовые фоны, не рисуя градиенты в каждом кадре.
+  const fadingBackgrounds = new Set();
+  function clearBackdropFades() {
+    for (const remove of fadingBackgrounds) remove();
+  }
+  async function showBackdrop(key, url) {
+    if (url === bdUrl) return;
+    const fade = bdUrl && !document.hidden && !navRM() && document.body.animate;
+    if (fade) {
+      const img = new Image();
+      img.src = url;
+      try { await img.decode(); } catch {}
+    }
+    if (key !== bdKey || url === bdUrl) return;
+    if (diagnosticOff.has("background")) { bdKey = ""; return; }
+    const previous = bdUrl;
+    bdUrl = url;
+    ROOT.style.setProperty("--g-img", `url("${url}")`);
+    ROOT.classList.add("gpic");
+    if (!fade || document.hidden || navRM()) { clearBackdropFades(); return; }
+    const layers = [];
+    let timer;
+    const remove = () => {
+      clearTimeout(timer);
+      for (const layer of layers) layer.remove();
+      fadingBackgrounds.delete(remove);
+    };
+    fadingBackgrounds.add(remove);
+    try {
+      // Новый слой под уже исчезающими слоями сохраняет текущую смесь при быстром свайпе.
+      const cover = (host, top) => {
+        if (!host) return;
+        const el = document.createElement("div");
+        layers.push(el);
+        el.setAttribute("aria-hidden", "true");
+        el.style.cssText = `pointer-events:none;position:${top ? "absolute" : "fixed"};inset:0;z-index:-1;background:url("${previous}") 0 0 / 100% ${top ? "var(--bd-h, 100vh)" : "100%"} no-repeat`;
+        host.prepend(el);
+        return el.animate([{opacity:1},{opacity:0}], {duration:420,easing:"ease-in-out",fill:"forwards"});
+      };
+      const main = cover(document.body, false);
+      cover(document.querySelector(".topveil"), true);
+      main.onfinish = main.oncancel = remove;
+      timer = setTimeout(remove, 650);
+    } catch { remove(); }
+  }
+  document.addEventListener("visibilitychange", () => { if (document.hidden) clearBackdropFades(); });
   function queueBackdrop() {
     if (bdQueued) return;
     bdQueued = requestAnimationFrame(() => setTimeout(() => { bdQueued = 0; paintBackdrop(); }, 0));
@@ -3050,7 +3097,7 @@ window.__appStart = () => {
   }
   function paintBackdropImpl() {
     if (diagnosticOff.has("background")) return;
-    if (busyFrames() && bdUrl) { clearTimeout(backdropTimer); backdropTimer = setTimeout(queueBackdrop, 250); return; }
+    if (busyFrames() && bdUrl && !ambientChanged) { clearTimeout(backdropTimer); backdropTimer = setTimeout(queueBackdrop, 250); return; }
     if (!ROOT.classList.contains("glass") || !document.body) return;
     try {
       const W = Math.max(1, Math.round(innerWidth)), H = Math.max(64, Math.round(innerHeight / 64) * 64);   // высота — с шагом 64: панели браузера то прячутся, то появляются — пятна размытые, растяжение на пару процентов не видно
@@ -3082,12 +3129,11 @@ window.__appStart = () => {
       // бывает не равна высоте окна — картинки не совпадали, и по краю шапки шла видимая граница)
       const bh = `${Math.round(innerHeight)}px`;
       if (ROOT.style.getPropertyValue("--bd-h") !== bh) ROOT.style.setProperty("--bd-h", bh);
+      ambientChanged = false;
       if (key === bdKey) return;
       bdKey = key;
       if (gradientCache.has(key)) {
-        bdUrl = gradientCache.get(key);
-        ROOT.style.setProperty("--g-img", `url("${bdUrl}")`);
-        ROOT.classList.add("gpic");
+        showBackdrop(key, gradientCache.get(key));
         return;
       }
       const cw = Math.ceil(W / 2), ch = Math.ceil(H / 2);
@@ -3110,16 +3156,13 @@ window.__appStart = () => {
       x.globalAlpha = op; x.drawImage(off, 0, 0);
       const apply = (url) => {
         if (key !== bdKey) { if (url.startsWith("blob:")) URL.revokeObjectURL(url); return; }   // пока рисовали — всё поменялось
-        bdUrl = url;
         gradientCache.set(key, url);
         if (gradientCache.size > 4) {
           const first = gradientCache.keys().next().value, stale = gradientCache.get(first);
           gradientCache.delete(first);
           if (stale.startsWith("blob:")) setTimeout(() => URL.revokeObjectURL(stale), 2000);
         }
-        ROOT.style.setProperty("--g-img", `url("${url}")`);
-        ROOT.classList.add("gpic");
-
+        showBackdrop(key, url);
       };
       if (cv.toBlob && window.URL && URL.createObjectURL) cv.toBlob((b) => { if (b) apply(URL.createObjectURL(b)); }, "image/png");
       else apply(cv.toDataURL("image/png"));
@@ -4934,6 +4977,7 @@ window.__appStart = () => {
     if (ROOT.style.getPropertyValue("--amb") === color) return;
     if (color) ROOT.style.setProperty("--amb", color);
     else ROOT.style.removeProperty("--amb");
+    ambientChanged = true;
     queueBackdrop();
   }
   async function renderSchedule(token) {
@@ -8090,6 +8134,7 @@ window.__appStart = () => {
       timing = r.work = Object.create(null);
       if (!keys.length) return;
       diagnosticOff = new Set(keys);
+      if (diagnosticOff.has("background")) clearBackdropFades();
       r.style = document.createElement("style");
       r.style.textContent = keys.map(k => variants[k][1]).join("\n");
       document.head.appendChild(r.style);
