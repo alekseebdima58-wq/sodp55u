@@ -1,4 +1,4 @@
-"""Install the three changed PWA files from a pinned GitHub revision. Run from the bot directory."""
+"""Install the four changed PWA files from a pinned GitHub revision. Run from the bot directory."""
 from pathlib import Path
 import fcntl
 import hashlib
@@ -16,19 +16,21 @@ BUCKET = "sodp55u-raspisanie"
 SITE = f"https://{BUCKET}.website.yandexcloud.net/"
 API = f"https://storage.yandexcloud.net/{BUCKET}/"
 REPO = "https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/"
-MIME = {"index.html": "text/html; charset=utf-8", "sw.js": "application/javascript",
+MIME = {"cabinet.js": "application/javascript", "index.html": "text/html; charset=utf-8", "sw.js": "application/javascript",
         "version.json": "application/json"}
-VERSION = "d1948f1ced91"
-PREVIOUS = "66b75fe9d77c"
+VERSION = "44cea01cde19"
+PREVIOUS = "d1948f1ced91"
 OLD = {
-    "index.html": "a7b934fdba351df5931a7b7e9cd32962c6264672258a0fe0102daa341b5d8022",
-    "sw.js": "b271166c2f5b5a033c10d00ccc914997d6ad73def506d78f078b957624dc10e2",
-    "version.json": "5244969a2e92f50d59313ad6e0b09c333fdda40e397c9264f7149f3090211fe2"
-}
-HASH = {
+    "cabinet.js": "ecfcf14c48ffcea0a5dd93b008efc90ecaf64920e0c127b9252000b505a707ab",
     "index.html": "6776191fad083ded917de5d2632c05f9f84316352c31197bf6ecc808d6bc27eb",
     "sw.js": "873f65e7d114916bc8826a7106bded6fa3e145574ffc5fec29de2daceb904f7b",
     "version.json": "505ae27a91af3c4a5d171607ce3cacd94a0265f6d608c44ee8481bb3c7e54bc0"
+}
+HASH = {
+    "cabinet.js": "62b48348db4a0c7149f93289570d38e44179c623cd795e8d8a24d12dfbb4fca1",
+    "index.html": "828129866e22d1b89739fa8595e8a132dab5b5043a946c9a24b854f669ba1a66",
+    "sw.js": "c00cdb92583d01d0001f98d523c0269138b549ebcc4ab380353d5ef23048174c",
+    "version.json": "6f69efcf71e2cff1a84e83a89e565af927fb0fc17639d78e46662c70d04705d0"
 }
 
 

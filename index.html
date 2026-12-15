@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="d1948f1ced91">
+<meta name="app-ver" content="44cea01cde19">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -348,6 +348,7 @@ h1 { margin: 6px 0 0;  font-weight: 700; letter-spacing: -.02em; line-height: 1.
 }
 /* Ещё не достроенный день — пустая страница; у неё должна быть высота, иначе WebKit не считает её точкой остановки */
 .pager > .page[data-lazy] { min-height: 60vh; }
+#app > .pager > .page[data-warm]:not([data-lazy]) { will-change: transform; }
 .pager > .page[data-pass] { scroll-snap-align: none; }   /* День, к которому лента уже ехала, — на время быстрого свайпа не точка остановки */
 
 .empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 48px 24px 24px; }
@@ -2068,23 +2069,20 @@ window.__appStart = () => {
     const begin = performance.now();
     try { return fn(...args); } finally { recordTime(label, begin); }
   }
-  let uiFrame = 0, sampleUntil = 0, previousStamp = 0, calmAfter = 0, misses = 0;
+  let uiFrame = 0, calmAfter = 0, misses = 0;
   function queueFrame(key, read) {
     frameJobs.set(key, read);
     if (!uiFrame) uiFrame = requestAnimationFrame(flushFrame);
   }
-  function flushFrame(stamp) {
+  // Активный счётчик уже получает все интервалы. Не запускаем второй цикл rAF.
+  function observeGap(stamp, gap) {
+    if (gap <= 0 || gap >= 120) { misses = 0; return; }
+    misses = Math.max(0, Math.min(6, misses + (gap > 25 ? 2 : -1)));
+    if (misses >= 3 || gap >= 40) calmAfter = stamp + 650;
+  }
+  function flushFrame() {
     uiFrame = 0;
-    const gap = stamp - previousStamp;
-    if (previousStamp && gap > 0 && gap < 120) {
-      misses = Math.max(0, Math.min(6, misses + (gap > 25 ? 2 : -1)));
-      if (misses >= 3 || gap >= 40) calmAfter = stamp + 650;
-    }
-    previousStamp = stamp < sampleUntil ? stamp : 0;
-    if (!frameJobs.size) {
-      if (previousStamp) uiFrame = requestAnimationFrame(flushFrame);
-      return;
-    }
+    if (!frameJobs.size) return;
     const jobs = [...frameJobs.values()], writes = [];
     frameJobs.clear();
     for (const read of jobs) {
@@ -2092,11 +2090,6 @@ window.__appStart = () => {
       catch (err) { console.error(err); }
     }
     for (const write of writes) { try { write(); } catch (err) { console.error(err); } }
-    if (previousStamp && !uiFrame) uiFrame = requestAnimationFrame(flushFrame);
-  }
-  function sampleMotion(now = performance.now()) {
-    sampleUntil = now + 350;
-    if (!uiFrame) uiFrame = requestAnimationFrame(flushFrame);
   }
   const busyFrames = () => performance.now() < calmAfter;
   const tabScroll = new Map(), tabNodes = new Map();
@@ -2397,12 +2390,14 @@ window.__appStart = () => {
     // ещё и сам элемент под пальцем; одно и то же событие обрабатываем один раз.
     const seen = new WeakSet();
     const once = (fn) => (e) => { if (seen.has(e)) return; seen.add(e); fn(e); };
+    let blocking = false;
     function bindTarget(el) {
       if (tgt) { tgt.removeEventListener("touchmove", tMove, { capture: true }); tgt.removeEventListener("touchend", tEnd, { capture: true }); tgt.removeEventListener("touchcancel", tEnd, { capture: true }); }
       tgt = el;
+      blocking = !!el && live.some(c => c.g.prevent !== false);
       if (!el) return;
-      // в зоне горизонтальных жестов (или когда возможен «назад» от края) — с правом отменить прокрутку, иначе пассивно
-      el.addEventListener("touchmove", tMove, { passive: !(edgeOn || inZone(el)), capture: true });
+      // Отменять прокрутку может только жест, реально начатый у края или в уведомлении.
+      el.addEventListener("touchmove", tMove, { passive: !blocking, capture: true });
       el.addEventListener("touchend", tEnd, { passive: true, capture: true });
       el.addEventListener("touchcancel", tEnd, { passive: true, capture: true });
     }
@@ -2443,20 +2438,24 @@ window.__appStart = () => {
     function finish(c, info) { try { flushMove(c); c.g.end && c.g.end(c.st, info); } catch (err) { try { DIAG.add("err", "жест: " + String(err && err.message || err).slice(0, 120)); } catch (x) { /* без отчёта */ } } }
     function cancelAll() {
       const was = live; live = []; const o = owner; owner = null;
+      bindTarget(null);
       for (const c of was) finish(c, { claimed: c === o, cancelled: true, vx: 0, vy: 0, dx: 0, dy: 0 });
     }
     function onStart(e) {
       if (e.touches.length !== 1) { cancelAll(); return; }
       if (live.length) cancelAll();
-      const t = e.touches[0], now = evTime(e, null);
-      sx = t.clientX; sy = t.clientY; hist = [{ t: now, x: sx, y: sy }]; last = hist[0];
-      bindTarget(e.target && e.target.addEventListener ? e.target : null);
+      const t = e.touches[0];
+      sx = t.clientX; sy = t.clientY;
       const p = { x: sx, y: sy, target: e.target, e };
       for (const g of list) {
         let st = null;
         try { st = g.start(p); } catch (err) { st = null; }
         if (st) live.push({ g, st, cx: sx, cy: sy });
       }
+      if (!live.length) return;
+      hist = [{ t: evTime(e, null), x: sx, y: sy }]; last = hist[0];
+      // Для обычной прокрутки достаточно пассивных слушателей документа.
+      if (live.some(c => c.g.prevent !== false)) bindTarget(e.target);
     }
     function onMove(e) {
       if (!live.length) return;
@@ -2474,11 +2473,13 @@ window.__appStart = () => {
             owner = c; c.cx = t.clientX; c.cy = t.clientY;   // считаем от точки узнавания — без рывка
             for (const o of live) if (o !== c) finish(o, { claimed: false, dropped: true, vx: 0, vy: 0, dx, dy });
             live = [c];
+            if (!tgt) bindTarget(e.target);
             c.g.claim && c.g.claim(c.st, { x: t.clientX, y: t.clientY });
             break;
           }
           if (r < 0) { live = live.filter((o) => o !== c); finish(c, { claimed: false, dropped: true, vx: 0, vy: 0, dx, dy }); }
         }
+        if (!live.length) { bindTarget(null); return; }
         if (!owner) return;
       }
       if (owner.g.prevent !== false && e.cancelable) e.preventDefault();
@@ -2498,37 +2499,24 @@ window.__appStart = () => {
       }
       const v = velocity(now), was = live, o = owner;
       live = []; owner = null;
+      bindTarget(null);
       for (const c of was) {
         const x = last ? last.x : sx, y = last ? last.y : sy;
         finish(c, { claimed: c === o, vx: v.vx, vy: v.vy, x, y, dx: x - c.cx, dy: y - c.cy, moved: c === o && last !== hist[0], e });
       }
     }
     const dMove = once(onMove), dEnd = once(onEnd), tMove = once(onMove), tEnd = once(onEnd);
-    // Пассивные касания. Обработчик с правом отменить прокрутку (passive: false) заставляет браузер на каждом
-    // движении пальца ждать JS: если приложение в этот момент занято, прокрутка трогается с задержкой.
-    // Отменять прокрутку нужно только горизонтальным жестам — листанию дней и свайпу уведомления (их зоны —
-    // [data-pager] и .ncw, см. Gesture.zones) и свайпу «назад» от края (весь экран, только вне Telegram и только
-    // когда есть куда вернуться — Gesture.edge). Всё остальное (вкладка «Преподаватели», настройки, шапка) — пассивно:
-    // там прокручивает сам телефон, не дожидаясь JS.
-    // Лента дней — родная прокрутка, её касания пассивны (иначе iPhone ждал бы JS на каждом движении пальца)
+    // Прокрутка документа всегда пассивна. Жест у края слушаем на самом
+    // элементе, а не на всём документе в течение жизни вложенного экрана.
     const ZONE = ".ncw";
-    let edgeOn = false;
-    const inZone = (el) => !!(el && el.closest && el.closest(ZONE));
-    const bMove = (e) => dMove(e);                                            // может отменить прокрутку
-    const pMove = (e) => { if (edgeOn || inZone(e.target)) return; dMove(e); };   // пассивный: в зонах ждёт bMove
+    const bMove = (e) => dMove(e);
+    const pMove = (e) => { if (live.length && !blocking) dMove(e); };
     function zones(root) {
       for (const el of root.matches(ZONE) ? [root] : root.querySelectorAll(ZONE)) {
         if (el.__gz) continue;
         el.__gz = 1;
         el.addEventListener("touchmove", bMove, { passive: false, capture: true });
       }
-    }
-    function edge(on) {
-      on = !!on;
-      if (on === edgeOn) return;
-      edgeOn = on;
-      if (on) document.addEventListener("touchmove", bMove, { passive: false, capture: true });
-      else document.removeEventListener("touchmove", bMove, { capture: true });
     }
     let on = false;
     function add(g) {   // g.prio — кто раньше узнаёт своё движение (свайп «назад» от края — первым)
@@ -2543,7 +2531,7 @@ window.__appStart = () => {
       document.addEventListener("visibilitychange", () => { if (document.hidden) cancelAll(); });
     }
     const busy = () => !!owner;
-    return { add, busy, cancelAll, zones, edge };
+    return { add, busy, cancelAll, zones };
   })();
 
   // Общая физика «доезда» после отпускания. dist — сколько осталось проехать (px, со знаком),
@@ -3785,16 +3773,16 @@ window.__appStart = () => {
         <div class="hd"><span class="status" data-status>${esc(it.statusText)}</span><span class="kind">${esc(it.k.label)}</span></div>
         <h3>${esc(it.subject)}</h3>${meta ? `<div class="meta">${meta}</div>` : ""}${isOpened ? roomBtnHTML(it, isTeacher) : ""}</div>`;
     }
-    return `<li class="${cls}" style="--i:${n}" data-row="${it.i}">
+    return `<div class="${cls}" style="--i:${n}" data-row="${it.i}">
       <div class="time"><span class="st">${esc(it.start || it.time || "—")}</span><span class="en">${esc(it.end)}</span></div>
-      <div class="rail">${rail}</div>${body}</li>`;
+      <div class="rail">${rail}</div>${body}</div>`;
   }
 
   function breakHTML(it) {
-    return `<li class="brk${it.active ? " active" : ""}" style="--p:${it.p}%;--pn:${it.p / 100}" data-brk="${it.i}" aria-hidden="${it.active ? "false" : "true"}">
+    return `<div class="brk${it.active ? " active" : ""}" style="--p:${it.p}%;--pn:${it.p / 100}" data-brk="${it.i}" aria-hidden="${it.active ? "false" : "true"}">
       <div class="time">${it.active ? `<span class="bnow" data-bnow>${esc(it.nowLabel)}</span>` : ""}</div>
       <div class="rail2"><span class="dash"></span>${it.active ? `<span class="bmark"></span>` : ""}</div>
-      <div class="blbl">${I.cup}<span data-btext>Перерыв · ${esc(it.text)}</span></div></li>`;
+      <div class="blbl">${I.cup}<span data-btext>Перерыв · ${esc(it.text)}</span></div></div>`;
   }
 
   const PAGER_SPAN = 2;   // Сколько дней с каждой стороны от текущего готовы сразу (остальные — в паузах)
@@ -3840,7 +3828,13 @@ window.__appStart = () => {
     if (m.n) {
       let n = 0;
       main += `<ol class="tl${enter ? " enter" : ""}">`;
-      for (const it of m.items) main += it.type === "break" ? breakHTML(it) : lessonHTML(it, n++, isTeacher);
+      // Перерыв и следующая пара при раскрытии всегда сдвигаются вместе.
+      let gap = "";
+      for (const it of m.items) {
+        if (it.type === "break") { gap = breakHTML(it); continue; }
+        main += `<li class="lesson-slot">${gap}${lessonHTML(it, n++, isTeacher)}</li>`;
+        gap = "";
+      }
       main += `</ol>`;
     } else if (!exams.length) {
       main += `<div class="empty"><div class="ic">${I.moon}</div><div class="h">Пар нет</div>
@@ -4563,6 +4557,7 @@ window.__appStart = () => {
   Gesture.add({
     name: "уведомление",
     start(p) {
+      if (view !== "notif" && !ncOpenW) return null;
       const w = p.target.closest && p.target.closest(".ncw");
       if (ncOpenW && ncOpenW !== w) ncClose(true);
       if (!w || !app.contains(w) || p.target.closest(".nc-del")) return null;
@@ -5943,11 +5938,12 @@ window.__appStart = () => {
   }
   // На кадр нужен только один из двух заголовков.
   function onWindowScroll() {
+    noteMotion();
     if (view === "schedule" || view === "teacher") {
       // Положение закреплённой шапки обновляем в текущем событии прокрутки iOS.
       syncBar();
     }
-    else nbQueue();
+    else if (!nbSize || nbDirty || !nbHeading?.isConnected || (scrollY > nbThreshold) !== nbOn) nbQueue();
   }
   window.addEventListener("scroll", onWindowScroll, { passive: true });
   // ---------------- события ----------------
@@ -6275,7 +6271,7 @@ window.__appStart = () => {
     const sign = cardSign(it, expanded);
     const state = cardStates.get(row);
     if (state?.sign === sign) return state.body;
-    const tmp = document.createElement("ol");
+    const tmp = document.createElement("div");
     tmp.innerHTML = lessonHTML({...it, compact:!expanded}, 0, teacher, expanded);
     const body = tmp.querySelector(".cc, .card");
     body.remove();
@@ -6328,7 +6324,8 @@ window.__appStart = () => {
     const body = alternateBody(row, it, isTeacher, expanded);
     cardStates.set(row, {sign:cardSign(it, !expanded), body:btn});
     const fresh = row;
-    row.parentElement.classList.remove("enter");
+    const slot = row.parentElement;
+    slot.parentElement.classList.remove("enter");
     if (REDUCED || !row.animate) {
       btn.replaceWith(body);
       fitPager();
@@ -6355,21 +6352,19 @@ window.__appStart = () => {
     const s0 = oldSeg ? oldSeg.getBoundingClientRect().height : 0;
     // где стояли пары ниже — потом они плавно доедут до новых мест
     const after = [], vh = window.innerHeight + 40;
-    // В обычном потоке все следующие строки сдвигаются на одну величину.
-    // После замены достаточно повторно измерить первую. При параллельных
-    // раскрытиях сохраняем индивидуальные измерения.
-    let concurrent = false;
-    for (let el = row.nextElementSibling; el; el = el.nextElementSibling) {
+    // Во время раскрытия меняется только высота этой строки. Геометрию
+    // последующих пар читаем один раз, до замены содержимого.
+    for (let el = slot.nextElementSibling; el; el = el.nextElementSibling) {
       const top = el.getBoundingClientRect().top;
-      // Строка не поднимется больше, чем на всю высоту прежней карточки.
-      if (top > vh + h0 && !concurrent && !el.__motion) break;
-      if (el.__motion) concurrent = true;
+      if (top > vh + rb.height) break;
       after.push([el, top]);
     }
     if (timing) recordTime("Карточка · геометрия до замены", beforeRead);
     const afterRead = timing && performance.now();
     oldBody.replaceWith(body);
-    if (fresh.matches(".live")) placeNowLabels(false, [fresh]);
+    if (it.st === "live") queueFrame("card-now-" + it.i, () => {
+      if (fresh.isConnected) placeNowLabels(true, [fresh]);
+    });
     const brR = body.getBoundingClientRect(), h1 = brR.height;
     const d = h1 - h0;   // > 0 — раскрываем, < 0 — сворачиваем
     // Всё, что нужно знать о новой карточке, меряем сразу, одним проходом — до любых изменений
@@ -6381,8 +6376,7 @@ window.__appStart = () => {
     const frR = fresh.getBoundingClientRect();
     const margins = { marginTop: bcs.marginTop, marginBottom: bcs.marginBottom,
       marginLeft: bcs.marginLeft, marginRight: bcs.marginRight };
-    const afterTop = concurrent ? after.map(([el]) => el.getBoundingClientRect().top) : null;
-    const shift = !concurrent && after.length ? after[0][1] - after[0][0].getBoundingClientRect().top : 0;
+    const shift = rb.height - frR.height;
     const seg = oldSeg;
     const s1 = seg && s0 ? seg.getBoundingClientRect().height || 1 : 1;
     const title = body.querySelector("h3");
@@ -6473,10 +6467,11 @@ window.__appStart = () => {
     // 1) пары ниже съезжают со старого места на новое
     // Только те, что видны на экране (или въедут на него). Каждая едущая пара — свой слой видеокарты,
     // и заводились они все разом в первом кадре: замер на iPhone — 3 медленных кадра в начале почти каждого раскрытия
-    after.forEach(([el, top0], i) => {
-      const dy = afterTop ? top0 - afterTop[i] : shift;
-      if (Math.abs(dy) > 0.5 && Math.min(top0, top0 - dy) < vh) play(el, [{ transform: `translateY(${dy}px)` }, { transform: "none" }], opt);
-    });
+    if (Math.abs(shift) > 0.5) for (const [el, top0] of after) {
+      if (Math.min(top0, top0 - shift) >= vh) continue;
+      // Одновременные раскрытия суммируют сдвиги, без скачка при втором касании.
+      play(el, [{ transform: `translateY(${shift}px)` }, { transform: "translateY(0px)" }], { ...opt, composite:"add" });
+    }
     // 2) линия слева растёт/укорачивается вместе с карточкой, кружок на конце остаётся круглым
     if (seg && s0 && Math.abs(s0 - s1) > 0.01) {
       const k = s0 / s1;
@@ -6546,8 +6541,10 @@ window.__appStart = () => {
         cardStates.set(row, {sign:cardSign(it, expanded), body});
       }
       if (row.isConnected) {
-        if (row.matches(".live")) placeNowLabels(false, [row]);
-        fitQuiet(pagerEl());
+        if (it.st === "live") queueFrame("card-now-" + it.i, () => {
+          if (row.isConnected) placeNowLabels(true, [row]);
+        });
+        if (d < 0 || reversed) fitQuiet(pagerEl());
       }
     };
     if (d >= 0) {
@@ -6684,7 +6681,31 @@ window.__appStart = () => {
     if (defer) return apply;
     apply();
   }
+  // Подсказываем браузеру, какие страницы понадобятся при следующем жесте.
+  // Ограничиваем подсказку тремя страницами и общей площадью, снимаем при уходе.
+  const touchPager = window.matchMedia?.("(pointer: coarse)").matches;
+  function preparePagerLayers(pg, ci) {
+    if (!pg || !touchPager || REDUCED) return;
+    const prev = pg.__warmLayers || [], next = [];
+    if (ci != null) {
+      let remaining = 10000000;
+      const scale = pagerW(pg) * (window.devicePixelRatio || 1) ** 2;
+      for (const i of [ci, ci + 1, ci - 1]) {
+        const page = pg.children[i];
+        if (!page || page.hasAttribute("data-lazy")) continue;
+        const area = scale * page.offsetHeight;
+        if (area && area <= Math.min(remaining, 4500000)) {
+          next.push(page);
+          remaining -= area;
+        }
+      }
+    }
+    for (const page of prev) if (!next.includes(page)) page.removeAttribute("data-warm");
+    for (const page of next) if (!prev.includes(page)) page.setAttribute("data-warm", "");
+    pg.__warmLayers = next;
+  }
   function resetPagerMotion() {
+    preparePagerLayers(pagerGeo?.pg);
     unlinkPill(pagerGeo?.pg);
     clearTimeout(settleTimer); settling = null; settleEpoch++;
     clearPass(pagerGeo?.pg);
@@ -6792,15 +6813,17 @@ window.__appStart = () => {
     return true;
   }
   let fillTimer = 0, lastMotion = -Infinity;
-  function noteMotion() { lastMotion = performance.now(); sampleMotion(); }
+  function noteMotion() { lastMotion = performance.now(); }
   app.addEventListener("click", noteMotion, { passive:true, capture:true });
-  window.addEventListener("scroll", noteMotion, {passive:true});
+  // Учитываем и прокрутку вложенных списков кабинета при фоновом обновлении.
+  app.addEventListener("scroll", () => { if (view === "cabinet") noteMotion(); }, {passive:true, capture:true});
   document.addEventListener("touchstart", noteMotion, {passive:true, capture:true});
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       clearTimeout(fillTimer);
       const pg = pagerGeo?.pg;
       if (pg?.__timeline) unlinkPill(pg, pg.scrollLeft / pagerW(pg));
+      preparePagerLayers(pg);
       pagerTouch = false;
       swipeTrace?.cancel();
       return;
@@ -6820,6 +6843,10 @@ window.__appStart = () => {
       // Готовим привязку в покое. Для одного ряда дней достаточно одной шкалы.
       if (pg.__pillLayers && !pg.__timeline && !pillAnims.some(a => a.playState === "running" || a.playState === "paused"))
         linkPill(pg, Math.floor(ci / 7), pg.__pillLayers);
+      if (!layersReady) {
+        preparePagerLayers(pg, ci);
+        layersReady = true;
+      }
       // Сначала готовим соседей. Дальние дни освобождаем по одному после жеста.
       for (let k = 1; k <= WARM_RADIUS; k++) {
         if (fillPage(pg, ci + k) || fillPage(pg, ci - k)) {
@@ -6836,7 +6863,7 @@ window.__appStart = () => {
       }
       if (reserveDays(pg, ci)) fillTimer = setTimeout(step, 90);
     };
-    let cardsReady = false;
+    let cardsReady = false, layersReady = false;
     fillTimer = setTimeout(step, 160);
   }
   function pillFromScroll(pg, left = pg.scrollLeft) {
@@ -6870,7 +6897,7 @@ window.__appStart = () => {
     }, { passive: true });
     pg.addEventListener("touchstart", (e) => {
       const t = e.touches && e.touches[0];
-      fingerAt = t ? { x: t.clientX, y: t.clientY } : null; fingerMoved = false; fingerDx = 0; tapGoal = null;
+      fingerAt = null; fingerMoved = false; fingerDx = 0; tapGoal = null;
       pagerTouch = true;
       swipeTrace?.down(pg);
       if (pgAnim && pgAnim.autoPill) {
@@ -6880,8 +6907,10 @@ window.__appStart = () => {
         pillFromScroll(pg);
       }
       // В покое scrollLeft не нужен. Считываем позицию только для перехвата инерции.
-      if (scrolling || pgAnim) pagerCatch(pg);
-      else caught = null;
+      if (scrolling || pgAnim) {
+        pagerCatch(pg);
+        if (caught && t) fingerAt = { x: t.clientX, y: t.clientY };
+      } else caught = null;
     }, { passive: true });
     // коснулся ленты на лету и отпустил, не сдвигая (нажатие по экрану во время листания) — день не теряется:
     // лента доезжает туда, куда ехала (сама iOS в этом случае встала бы на ближайший день)
@@ -6900,7 +6929,7 @@ window.__appStart = () => {
     pg.addEventListener("touchend", up, { passive: true });
     pg.addEventListener("touchmove", (e) => {
       const t = e.touches && e.touches[0];
-      if (!t || !fingerAt || !caught) return;
+      if (!caught || !t || !fingerAt) return;
       fingerDx = t.clientX - fingerAt.x;
       if (!fingerMoved && Math.hypot(fingerDx, t.clientY - fingerAt.y) > 8) fingerMoved = true;
       followCatch(pg);
@@ -6957,8 +6986,13 @@ window.__appStart = () => {
     if (swipeTrace) swipeTrace.scroll(pg, now);
     // При ScrollTimeline активный жест обычно не требует ни одной записи JS в DOM.
     const manual = !pg.__timeline && !(pgAnim?.autoPill && !pagerTouch);
-    sampleMotion(now);
-    if (!rafOn && (manual || pg.__nextCenter !== pg.__center)) {
+    lastMotion = now;
+    const center = pg.__nextCenter;
+    if (pg.__timeline && center !== pg.__center &&
+        !pg.children[center]?.hasAttribute("data-lazy") &&
+        !pg.children[center + 1]?.hasAttribute("data-lazy") &&
+        !pg.children[center - 1]?.hasAttribute("data-lazy")) pg.__center = center;
+    if (!rafOn && (manual || center !== pg.__center)) {
       rafOn = 1;
       queueFrame("pager", () => () => {
         rafOn = 0;
@@ -6999,7 +7033,7 @@ window.__appStart = () => {
         const delta = Math.abs(current - i * W);
         if (delta > 0.5 && !off) { armSettle(pg, 100); return; }
         if (delta > 0.5 && pg.clientWidth) pg.scrollLeft = i * W;
-        pagerSettle(pg, i, delta, ms === 0);
+        pagerSettle(pg, i, delta, ms === 0, delta > 0.5 ? pg.scrollLeft : current);
       };
       if (off) settleTimer = setTimeout(() => requestAnimationFrame(confirm), 100);
       else requestAnimationFrame(confirm);
@@ -7007,7 +7041,7 @@ window.__appStart = () => {
     if (ms) settleTimer = setTimeout(checkStop, ms);
     else checkStop();
   }
-  function pagerSettle(pg, i, delta, scrollEnd) {
+  function pagerSettle(pg, i, delta, scrollEnd, x) {
     if (tapGoal != null && i !== tapGoal) {   // браузер после нажатия встал не туда — доезжаем туда, куда ехали
       const g = tapGoal; tapGoal = null;
       pg.scrollTo({ left: g * pagerW(pg), behavior: REDUCED ? "auto" : "smooth" });
@@ -7016,7 +7050,7 @@ window.__appStart = () => {
     }
     tapGoal = null;
     // Сохраняем привязку, пока не изменилась неделя.
-    lastX = pg.scrollLeft;
+    lastX = pg.__left = x;
     if (pg.__timeline && Math.floor(i / 7) === pg.__pillWeek) putPill(i % 7);
     else unlinkPill(pg, i);
     swipeTrace?.stop(delta, scrollEnd);
@@ -7271,16 +7305,19 @@ window.__appStart = () => {
     if (last < 6 || pg.__timeline) return;
     const animations = [];
     try {
-      const timeline = new ScrollTimeline({ source: pg, axis: "x" });
-      for (const layer of layers) {
-        const sign = layer === layers[2] ? -1 : 1;
+      const timeline = pg.__scrollTimeline ||= new ScrollTimeline({ source: pg, axis: "x" });
+      const frames = sign => {
         const keys = pillPos.map(([x], d) => ({
           offset: (week * 7 + d) / last, transform: `translate3d(${sign * x}px,0,0)`
         }));
         if (week) keys.unshift({ ...keys[0], offset: 0 });
         if (keys[keys.length - 1].offset < 1)
           keys.push({ ...keys[keys.length - 1], offset: 1 });
-        const a = layer.animate(keys, { timeline, fill: "both" });
+        return keys;
+      };
+      const forward = frames(1), backward = frames(-1);
+      for (const layer of layers) {
+        const a = layer.animate(layer === layers[2] ? backward : forward, { timeline, fill: "both" });
         animations.push(a);
         if (a.timeline !== timeline) throw new Error("ScrollTimeline unavailable");
       }
@@ -7290,6 +7327,7 @@ window.__appStart = () => {
       pg.__timeline = animations;
     } catch {
       pg.__timeline = null;
+      pg.__scrollTimeline = null;
       pg.__pillLayers = null; // Не повторять неудавшуюся попытку на каждом кадре.
       animations.forEach(a => a.cancel());
     }
@@ -7970,23 +8008,17 @@ window.__appStart = () => {
         ROOT.classList.remove("ptr-busy");
       }, ms + 30);
     }
-    let armed = false;
-    // Родная «резинка» отключена постоянно, в CSS (css/05). Включать её на время касания у верха
-    // значило менять стиль <html> — замер на iPhone показал рывок в начале прокрутки и листания каждый раз
-    const ptrArm = () => {};
     Gesture.add({
       name: "потяни — обновится",
       prevent: false,
       start(p) {
-        if (busy || window.scrollY > 0 || ROOT.classList.contains("swiping") || document.querySelector(".sheet, .iwrap, .onb")) return null;
-        // родная «резинка» страницы сверху не мешает нашей. Ставится один раз, пока страница наверху,
-        // и снимается, когда ушли вниз. Раньше — при каждом касании и снова при отпускании: смена стиля у <html>
-        // заставляла телефон заново рисовать фон во весь экран и шапку (на записи — по 2 раза на касание)
-        ptrArm(true);
+        if (busy || ROOT.classList.contains("swiping") || window.scrollY > 0) return null;
         return {};
       },
       decide(st, dx, dy) {
-        if (dy > 6 && dy > Math.abs(dx) * 1.5 && window.scrollY <= 0) return 1;
+        // Поиск открытых окон нужен только для движения вниз, не для каждого касания.
+        if (dy > 6 && dy > Math.abs(dx) * 1.5)
+          return window.scrollY <= 0 && !document.querySelector(".sheet, .iwrap, .onb") ? 1 : -1;
         return Math.abs(dx) > 8 || dy < -4 ? -1 : 0;
       },
       claim() {
@@ -8255,17 +8287,13 @@ window.__appStart = () => {
     }
   }
   // ---------------- пассивные касания: где жестам можно отменять прокрутку (см. 05-gestures.js) ----------------
-  // После любой перестройки разметки: новым лентам дней и карточкам уведомлений — право отменить прокрутку;
-  // всему экрану — только если вне Telegram есть куда вернуться свайпом от края. Наблюдатель срабатывает до
-  // следующего касания, поэтому браузер заранее знает, где ждать JS, а где прокручивать сразу.
+  // Только карточкам уведомлений нужен постоянный обработчик удаления свайпом.
   {
     onAppDom((recs) => {
-      Gesture.edge(!inTG && stack.length > 0);
       if (view !== "notif") return;
       for (const r of recs) for (const n of r.addedNodes) if (n.nodeType === 1) Gesture.zones(n);
     });
     Gesture.zones(app);
-    Gesture.edge(!inTG && stack.length > 0);
   }
   // ---------------- замер плавности ----------------
   // Пока что-то движется (касание, листание, прокрутка, переход, раскрытие карточки), приложение считает кадры:
@@ -8376,12 +8404,12 @@ window.__appStart = () => {
       if (last.has("background")) queueBackdrop();
     }
     const num = n => Math.round(n*10)/10;
-    function stats(a, frames) {
+    function stats(a, frames, unit = " мс") {
       if (!a.length) return "нет данных";
       const sorted = a.slice().sort((x,y)=>x-y), n = a.length;
       const avg = a.reduce((x,y)=>x+y,0)/n;
       return (frames ? num(1000/avg)+" Гц rAF · " : "") + "n="+n+" · медиана "+num(sorted[Math.floor((n-1)/2)])+
-        " · p95 "+num(sorted[Math.ceil(.95*n)-1])+" · макс. "+num(sorted[n-1])+" мс"+
+        " · p95 "+num(sorted[Math.ceil(.95*n)-1])+" · макс. "+num(sorted[n-1])+unit+
         (frames ? " · <12 мс "+num(100*a.filter(x=>x<12).length/n)+"% · >25 мс "+a.filter(x=>x>25).length : "");
     }
     function note(name) {
@@ -8400,6 +8428,7 @@ window.__appStart = () => {
       if (!r) return;
       if (r.prev!==null && t>r.prev) {
         const d=t-r.prev;
+        observeGap(t,d);
         r.all.push(d);
         const label=r.prev<r.until ? r.action : screenName()+" / покой";
         r.ends.push(t);
@@ -8499,8 +8528,8 @@ window.__appStart = () => {
         " · через scrollend "+summary.scrollEnds+" · коррекций привязки "+summary.fixed,
         "Касание → первый scroll, мс · "+stats(summary.starts),
         "Последний scroll → фиксация, мс · "+stats(summary.waits),
-        "Отклонение от края дня до фиксации, px · "+stats(summary.offsets));
-      if (r.trace.cards.length) lines.push("Анимаций при смене карточки · "+stats(r.trace.cards));
+        "Отклонение от края дня до фиксации, px · "+stats(summary.offsets,false," px"));
+      if (r.trace.cards.length) lines.push("Анимаций при смене карточки · "+stats(r.trace.cards,false,""));
       if (!r.light) {
         list("Синхронная работа JS и DOM, мс · вложенные интервалы не суммировать",r.work);
         const names = { schedule:"Расписание", teachers:"Преподаватели", settings:"Настройки" };
@@ -8651,6 +8680,7 @@ window.__appStart = () => {
       if (document.hidden) { suspend(); return; }
       if (lastTs !== null) {
         const g = ts - lastTs;
+        observeGap(ts,g);
         if (g >= FRAME_PAUSE_MS) { framePause(); return; }
         cur.frames++;
         if (g > 25) cur.f25++;

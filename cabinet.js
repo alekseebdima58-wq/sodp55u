@@ -38,15 +38,21 @@
   const NOW_OVERRIDE = new URLSearchParams(location.search).get("now");
   const nowMs = () => { const t = NOW_OVERRIDE ? Date.parse(`${NOW_OVERRIDE}:00+04:00`) : NaN; return Number.isFinite(t) ? t : Date.now(); };
   const samaraParts = new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Samara", year: "numeric", month: "numeric", day: "numeric" });
+  let daySecond, dayStamp;
   function today() {
-    const p = Object.fromEntries(samaraParts.formatToParts(nowMs()).map(({ type, value }) => [type, value]));
-    return new Date(+p.year, +p.month - 1, +p.day);
+    const now = nowMs(), second = Math.floor(now / 1000);
+    if (second !== daySecond) {
+      const p = Object.fromEntries(samaraParts.formatToParts(now).map(({ type, value }) => [type, value]));
+      dayStamp = +new Date(+p.year, +p.month - 1, +p.day);
+      daySecond = second;
+    }
+    return new Date(dayStamp);
   }
   // Короткий постоянный номер для адреса экрана («cab:subject:s1k3f9»): по номеру в списке после обновления
   // открывался бы другой человек или предмет, если список изменился
   const shortId = (text) => { let h = 2166136261; for (const c of String(text)) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
 
-  let homeDirty = true, homeDay = "";
+  let homeDirty = true, homeDay = "", homeCache = null;
   let root, request, refreshRequest, page = "home", pageArg = "", searchText = "";
   let connection = readConnection();
   let data = null, dataTag = "";   // снимок кабинета и его ETag с сервера
@@ -101,6 +107,7 @@
   const accountScope = (value) => value ? `${value.url}|${value.key.split(".")[0]}` : "";
   const scopedKey = (key, value = connection) => `${key}:${accountScope(value)}`;
   function replaceConnection(value) {
+    homeCache = null;
     homeDirty = true;
     const accountChanged = accountScope(connection) !== accountScope(value);
     request?.abort();
@@ -381,6 +388,7 @@
       : { snapshot: null, etag: "" };
   }
   function remember(snapshot, etag = "") {
+    homeCache = null;
     const changed = data !== snapshot;
     data = snapshot;
     dataTag = etag;
@@ -391,6 +399,7 @@
     catch (e) { /* не влезла — остаётся прошлая копия со своей датой обновления */ }
   }
   function forget() {
+    homeCache = null;
     data = null;
     dataTag = "";
     try { localStorage.removeItem(scopedKey(snapKey)); } catch (e) { /* без хранилища */ }
@@ -1093,9 +1102,20 @@
     homeDirty = false;
     homeDay = +today();
     const newHero = oldHero && root.querySelector(".cab-hero");
-    if (newHero && newHero.dataset.k === oldHero.dataset.k && newHero !== oldHero) newHero.replaceWith(oldHero);
+    if (newHero && newHero.dataset.k === oldHero.dataset.k && newHero !== oldHero) {
+      newHero.replaceWith(oldHero);
+      if (homeCache && page === "home") homeCache.nodes = [...root.childNodes];
+    }
     else if (newHero && keepY !== null && newHero.classList.contains("cab-session-hero") === oldHero.classList.contains("cab-session-hero")) tweenHero(oldHero, newHero);
-    if (keepY !== null && Math.abs(window.scrollY - keepY) > 1) window.scrollTo({ top: keepY, behavior: "instant" });
+    // После всех замен считываем геометрию одним проходом, до записи scrollLeft.
+    const chip = root.querySelector(".cab-chip.on"), strip = chip?.parentElement;
+    const resetY = keepY !== null && Math.abs(window.scrollY - keepY) > 1;
+    if (strip) {
+      const x = chip.offsetLeft - (strip.offsetParent === chip.offsetParent ? strip.offsetLeft : 0)
+        - (strip.clientWidth - chip.offsetWidth) / 2;
+      if (Math.abs(strip.scrollLeft - x) > 1) strip.scrollLeft = x;
+    }
+    if (resetY) window.scrollTo({ top: keepY, behavior: "instant" });
     if (focusKey && !root.contains(document.activeElement)) {
       const again = root.querySelector(focusKey);
       if (again) { again.focus({ preventScroll: true }); if (caret) try { again.setSelectionRange(...caret); } catch (e) { /* не текстовое поле */ } }
@@ -1104,6 +1124,7 @@
   function paint() {
     const sessionPage = page === "session";
     if (!connection || (sessionPage && data?.status === "expired")) {
+      homeCache = null;
       root.innerHTML = headerHTML(sessionPage ? "Сессия" : "Личный кабинет", sessionPage)
         + `<div class="cab-login"><div class="cab-center"></div>${privacyHTML()}</div>`;
       root.querySelector(".cab-center").append(connectionForm(connection));
@@ -1111,16 +1132,23 @@
     }
     const requestedPage = page === "subject" || pages.some(([id]) => id === page) ? page : "home";
     const current = !data && loadError ? "home" : requestedPage;
-    root.innerHTML = current === "home" ? homeHTML() : current === "subject" ? (data ? subjectHTML(pageArg) : headerHTML("Дисциплина", true) + `<div class="sk" style="height:220px;margin-top:22px"></div>`)
+    const markup = current === "home" ? homeHTML() : current === "subject" ? (data ? subjectHTML(pageArg) : headerHTML("Дисциплина", true) + `<div class="sk" style="height:220px;margin-top:22px"></div>`)
       : current === "group" && pageArg !== "" ? personHTML(pageArg) : sectionHTML(current);
+    if (current === "home") {
+      const saved = homeCache;
+      homeCache = null;
+      const ready = data && !loadError && !reauthenticating && !["expired", "pending", "error"].includes(data.status);
+      // Сохраняем один готовый экран. Сравнение учитывает и дату, и изменения расписания.
+      if (ready && saved?.markup === markup && saved.nodes.every(n => !n.isConnected))
+        root.replaceChildren(...saved.nodes);
+      else root.innerHTML = markup;
+      if (ready && !root.querySelector("form, input, dialog")) homeCache = { markup, nodes: [...root.childNodes] };
+    } else root.innerHTML = markup;
     if (current === "home" && reauthenticating && data?.status === "expired") {
       const card = root.querySelector(".cab-warn") || root.querySelector(".tcard");
       card.after(connectionForm(connection));
     }
     if (current === "group" && searchText) filterPeople();
-    // переключатель семестров: выбранный — в середине полосы, а не за краем экрана
-    const chip = root.querySelector(".cab-chip.on"), strip = chip?.parentElement;
-    if (chip && strip) strip.scrollLeft = chip.offsetLeft - (strip.clientWidth - chip.offsetWidth) / 2;
   }
   const nameParts = new WeakMap();
   function filterPeople() {
@@ -1194,7 +1222,10 @@
 
   // «Потянуть вниз»: сервер сразу идёт на сайт вуза (каждый раз), приложение ждёт новую копию.
   // Возвращает true, если запрос принят: крутилка приложения убирается сразу, а данные дорисуются сами.
-  const setStatus = () => { const el = root?.querySelector("[data-cabinet-status]"); if (el) el.textContent = cabinetStatus(); };
+  const setStatus = () => { const el = root?.querySelector("[data-cabinet-status]"); if (el) {
+    const text = cabinetStatus();
+    if (el.textContent !== text) { el.textContent = text; homeCache = null; }
+  } };
   const say = (text) => { try { app().toast?.(text); } catch (e) { /* без подсказки */ } };
   async function refresh() {
     if (!connection || reauthenticating || (page === "session" && data?.status === "expired")) return false;
@@ -1290,7 +1321,7 @@
     if (!Number.isFinite(a) || !Number.isFinite(b) || a === b) return;
     const final = num.textContent, digits = final.includes(",") ? 1 : 0, start = performance.now();
     const step = (now) => {
-      if (!num.isConnected) return;
+      if (!num.isConnected) { num.textContent = final; return; }
       const t = Math.max(0, Math.min(1, (now - start) / 900)), e = 1 - Math.pow(1 - t, 3);
       const value = t < 1 ? (a + (b - a) * e).toFixed(digits).replace(".", ",") : final;
       if (num.textContent !== value) num.textContent = value;
@@ -1303,25 +1334,28 @@
     if (!step || !body) { draw(); return; }
     if (stepAnim) stepAnim();   // прошлое раскрытие ещё идёт — доводим его сразу
     const inner = body.firstElementChild, rail = step.querySelector(".cab-rail");
-    const below = [];
-    for (let el = step.nextElementSibling; el; el = el.nextElementSibling) below.push(el);
-    const viewport = innerHeight + 96;
-    const tops = reduced() ? [] : below.map(el => el.getBoundingClientRect().top);
+    const below = [], tops = [], animate = !reduced(), viewport = innerHeight + 96;
+    const oldHeight = animate && !open ? body.getBoundingClientRect().height : 0;
+    // При сворачивании учитываем строки, которые въедут снизу.
+    if (animate) for (let el = step.nextElementSibling; el; el = el.nextElementSibling) {
+      const top = el.getBoundingClientRect().top;
+      if (top >= viewport + oldHeight) break;
+      below.push(el); tops.push(top);
+    }
     step.classList.toggle("open", open);
     head.setAttribute("aria-expanded", String(open));
     if (open) { body.hidden = false; body.removeAttribute("inert"); } else body.setAttribute("inert", "");
-    if (reduced()) { if (!open) body.hidden = true; return; }
+    if (!animate) { if (!open) body.hidden = true; return; }
     const radius = getComputedStyle(inner).borderTopLeftRadius;
     const clip = (b) => `inset(0px 0px ${b}px 0px round ${radius})`;
-    const d = body.getBoundingClientRect().height;
+    const d = open ? body.getBoundingClientRect().height : oldHeight;
     let anims, end;
     if (open) {
-      const shifts = below.map((el, i) => tops[i] - el.getBoundingClientRect().top);
+      const dy = below.length ? tops[0] - below[0].getBoundingClientRect().top : 0;
       const opt = { duration: foldDur(d), easing: FOLD_EASE };
       anims = [body.animate([{ clipPath: clip(d) }, { clipPath: clip(0) }], opt)];
       if (rail) anims.push(rail.animate([{ clipPath: `inset(-40px -40px ${d}px -40px)` }, { clipPath: "inset(-40px)" }], opt));
       below.forEach((el, i) => {
-        const dy = shifts[i];
         if (tops[i] < viewport && Math.abs(dy) > 0.5) anims.push(el.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], opt));
       });
       anims.push(inner.animate([{ opacity: 0, transform: "translateY(-14px)" }, { opacity: 1, transform: "none" }],
@@ -1508,7 +1542,7 @@
   window.studentCabinet = {
     teachingTerms,
     refresh,
-    scheduleChanged() { if (canViewSession() && (page === "session" || page === "home")) draw(); },
+    scheduleChanged() { if (canViewSession() && (page === "session" || page === "home")) drawWhenIdle(); },
     reload: () => load(),
     // экзамены, зачёты и консультации на день («2026-12-25») — для карточек в расписании
     examsOn: (iso) => (canViewSession() ? examsByDay().get(iso) || [] : []),
