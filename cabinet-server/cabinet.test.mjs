@@ -995,15 +995,23 @@ test('PWA: анимации кабинета, плашка сессии, фор�
   const controls = await page.evaluate(() => { const c = window.studentCabinet.controls(); return c && { until: c.until, map: [...c.map] }; });
   assert.deepEqual(controls, { until: '2027-01-31', map: [['надежность тестовая', ['zo']]] });
   await page.getByRole('button', { name: 'Расписание', exact: true }).click();
-  // пометка видна в развёрнутой карточке пары — раскрываем обе сегодняшние
+  // Проверяем обе карточки текущего дня, не привязываясь к тегу строки расписания.
   const today = page.locator('.page.cur');
-  for (const name of ['Надёжность тестовая', 'Теория передачи сигналов']) {
-    const folded = today.locator('button.cc', { hasText: name });
-    if (await folded.count()) { await folded.click(); await page.waitForTimeout(400); }
-  }
-  const chip = name => today.locator('li', { has: page.locator('h3', { hasText: name }) }).locator('.ctlchip');
-  assert.equal(await chip('Надёжность тестовая').textContent(), 'Зачёт с оц.', 'пометка из своей траектории');
-  assert.equal(await chip('Теория передачи сигналов').count(), 0, 'пометки из общего списка у этого студента нет');
+  const currentCard = async name => {
+    const slot = today.locator('.lesson-slot').filter({
+      has: page.getByRole('heading', { name, exact: true })
+    });
+    await slot.waitFor({ state: 'visible' });
+    const folded = slot.locator('button.cc:not([aria-hidden="true"])');
+    if (await folded.count()) await folded.click();
+    const card = slot.locator('.card:not([aria-hidden="true"])');
+    await card.waitFor({ state: 'visible' });
+    return card;
+  };
+  const personal = await currentCard('Надёжность тестовая');
+  assert.equal(await personal.locator('.ctlchip').textContent(), 'Зачёт с оц.', 'пометка из своей траектории');
+  const common = await currentCard('Теория передачи сигналов');
+  assert.equal(await common.locator('.ctlchip').count(), 0, 'пометки из общего списка у этого студента нет');
   await openWithSnapshot(page, page.getByRole('button', { name: 'Личный кабинет', exact: true }));
   await page.locator('.cab-card').waitFor();
 
