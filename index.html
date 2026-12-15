@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="3e47677495c0">
+<meta name="app-ver" content="66b75fe9d77c">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -3826,6 +3826,9 @@ window.__appStart = () => {
   }
   // Разметка дня: слева заголовок и плашка «Сейчас», справа сессия и пары. На телефоне обёртки не влияют
   // на вёрстку (display: contents), на широком экране это две колонки (css/18-polish.css).
+  function liveDayStamp(m) {
+    return [m.sig, cabinetRevision, roomOwner()].join("|");
+  }
   function dayBodyHTML(data, w, d, isTeacher, enter, model) {
     const m = model || dayModel(data, w, d, isTeacher);
     let side = `<div class="dayhead"><div class="t"><h2>${DAYS[d]}, ${fmtDate(m.date)}</h2>${m.isToday ? `<span class="tag">сегодня</span>` : ""}</div>
@@ -3842,7 +3845,9 @@ window.__appStart = () => {
       main += `<div class="empty"><div class="ic">${I.moon}</div><div class="h">Пар нет</div>
         <div class="p">${esc(emptyHint(data, w, d, m.isPastDay))}</div></div>`;
     }
-    return `<div class="dside">${side}</div><div class="dmain">${main}</div>`;
+    // Подпись принадлежит самой разметке и исчезает вместе с ней при очистке страницы.
+    const stamp = m.isToday ? ` data-live-day="${esc(liveDayStamp(m))}"` : "";
+    return `<div class="dside"${stamp}>${side}</div><div class="dmain">${main}</div>`;
   }
   // Шапка недели и полоса дней (отдельно от ленты — при переходе на другую неделю перерисовываются только они,
   // лента со всеми днями уже на месте)
@@ -3931,7 +3936,7 @@ window.__appStart = () => {
       const q = { w: Math.floor(i / 7), d: i % 7 };
       if (i === ci) { html += `<div class="page cur${slideDir > 0 ? " from-r" : slideDir < 0 ? " from-l" : ""}" data-cur data-i="${i}">${dayBodyHTML(data, p.w, p.d, isTeacher, enterNext, m)}</div>`; continue; }
       const near = Math.abs(i - ci) <= PAGER_SPAN;
-      html += `<div class="page ${i < ci ? "prev" : "next"}" data-i="${i}"${near ? "" : " data-lazy"} aria-hidden="true" inert>${near ? cached?.days.get(i) ?? dayBodyHTML(data, q.w, q.d, isTeacher, false) : ""}</div>`;
+      html += `<div class="page" data-i="${i}"${near ? "" : " data-lazy"} aria-hidden="true" inert>${near ? cached?.days.get(i) ?? dayBodyHTML(data, q.w, q.d, isTeacher, false) : ""}</div>`;
     }
     html += `</div>`;
     liveSig = m.sig;
@@ -5730,10 +5735,12 @@ window.__appStart = () => {
       fitQuiet(pg);
       return;
     }
-    if (!m.isToday || !page) return;
+    if (m.isToday && page) updateLiveDay(page, m);
+  }
+  function updateLiveDay(page, m) {
     for (const it of m.items) {
       if (it.type === "lesson" && it.st === "live") {
-        const row = app.querySelector(`[data-cur] [data-row="${it.i}"]`);
+        const row = page.querySelector(`[data-row="${it.i}"]`);
         if (!row) continue;
         const seg = row.querySelector(".seg");
         if (seg) { seg.style.setProperty("--p", it.p + "%"); seg.style.setProperty("--pn", String(it.p / 100)); }
@@ -5742,10 +5749,10 @@ window.__appStart = () => {
         const lbl = row.querySelector("[data-nowlbl]");
         if (lbl) { setLabel(lbl, it.nowLabel); if (lbl.hidden === it.showNow) lbl.hidden = !it.showNow; }
       } else if (it.type === "lesson" && it.st === "next") {
-        const st = app.querySelector(`[data-cur] [data-row="${it.i}"] [data-status]`);
+        const st = page.querySelector(`[data-row="${it.i}"] [data-status]`);
         setLabel(st, it.statusText);
       } else if (it.type === "break" && it.active) {
-        const b = app.querySelector(`[data-cur] [data-brk="${it.i}"]`);
+        const b = page.querySelector(`[data-brk="${it.i}"]`);
         if (!b) continue;
         b.style.setProperty("--p", it.p + "%"); b.style.setProperty("--pn", String(it.p / 100));
         const t = b.querySelector("[data-btext]");
@@ -5754,7 +5761,7 @@ window.__appStart = () => {
         setLabel(nl, it.nowLabel);
       }
     }
-    const hero = m.hero && app.querySelector("[data-cur] [data-hero]");
+    const hero = m.hero && page.querySelector("[data-hero]");
     if (hero) {
       const t = heroLeft(m.hero);
       const fill = hero.querySelector("[data-hfill]");
@@ -5766,7 +5773,11 @@ window.__appStart = () => {
       setLabel(big, t.big);
       setLabel(unit, t.unit);
     }
-    placeNowLabels(true, page.querySelectorAll(".row.live"));
+    // Измерять шкалу только после записи прогресса и только у видимого дня.
+    queueFrame("live-labels", () => {
+      if (page.isConnected && page.parentElement === pagerEl() && page.hasAttribute("data-cur"))
+        placeNowLabels(true, page.querySelectorAll(".row.live"));
+    });
   }
   // ---------------- пружины и переходы ----------------
   let springCache = null;
@@ -6640,7 +6651,11 @@ window.__appStart = () => {
   // Шрифт и содержимое могут изменить высоту текущего дня уже после первого замера.
   const pageSize = window.ResizeObserver ? new ResizeObserver(([entry]) => {
     const page = entry.target, pg = page.parentElement;
-    if (pg && pg === pagerEl() && page.hasAttribute("data-cur")) fitQuiet(pg);
+    if (!pg || pg !== pagerEl() || !page.hasAttribute("data-cur")) return;
+    // Первое уведомление после observe обычно повторяет только что измеренную высоту.
+    const box = entry.borderBoxSize?.[0] || entry.borderBoxSize;
+    if (box && Math.round(box.blockSize) === page.__measuredHeight) return;
+    fitQuiet(pg);
   }) : null;
   function fitPager(fresh, defer = false) {
     return timing ? timed("Лента · измерение высоты", fitPagerImpl, fresh, defer) : fitPagerImpl(fresh, defer);
@@ -6659,7 +6674,8 @@ window.__appStart = () => {
         pad: parseFloat(getComputedStyle(app).paddingBottom) || 0 };   // место под нижней панелью
     }
     const visible = window.innerHeight - pagerGeo.top - pagerGeo.pad;
-    const h = `${Math.max(cur.offsetHeight, Math.round(visible))}px`;
+    cur.__measuredHeight = cur.offsetHeight;
+    const h = `${Math.max(cur.__measuredHeight, Math.round(visible))}px`;
     if (pg.style.height === h) return;
     const apply = () => { if (pg === pagerEl() && cur.hasAttribute("data-cur")) pg.style.height = h; };
     if (defer) return apply;
@@ -6885,16 +6901,17 @@ window.__appStart = () => {
   function clearPass(pg) { for (const x of pg.querySelectorAll(":scope > [data-pass]")) x.removeAttribute("data-pass"); }
   function pagerCatch(pg) {
     caught = null;
+    const x = pg.scrollLeft;
     clearPass(pg);
     // в покое лента всегда стоит ровно на дне; если нет — она ещё едет (даже если событие прокрутки
     // до нас пока не дошло, когда приложение занято). Куда — по последнему сдвигу или от текущего дня
-    const f = pg.scrollLeft / pagerW(pg);
+    const f = x / pagerW(pg);
     const dir = moveDir || Math.sign(f - curIndex(pg));
     if (!dir) return;
     const t = dir > 0 ? Math.ceil(f - 0.02) : Math.floor(f + 0.02);
     moveDir = dir;
     // у последнего (первого) дня «проезжать» некуда — он остаётся точкой остановки
-    if (Math.abs(f - t) > 0.02 && pg.children[t]) caught = { x: pg.scrollLeft, t, dir: moveDir, pass: !!pg.children[t + moveDir] };
+    if (Math.abs(f - t) > 0.02 && pg.children[t]) caught = { x, t, dir: moveDir, pass: !!pg.children[t + moveDir] };
   }
   function followCatch(pg) {
     if (!caught || !pagerTouch) return;
@@ -6971,16 +6988,17 @@ window.__appStart = () => {
     }
     tapGoal = null;
     // Сначала зафиксировать конечную позицию всех трёх слоёв, затем снять привязку.
+    lastX = pg.scrollLeft;
     unlinkPill(pg, i);
     scrolling = false;
-    moveDir = 0; lastX = pg.scrollLeft; caught = null;
+    moveDir = 0; caught = null;
     clearPass(pg);
     const quiet = !!pgAnim;
     pgAnim = null;
     const c = curPos();
     if (!c) return;
     i = Math.max(0, Math.min(c.data.weeks.length * 7 - 1, i));
-    if (i === curIndex(pg)) { pillFromScroll(pg); pagerFillLater(pg); return; }
+    if (i === curIndex(pg)) { pillFromScroll(pg, lastX); pagerFillLater(pg); return; }
     if (!quiet) haptic("select");
     commitIndex(pg, c, i);
   }
@@ -6994,6 +7012,13 @@ window.__appStart = () => {
   function commitIndexImpl(pg, c, i, anim) {
     const np = posOfIndex(i), isTeacher = view === "teacher";
     const sameWeek = np.w === c.p.w;
+    // Ширина слотов постоянна. Переставляем ленту до изменения DOM, пока раскладка актуальна.
+    const x = i * pagerW(pg);
+    if (anim || Math.abs(lastX - x) > 0.5) {
+      pg.scrollLeft = x;
+      lastX = x;
+    }
+    const easing = sameWeek && anim && !REDUCED ? pillSpring() : null;
     let partial = true;
     if (isTeacher) {
       const actions = app.querySelector(":scope > .top .top-actions");
@@ -7015,13 +7040,16 @@ window.__appStart = () => {
       try { render(); } finally { syncRender = false; }
       return;
     }
-    const old = pg.querySelector(":scope > [data-cur]"), inc = pg.children[i], oi = old ? +old.dataset.i : 0;
+    const old = pg.querySelector(":scope > [data-cur]"), inc = pg.children[i];
     pg.__center = i;
     const hadOpen = opened.size > 0;
     opened.clear();
     const model = dayModel(c.data, np.w, np.d, isTeacher);
     // В закэшированном «сегодня» за время отсутствия могла смениться пара.
-    if (inc.hasAttribute("data-lazy") || model.isToday) {
+    const reuseToday = model.isToday && !inc.hasAttribute("data-lazy") &&
+      inc.firstElementChild?.dataset.liveDay === liveDayStamp(model) && !inc.querySelector("[data-fx]");
+    if (reuseToday) updateLiveDay(inc, model);
+    else if (inc.hasAttribute("data-lazy") || model.isToday) {
       inc.innerHTML = dayBodyHTML(c.data, np.w, np.d, isTeacher, false, model);
       inc.removeAttribute("data-lazy");
     }
@@ -7035,12 +7063,10 @@ window.__appStart = () => {
       old.setAttribute("aria-hidden", "true");
       old.inert = true;
     }
-    const lo = Math.min(oi, i), hi = Math.max(oi, i), pages = pg.children;
-    for (let k = lo; k <= hi; k++) if (pages[k]) pages[k].classList.toggle("prev", k < i), pages[k].classList.toggle("next", k > i), pages[k].classList.toggle("cur", k === i);
-    // Метка «въехать сбоку» остаётся у страницы после анимации — без этого, вернувшись листанием
-    // на такой день, его содержимое въезжало ещё раз
-    if (old) old.classList.remove("from-r", "from-l");
+    // Положение задаёт сам scroll-snap. При прыжке не трогаем промежуточные дни.
+    old?.classList.remove("cur", "from-r", "from-l");
     inc.classList.remove("from-r", "from-l");
+    inc.classList.add("cur");
     if (anim && !REDUCED) {
       inc.classList.add(anim > 0 ? "from-r" : "from-l");
       setTimeout(() => inc.classList.remove("from-r", "from-l"), 400);
@@ -7066,21 +7092,15 @@ window.__appStart = () => {
       }
       prepareBar(sbar);
       pillPrev = null;
-      setupPill();
+      setupPill(true);
     } else markDay(np.d);
     liveSig = model.sig;
     syncAmbient(model);
     fitQuiet(pg);
     if (pillFrom != null) {   // нажали на дальний день той же недели — таблетка переезжает, а не прыгает
       putPill(pillFrom);
-      pillGo(np.d, 380, pillSpring(), true);
+      pillGo(np.d, 380, easing, true);
     } else if (sameWeek) putPill(np.d);
-    // При обычном свайпе координата уже проверена в armSettle. Чтение scrollLeft
-    // после смены классов принудительно пересчитывало всю ленту.
-    if (anim || Math.abs(lastX - i * pagerW(pg)) > 0.5) {
-      pagerScrollToCurrent(pg);
-      lastX = pg.scrollLeft;
-    }
     pagerFillLater(pg);
   }
   // Сразу на день (кнопки недели, «Сегодня», нажатие на дальний день): лента встаёт на место без прокрутки
@@ -7147,7 +7167,6 @@ window.__appStart = () => {
   }
   // Цифры «выбранного» цвета — отдельным слоем поверх, вырезанным точно по форме таблетки:
   // часть цифры над таблеткой — светлая, вне её — обычная (как в переключателях iOS)
-  let pillW = 0;
   function putPill(f) {
     const el = pillEl(), r = pillAt(f);
     if (!el || !r) return;
@@ -7165,20 +7184,26 @@ window.__appStart = () => {
       if (on.firstElementChild) on.firstElementChild.style.transform = `translate3d(${-x}px,0,0)`;
     }
   }
-  function setupPill() {
+  function setupPill(sameGrid = false) {
     const el = pillEl(), c = curPos();
     if (!el || !c) return;
     const nav = el.parentNode;
-    measurePill();
-    pillW = nav.clientWidth;
-    const inn = nav.querySelector(".days-on-in"), cs = getComputedStyle(nav);
-    const padding = `0 ${cs.paddingRight} 0 ${cs.paddingLeft}`, gap = cs.columnGap;
-    inn.style.width = `${pillW}px`;
-    inn.style.padding = padding;
-    inn.style.columnGap = gap;
+    const pg = pagerEl(), inn = nav.querySelector(".days-on-in");
+    // У другой недели те же семь колонок. При смене ленты или ширины меряем заново.
+    let grid = sameGrid && pg?.__dayGrid;
+    if (!grid || grid.width !== pagerW(pg) || grid.viewport !== layoutWidth || grid.positions.length !== 7) {
+      measurePill();
+      const cs = getComputedStyle(nav);
+      grid = { width: pg && pagerW(pg), viewport: layoutWidth, positions: pillPos, inner: nav.clientWidth,
+        padding: `0 ${cs.paddingRight} 0 ${cs.paddingLeft}`, gap: cs.columnGap };
+      if (pg) pg.__dayGrid = grid;
+    }
+    pillPos = grid.positions;
+    inn.style.width = `${grid.inner}px`;
+    inn.style.padding = grid.padding;
+    inn.style.columnGap = grid.gap;
     putPill(c.p.d);
     el.classList.add("ready");
-    const pg = pagerEl();
     if (pg) {
       unlinkPill(pg);
       pg.__pillLayers = !REDUCED && window.ScrollTimeline && pillPos.length === 7
@@ -8489,7 +8514,7 @@ window.__appStart = () => {
       until = Math.max(until, now + 450);
       if (cur && RANK.indexOf(label) > RANK.indexOf(cur.label)) cur.label = label;
       if (!cur) cur = { label, scr: scr(), t0: now, frames: 0, f25: 0, f40: 0, max: 0, maxAt: 0, extra: 0, end: now,
-        hero: !!app.querySelector(".hero"), anims: 0, gaps: emptyGaps() };
+        hero: !!app.querySelector("[data-cur] .hero"), anims: 0, gaps: emptyGaps() };
       if (!raf) { lastTs = null; raf = requestAnimationFrame(step); }
     }
     function step(ts) {
@@ -8504,7 +8529,7 @@ window.__appStart = () => {
         if (g > 40) cur.f40++;
         if (g > cur.max) { cur.max = g; cur.maxAt = lastTs - cur.t0; }
         if (g > 20) cur.extra += g - 16.7;
-        const b = g < 12 ? 0 : g < 20 ? 1 : g < 25 ? 2 : g < 40 ? 3 : g < 70 ? 4 : 5;
+        const b = g < 12 ? 0 : g < 20 ? 1 : g <= 25 ? 2 : g <= 40 ? 3 : g <= 70 ? 4 : 5;
         cur.gaps[b]++;
         cur.end = ts;
       }
@@ -8521,11 +8546,11 @@ window.__appStart = () => {
       const c = cur;
       cur = null;
       if (!c || c.frames < 3) return;
+      const key = `${c.scr} · ${c.label}`;
+      const k = (box.acts[key] || Object.keys(box.acts).length < 39) ? key : "прочее · действия";
+      const a = box.acts[k] ??= { n: 0, fr: 0, f25: 0, f40: 0, max: 0, ex: 0, pos: [0, 0, 0], hero: 0, anims: 0 };
       c.gaps.forEach((n, i) => { box.gaps[i] += n; });
       save();
-      const k = `${c.scr} · ${c.label}`;
-      const a = box.acts[k] || (Object.keys(box.acts).length < 40 ? (box.acts[k] = { n: 0, fr: 0, f25: 0, f40: 0, max: 0, ex: 0, pos: [0, 0, 0], hero: 0, anims: 0 }) : null);
-      if (!a) return;
       const span = Math.max(1, c.end - c.t0), p = c.maxAt / span;
       a.n++; a.fr += c.frames; a.f25 += c.f25; a.f40 += c.f40; a.ex += Math.round(c.extra);
       a.max = Math.max(a.max, Math.round(c.max));
