@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="4084cd503467">
+<meta name="app-ver" content="302b2526d146">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -3547,7 +3547,7 @@ window.__appStart = () => {
         if (token !== renderToken || v !== view) return;
         window.scrollTo({top:y, behavior:"instant"});
         if (!push && !navRM() && !document.hidden && app.animate)
-          tabFade = app.animate([{opacity:.76}, {opacity:1}], {duration:165, easing:"ease-out"});
+          tabFade = app.animate([{opacity:.55}, {opacity:1}], {duration:230, easing:"cubic-bezier(.22,.56,.32,1)"});
       });
       return;
     }
@@ -7706,6 +7706,39 @@ window.__appStart = () => {
     lens.style.transform = `translate3d(${100 * start * unit}%, 0, 0) scaleX(${tabWeights[i] * unit})`;
     lensTi = i;
   }
+
+  // Подсветка начинает движение до подготовки нового экрана.
+  // Только click меняет раздел. Отмена жеста возвращает подсветку.
+  function installTabPreview(bar) {
+    let pointer = null, fallback = 0;
+    function restore() {
+      if (pointer === null) return;
+      clearTimeout(fallback);
+      pointer = null;
+      syncLens(activeTabIndex);
+    }
+    bar.addEventListener("pointerdown", e => {
+      if (navBusy || !e.isPrimary || e.button !== 0 || navRM()) return;
+      const button = e.target.closest?.("button[data-tab]");
+      const i = button && tabIndex.get(button.dataset.tab);
+      if (i == null || button.disabled) return;
+      clearTimeout(fallback);
+      pointer = e.pointerId;
+      syncLens(i);
+    }, {passive:true});
+    window.addEventListener("pointercancel", e => {
+      if (pointer === e.pointerId) restore();
+    }, {capture:true, passive:true});
+    window.addEventListener("pointerup", e => {
+      if (pointer !== e.pointerId) return;
+      // При отпускании вне кнопки click может не прийти.
+      fallback = setTimeout(restore, 100);
+    }, {capture:true, passive:true});
+    bar.addEventListener("click", restore);
+    window.addEventListener("blur", restore);
+    document.addEventListener("visibilitychange", restore);
+  }
+  if (tabInner && lens && window.PointerEvent) installTabPreview(tabInner);
 
   // Крупный заголовок → маленький по центру стеклянной плашки, когда он уходит под верх экрана.
   // На «Расписании» своя липкая шапка с днями — там плашка не нужна.
