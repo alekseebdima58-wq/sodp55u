@@ -660,7 +660,7 @@ test('вход по паролю, повторный вход и синхрон�
   const openSection = async (page, id) => { await page.locator(`.cabinet .item[data-page="${id}"]`).click(); };
   const back = async page => { await page.getByRole('button', { name: 'Назад' }).click(); await page.locator('.cab-card').waitFor(); };
   await first.locator('.cab-card').getByText('Студент А', { exact: true }).waitFor();
-  assert.deepEqual((await first.locator('.tabs .tab').allTextContents()).map(label => label.trim()), ['Расписание', 'Преподаватели', 'Личный кабинет', 'Настройки']);
+  assert.deepEqual((await first.locator('.tabs .tab .tl:not([aria-hidden="true"])').allTextContents()).map(label => label.trim()), ['Расписание', 'Преподаватели', 'Личный кабинет', 'Настройки']);
   assert.deepEqual(await first.locator('.cabinet .item[data-page] .nm').allTextContents(), ['Сессия', 'Зачётка', 'Траектория', 'Учебный план', 'Моя группа', 'Приказы']);
   // Зачётка открывается на последнем семестре; другой — переключателем
   await openSection(first, 'grades');
@@ -995,15 +995,23 @@ test('PWA: анимации кабинета, плашка сессии, фор�
   const controls = await page.evaluate(() => { const c = window.studentCabinet.controls(); return c && { until: c.until, map: [...c.map] }; });
   assert.deepEqual(controls, { until: '2027-01-31', map: [['надежность тестовая', ['zo']]] });
   await page.getByRole('button', { name: 'Расписание', exact: true }).click();
-  // пометка видна в развёрнутой карточке пары — раскрываем обе сегодняшние
+  // Проверяем обе карточки текущего дня, не привязываясь к тегу строки расписания.
   const today = page.locator('.page.cur');
-  for (const name of ['Надёжность тестовая', 'Теория передачи сигналов']) {
-    const folded = today.locator('button.cc', { hasText: name });
-    if (await folded.count()) { await folded.click(); await page.waitForTimeout(400); }
-  }
-  const chip = name => today.locator('li', { has: page.locator('h3', { hasText: name }) }).locator('.ctlchip');
-  assert.equal(await chip('Надёжность тестовая').textContent(), 'Зачёт с оц.', 'пометка из своей траектории');
-  assert.equal(await chip('Теория передачи сигналов').count(), 0, 'пометки из общего списка у этого студента нет');
+  const currentCard = async name => {
+    const slot = today.locator('.lesson-slot').filter({
+      has: page.getByRole('heading', { name, exact: true })
+    });
+    await slot.waitFor({ state: 'visible' });
+    const folded = slot.locator('button.cc:not([aria-hidden="true"])');
+    if (await folded.count()) await folded.click();
+    const card = slot.locator('.card:not([aria-hidden="true"])');
+    await card.waitFor({ state: 'visible' });
+    return card;
+  };
+  const personal = await currentCard('Надёжность тестовая');
+  assert.equal(await personal.locator('.ctlchip').textContent(), 'Зачёт с оц.', 'пометка из своей траектории');
+  const common = await currentCard('Теория передачи сигналов');
+  assert.equal(await common.locator('.ctlchip').count(), 0, 'пометки из общего списка у этого студента нет');
   await openWithSnapshot(page, page.getByRole('button', { name: 'Личный кабинет', exact: true }));
   await page.locator('.cab-card').waitFor();
 
@@ -1119,10 +1127,20 @@ test('PWA: сессия в расписании, вход в кабинет, н�
   const login = await guest.newPage();
   await login.goto(`${appUrl}/?now=2026-11-18T08:30`);
   // нижняя панель: шрифт не меньше 11,5 px, подписи не обрезаются (у «Личного кабинета» — в две строки)
-  const tabs = await login.evaluate(() => [...document.querySelectorAll('.tabs .tab .tl')].map(el => ({
+  const labels = ['Расписание', 'Преподаватели', 'Личный кабинет', 'Настройки'];
+  const nav = login.locator('.tabs');
+  assert.equal(await nav.locator('.tab').count(), labels.length);
+  assert.deepEqual(
+    (await nav.locator('.tab .tl:not([aria-hidden="true"])').allTextContents()).map(text => text.trim()),
+    labels
+  );
+  for (const name of labels) {
+    assert.equal(await nav.getByRole('button', { name, exact: true }).count(), 1, name);
+  }
+  // Для проверки размеров учитываем оба начертания, даже если одно скрыто от скринридера.
+  const captions = await login.evaluate(() => [...document.querySelectorAll('.tabs .tab .tl')].map(el => ({
     text: el.textContent.trim(), size: parseFloat(getComputedStyle(el).fontSize), fits: el.scrollWidth <= el.clientWidth + 1 })));
-  assert.deepEqual(tabs.map(x => x.text), ['Расписание', 'Преподаватели', 'Личный кабинет', 'Настройки']);
-  assert(tabs.every(x => x.size >= 11.5 && x.fits), JSON.stringify(tabs));
+  assert(captions.every(x => x.size >= 11.5 && x.fits), JSON.stringify(captions));
   await login.getByRole('button', { name: 'Личный кабинет', exact: true }).click();
   await login.getByRole('heading', { name: 'Вход в личный кабинет', exact: true }).waitFor();
   const intro = await login.locator('.cabinet').innerText();
