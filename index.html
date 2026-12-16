@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="c1f1add230ad">
+<meta name="app-ver" content="55dbca16881e">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -6546,7 +6546,7 @@ window.__appStart = () => {
     // Без пружины: карточка и пары ниже приезжают на место и сразу останавливаются. Пружина с перелётом
     // давала «докат» — содержимое проскакивало на несколько точек и возвращалось, это выглядело как дёрганье.
     // Единая длительность для контура, шкалы и смещения соседних пар.
-    const ease = "cubic-bezier(.32, 0, .38, 1)", dur = CARD_DURATION, opt = { duration: dur, easing: ease };
+    const ease = "cubic-bezier(.27, 0, .48, 1)", dur = CARD_DURATION, opt = { duration: dur, easing: ease };
     watchFrames("раскрытие карточки", dur);
     // Свечение и контур карточки в «Стекле» — тени (внешняя и внутренняя «кромка» 1px). Маска раскрытия срезала бы
     // и то и другое: свечение пропадало, а у края, где режет маска, карточка теряла контур. Поэтому на время анимации
@@ -6753,43 +6753,50 @@ window.__appStart = () => {
       Object.assign(body.style, { position: "relative", zIndex: "1", background: "transparent", borderColor: "transparent", boxShadow: "none", transition: "none" });
       win = reveal(ghost, h0, h1, h0, { position: "absolute", top: gs.top, left: gs.left, width: gs.width, height: `${h0}px`, zIndex: "0" });
     }
-    // старые строки (аудитория, преподаватель, тип) плавно гаснут на своих местах
-    const fadeOut = { duration: 145, easing: "ease-out", fill: "forwards" };
-    for (const c of ghost.children) if (c !== gt) play(c, [{ opacity: 1 }, { opacity: 0 }], fadeOut);
+    // Обе раскладки следуют за заголовком. Строка под ним движется
+    // вместе с его нижним краем, включая изменение размера шрифта.
+    const dx = t1 ? t0.left - t1.left : 0, dy = t1 ? t0.top - t1.top : 0;
+    const k = f0 && f1 ? f0 / f1 : 1;
+    const slide = y => 'translate3d(0,' + y + 'px,0)';
+    const details = (el, incoming, y, height, scale) => {
+      for (const c of el.children) {
+        if (c === title || c === gt) continue;
+        const top = c.classList.contains("hd");
+        const delta = y + (top ? 0 : height * (scale - 1));
+        // Смещение и прозрачность в одном эффекте. Промежуточный
+        // кадр лежит на той же прямой, что и движение заголовка.
+        const at = (offset, opacity) => ({
+          offset, opacity, transform:slide(delta * (incoming ? 1 - offset : offset))
+        });
+        play(c, incoming
+          ? [at(0,0), at(morph ? .46 : .36,0), at(.94,1), at(1,1)]
+          : [at(0,1), at(morph ? .30 : .36,0), at(1,0)], opt);
+      }
+    };
+    details(ghost, false, -dy, t0?.height || 0, 1/k);
+    details(body, true, dy, t1?.height || 0, k);
     if (t1) {
-      const dx = t0.left - t1.left, dy = t0.top - t1.top, k = f0 / f1;
       title.style.transformOrigin = gt.style.transformOrigin = "0 0";
       if (dx || dy || k !== 1)
         play(title, [{ transform: `translate(${dx}px, ${dy}px) scale(${k})` }, { transform: "none" }], opt);
       if (morph) {
-        // по очереди, а не одновременно: две разные раскладки текста не просвечивают друг через друга
-        play(gt, [{ transform: "none" }, { transform: `translate(${-dx}px, ${-dy}px) scale(${1 / k})` }], { ...opt, fill: "forwards" });
-        play(gt, [{ opacity: 1 }, { opacity: 0 }], { duration: Math.round(dur * 0.28), easing: "ease-in", fill: "forwards" });
-        play(title, [{ opacity: 0 }, { opacity: 1 }],
-          { duration: Math.round(dur * 0.5), delay: Math.round(dur * 0.18), easing: "ease-out", fill: "backwards" });
+        play(gt, [{ transform: "none" }, { transform: `translate(${-dx}px, ${-dy}px) scale(${1 / k})` }], opt);
+        // Перенос строк меняется в середине хода, пока обе строки
+        // с аудиторией скрыты. Те же кадры работают при реверсе.
+        play(gt, [{opacity:1}, {offset:.18,opacity:1}, {offset:.46,opacity:0}, {opacity:0}], opt);
+        play(title, [{opacity:0}, {offset:.30,opacity:0}, {offset:.62,opacity:1}, {opacity:1}], opt);
       }
-    }
-    // 5) новые строки проявляются вместе с движением, а не после него — ничего не «выскакивает» в конце
-    let n = 0;
-    for (const c of body.children) {
-      if (c === title) continue;
-      play(c, [{ opacity: 0, transform: "translateY(-3px)" }, { opacity: 1, transform: "none" }],
-        { duration: 235, delay: Math.min(105, (d >= 0 ? 55 : Math.round(dur * (morph ? 0.27 : 0.14))) + 20 * n++), easing: "ease-out", fill: "backwards" });
     }
     if (swipeTrace) {
       swipeTrace.cards.push(effects.length);
       if (targets) swipeTrace.targets.push(targets.size);
     }
-    // Отдельный кадр для подготовки. Встречные сдвиги начинают ход вместе,
-    // без повторного назначения startTime уже движущимся элементам.
+    // Запуск всей группы в первом кадре после нажатия.
     let firstFrame = requestAnimationFrame(() => {
+      firstFrame = 0;
       if (row.__motion !== motion || reversed) return;
-      firstFrame = requestAnimationFrame(() => {
-        firstFrame = 0;
-        if (row.__motion !== motion || reversed) return;
-        if (traceCard) traceCard.start = performance.now();
-        for (const a of effects) a.play();
-      });
+      if (traceCard) traceCard.start = performance.now();
+      for (const a of effects) a.play();
     });
     const motion = row.__motion = {
       reverse(nextTrace) {
