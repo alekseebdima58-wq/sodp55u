@@ -1,4 +1,4 @@
-"""Install the three changed PWA files from a pinned GitHub revision. Run from the bot directory."""
+"""Install the four changed PWA files from a pinned GitHub revision. Run from the bot directory."""
 from pathlib import Path
 import fcntl
 import hashlib
@@ -16,19 +16,28 @@ BUCKET = "sodp55u-raspisanie"
 SITE = f"https://{BUCKET}.website.yandexcloud.net/"
 API = f"https://storage.yandexcloud.net/{BUCKET}/"
 REPO = "https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/"
-MIME = {"index.html": "text/html; charset=utf-8", "sw.js": "application/javascript",
+MIME = {"cabinet.js": "application/javascript; charset=utf-8", "index.html": "text/html; charset=utf-8", "sw.js": "application/javascript",
         "version.json": "application/json"}
-VERSION = "adc1261a157f"
-PREVIOUS = "44cea01cde19"
+VERSION = "1d9a3f0e228d"
+PREVIOUS = "adc1261a157f"
+LEGACY_VERSION = "44cea01cde19"
 OLD = {
-    "index.html": "828129866e22d1b89739fa8595e8a132dab5b5043a946c9a24b854f669ba1a66",
-    "sw.js": "c00cdb92583d01d0001f98d523c0269138b549ebcc4ab380353d5ef23048174c",
-    "version.json": "6f69efcf71e2cff1a84e83a89e565af927fb0fc17639d78e46662c70d04705d0"
-}
-HASH = {
     "index.html": "7de534779cc3a2258000bcd37468d690799eb2113a3d992aa28491bc70e90aa0",
     "sw.js": "6d3abb149a6e0fda6581dda77bc2cb0d111c2f81fd710fbc8acf5f6eaa823a95",
-    "version.json": "a0a23c64c5f14d2d5119503e9015c588bf210fc365e4eb6e56749c8d2d60eb78"
+    "version.json": "a0a23c64c5f14d2d5119503e9015c588bf210fc365e4eb6e56749c8d2d60eb78",
+    "cabinet.js": "62b48348db4a0c7149f93289570d38e44179c623cd795e8d8a24d12dfbb4fca1"
+}
+LEGACY = {
+    "index.html": "828129866e22d1b89739fa8595e8a132dab5b5043a946c9a24b854f669ba1a66",
+    "sw.js": "c00cdb92583d01d0001f98d523c0269138b549ebcc4ab380353d5ef23048174c",
+    "version.json": "6f69efcf71e2cff1a84e83a89e565af927fb0fc17639d78e46662c70d04705d0",
+    "cabinet.js": "ecfcf14c48ffcea0a5dd93b008efc90ecaf64920e0c127b9252000b505a707ab"
+}
+HASH = {
+    "index.html": "eeee8e6c73e3262845b13ef41c82002f22ae72796848d83470441ca764b177a2",
+    "sw.js": "4e91525b4e57fc355f07d53d3e227ea98807928fce7082364ec501be5f181434",
+    "version.json": "486025532195a905943a790b362303046704f6cc23dd3add300bd038d1e52e1c",
+    "cabinet.js": "e2cab54201783e9525b5376437d3b3b9a21b2b86b1f741e87d2ca191ffd541bc"
 }
 
 
@@ -115,11 +124,11 @@ def install(rev):
     for folder in (local, cloud):
         version = json.loads((folder/"version.json").read_bytes())["v"]
         print(folder.name, version, flush=True)
-        if version not in (PREVIOUS, VERSION):
+        if version not in (LEGACY_VERSION, PREVIOUS, VERSION):
             raise RuntimeError("Другая версия, установка остановлена")
         for n in MIME:
-            if digest((folder/n).read_bytes()) not in (OLD[n], HASH[n]):
-                raise RuntimeError(f"Файл отличается от обеих сборок: {folder.name}/{n}")
+            if digest((folder/n).read_bytes()) not in (OLD[n], LEGACY[n], HASH[n]):
+                raise RuntimeError(f"Файл отличается от известных сборок: {folder.name}/{n}")
     done = []
     try:
         for folder in (local, cloud):

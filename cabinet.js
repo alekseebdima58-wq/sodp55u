@@ -53,6 +53,7 @@
   const shortId = (text) => { let h = 2166136261; for (const c of String(text)) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
 
   let homeDirty = true, homeDay = "", homeCache = null;
+  let pollTimer = 0;
   let root, request, refreshRequest, page = "home", pageArg = "", searchText = "";
   let connection = readConnection();
   let data = null, dataTag = "";   // снимок кабинета и его ETag с сервера
@@ -115,6 +116,7 @@
     request = null;
     refreshRequest = null;
     connection = value;
+    schedulePoll();
     ({ snapshot: data, etag: dataTag } = cachedSnapshot(value));
     loadError = "";
     reauthenticating = false;
@@ -388,10 +390,11 @@
       : { snapshot: null, etag: "" };
   }
   function remember(snapshot, etag = "") {
-    homeCache = null;
     const changed = data !== snapshot;
+    if (changed) homeCache = null;
     data = snapshot;
     dataTag = etag;
+    schedulePoll();
     // расписание показывает сессию из кабинета — даём ему знать, что данные обновились
     if (changed) { try { window.dispatchEvent(new Event("cabinet:data")); } catch (e) { /* старый браузер */ } }
     if (!connection || snapshot?.version !== 1 || !snapshot.sections) return;
@@ -1151,6 +1154,7 @@
     if (current === "group" && searchText) filterPeople();
   }
   const nameParts = new WeakMap();
+  let peopleFrame = 0;
   function filterPeople() {
     const words = searchText.trim().toLowerCase().replace(/ё/g, "е").split(/\s+/).filter(Boolean);
     let shown = 0;
@@ -1165,8 +1169,9 @@
     if (none && none.hidden !== (shown > 0)) none.hidden = shown > 0;
   }
 
-  async function load() {
-    if (!connection || !root?.isConnected || request || refreshRequest || reauthenticating) return;
+  async function load(prefetchOnly = false) {
+    schedulePoll();
+    if (!connection || (!root?.isConnected && !prefetchOnly) || request || refreshRequest || reauthenticating) return;
     const controller = new AbortController();
     const thisConnection = connection;
     request = controller;
@@ -1186,9 +1191,9 @@
         if (!next.notModified && next.etag !== dataTag) remember(data, next.etag);
         if (hadError) setStatus();
       }
-      linkNotify();
+      if (!prefetchOnly || root?.isConnected) linkNotify();
     } catch (error) {
-      if (connection !== thisConnection || request !== controller) return;
+      if (connection !== thisConnection || request !== controller || (prefetchOnly && !root?.isConnected)) return;
       const redraw = (!data && !loadError) || (error.status === 401 && !!data);
       loadError = error.message;
       if (error.status === 401) { forget(); gradeEvents = []; }
@@ -1321,7 +1326,7 @@
     if (!Number.isFinite(a) || !Number.isFinite(b) || a === b) return;
     const final = num.textContent, digits = final.includes(",") ? 1 : 0, start = performance.now();
     const step = (now) => {
-      if (!num.isConnected) { num.textContent = final; return; }
+      if (!num.isConnected || document.hidden) { num.textContent = final; return; }
       const t = Math.max(0, Math.min(1, (now - start) / 900)), e = 1 - Math.pow(1 - t, 3);
       const value = t < 1 ? (a + (b - a) * e).toFixed(digits).replace(".", ",") : final;
       if (num.textContent !== value) num.textContent = value;
@@ -1575,7 +1580,14 @@
         // строки-кнопки (div role="button") — и с клавиатуры
         root.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.matches?.('[role="button"][data-cab]')) { e.preventDefault(); e.target.click(); } });
         root.addEventListener("input", (event) => {
-          if (event.target.dataset?.cab === "search") { searchText = event.target.value; filterPeople(); }
+          if (event.target.dataset?.cab === "search") {
+            searchText = event.target.value;
+            if (peopleFrame) return;
+            peopleFrame = requestAnimationFrame(() => {
+              peopleFrame = 0;
+              if (root?.isConnected && page === "group" && pageArg === "") filterPeople();
+            });
+          }
         });
         container.replaceChildren(root);
       }
@@ -1595,16 +1607,17 @@
   });
   // Кабинет подключён, а копии на устройстве ещё нет (подключились до этой версии или очистили данные сайта):
   // забираем её сразу при запуске, не дожидаясь открытия вкладки, — расписанию нужны даты сессии.
-  async function prefetch() {
-    if (!connection || data) return;
-    const config = connection;
-    try {
-      const next = await getSnapshot(config, AbortSignal.timeout(12000));
-      if (connection === config && !data && next.snapshot) { remember(next.snapshot, next.etag); noteGrades(); draw(); }
-    } catch (e) { /* без сети — подождём открытия кабинета */ }
+  if (connection && !data) load(true);
+  // Один таймер для активного кабинета. Скрытая вкладка не опрашивает сервер.
+  function schedulePoll() {
+    clearTimeout(pollTimer);
+    if (document.hidden || !connection || !root?.isConnected) return;
+    pollTimer = setTimeout(() => {
+      if (!document.hidden && root?.isConnected) load();
+    }, data?.status === "pending" ? 4000 : 60000);
   }
-  prefetch();
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
-  setInterval(() => { if (!document.hidden) load(); }, 60000);
-  setInterval(() => { if (!document.hidden && data?.status === "pending") load(); }, 4000);
+  document.addEventListener("visibilitychange", () => {
+    schedulePoll();
+    if (!document.hidden) load();
+  });
 })();
