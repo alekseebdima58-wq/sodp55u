@@ -1451,8 +1451,8 @@ test('PWA: карточка пары без паузы и наложения з�
 
   const firstFrame = await row.evaluate(el => {
     el.querySelector('.cc').click();
-    const card = el.querySelector('[data-fx="card-size"]');
-    const clock = card?.getAnimations()[0];
+    const card = el.querySelector('.card.opened');
+    const clock = el.querySelector('[data-fx="win"]')?.getAnimations()[0];
     return { running: clock?.playState, title: card?.querySelector('h3')?.textContent };
   });
   assert.deepEqual(firstFrame, { running: 'running', title });
@@ -1465,7 +1465,8 @@ test('PWA: карточка пары без паузы и наложения з�
       return [r.left, r.top, r.right, r.bottom];
     };
     const closeEnough = (a,b) => a.every((x,i) => Math.abs(x-b[i]) <= .25);
-    const clock = card.getAnimations()[0];
+    const win = el.querySelector('[data-fx="win"]');
+    const clock = win.getAnimations()[0];
     const duration = clock.effect.getTiming().duration;
     const animations = document.getAnimations().filter(a => a.effect?.getTiming().duration === duration);
     const samples = [];
@@ -1476,23 +1477,26 @@ test('PWA: карточка пары без паузы и наложения з�
       const old = el.querySelector('.cc[aria-hidden="true"] .lesson-face');
       const opacity = e => Number(getComputedStyle(e).opacity);
       appearance &&= opacity(old) < .01 || opacity(card.querySelector('.lesson-face')) < .01;
-      samples.push([box(card)[3], box(nextPack)[1]]);
+      samples.push([box(win)[3], box(nextPack)[1]]);
     }
     const last = box(card);
     const text = box(card.querySelector('h3'));
-    const matches = !el.querySelector('[data-fx="win"], [data-fx="edge"], [data-fx="glow"]');
+    const settled = ['edge-end','glow-end'].every(kind => {
+      const fx = el.querySelector('[data-fx="' + kind + '"]');
+      return fx && Number(getComputedStyle(fx).opacity) > .99 && closeEnough(last, box(fx));
+    });
     for (const a of animations) a.finish();
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     return {
-      matches, sameCard: card === el.querySelector('.card.opened'),
+      settled, sameCard: card === el.querySelector('.card.opened'),
       stable: closeEnough(last, box(card)) && closeEnough(text, box(card.querySelector('h3'))),
-      shadowStable: shadow !== 'none' && shadow === getComputedStyle(card).boxShadow,
-      clean: !el.querySelector('[data-fx="card-size"], .cc[aria-hidden="true"]'),
+      shadowRestored: getComputedStyle(card).boxShadow !== shadow && getComputedStyle(card).boxShadow !== 'none',
+      clean: !el.querySelector('[data-fx="win"], [data-fx="edge-end"], [data-fx="glow-end"], .cc[aria-hidden="true"]'),
       appearance, moves: samples.at(-1)[0]-samples[0][0] > 20,
       synced: samples.every(([edge, next]) => Math.abs((next-edge)-(samples[0][1]-samples[0][0])) <= .25),
     };
   });
-  assert.deepEqual(end, { matches:true, sameCard:true, stable:true, shadowStable:true,
+  assert.deepEqual(end, { settled:true, sameCard:true, stable:true, shadowRestored:true,
     clean:true, appearance:true, moves:true, synced:true });
 
   const close = await row.evaluate(el => {
@@ -1543,10 +1547,10 @@ test('PWA: карточка пары без паузы и наложения з�
     const collapsed = el.querySelector('.cc');
     const before = collapsed.querySelector('h3').getBoundingClientRect();
     collapsed.click();
-    const card = el.querySelector('[data-fx="card-size"]');
+    const card = el.querySelector('.card.opened');
     const old = el.querySelector('.cc[aria-hidden="true"] h3');
     const heading = card.querySelector('h3');
-    const duration = card.getAnimations()[0].effect.getTiming().duration;
+    const duration = el.querySelector('[data-fx="win"]').getAnimations()[0].effect.getTiming().duration;
     const animations = document.getAnimations().filter(a => a.effect?.getTiming().duration === duration);
     const samples = [];
     for (const a of animations) a.pause();
