@@ -1415,7 +1415,7 @@ test('PWA: карточка пары без паузы и наложения з�
   const date = '2026-11-20';
   const lessons = [
     { number: '1', start: '14:00', end: '15:35', subject: title, type: 'Лекция', room: '1304', extra: 'Иванов И. И.' },
-    { number: '2', start: '15:50', end: '17:25', subject: 'Теория передачи сигналов', type: 'Лекция', room: '2305' },
+    { number: '2', start: '15:50', end: '17:25', subject: 'Рельсовые цепи', type: 'Лекция', room: '2305' },
   ];
   const data = {
     '/data/index.json': { group: 'СОДП-55у', teachers: [] },
@@ -1537,6 +1537,31 @@ test('PWA: карточка пары без паузы и наложения з�
   await opened.evaluate(el => el.click());
   await page.waitForFunction(sel => !document.querySelector(sel)?.__motion, selector);
   await compact.waitFor();
+
+  const short = page.locator(selector).nth(1);
+  const titleMotion = await short.evaluate(el => {
+    const collapsed = el.querySelector('.cc');
+    const before = collapsed.querySelector('h3').getBoundingClientRect();
+    collapsed.click();
+    const card = el.querySelector('[data-fx="card-size"]');
+    const old = el.querySelector('.cc[aria-hidden="true"] h3');
+    const heading = card.querySelector('h3');
+    const duration = card.getAnimations()[0].effect.getTiming().duration;
+    const animations = document.getAnimations().filter(a => a.effect?.getTiming().duration === duration);
+    const samples = [];
+    for (const a of animations) a.pause();
+    for (const progress of [0,.15,.25,.45,.7,.95]) {
+      for (const a of animations) a.currentTime = duration*progress;
+      const r=heading.getBoundingClientRect();
+      samples.push([r.top, Number(getComputedStyle(heading).opacity),
+        Number(getComputedStyle(heading.parentElement).opacity), getComputedStyle(old).visibility]);
+    }
+    for (const a of animations) a.finish();
+    return {start: Math.abs(before.top-samples[0][0]) < 1,
+      visible:samples.every(([,a,b,old]) => a === 1 && b === 1 && old === 'hidden'),
+      moving:samples.at(-1)[0] > before.top + 10};
+  });
+  assert.deepEqual(titleMotion, {start:true, visible:true, moving:true});
 
   const reduced = await pageFor('reduce');
   const reducedRow = reduced.locator(selector).first();

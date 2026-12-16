@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="19387f12f8c9">
+<meta name="app-ver" content="1402e9101b69">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -6479,15 +6479,22 @@ window.__appStart = () => {
     }
     return timing ? timed("Карточка · обработка целиком", toggleCardImpl, key, btn) : toggleCardImpl(key, btn);
   }
-  function openCardInFlow({row, oldBody, body, rb, ob, br, h0, h1, zoom, n0, n1, oldRadius, it, trace}) {
+  function openCardInFlow({row, oldBody, body, rb, ob, br, h0, h1, zoom, n0, n1, t0, t1, f0, f1, oldRadius, it, trace}) {
     const page = row.closest("[data-cur]");
-    const dur = CARD_DURATION;
-    const opt = {duration:dur, easing:"cubic-bezier(.36, 0, .36, 1)", fill:"both"};
+    const dur = 420;
+    const opt = {duration:dur, easing:"cubic-bezier(.42, 0, .58, 1)", fill:"both"};
     const to = getComputedStyle(body).borderRadius;
     const oldFace = oldBody.querySelector(".lesson-face"), face = body.querySelector(".lesson-face");
+    const oldTitle = oldFace?.querySelector("h3"), title = face?.querySelector("h3");
+    const keepTitle = t0 && t1 && n0 === n1 && n0 > 0 && title && oldTitle
+      && title.textContent === oldTitle.textContent;
+    const header = face?.querySelector(".hd");
+    const headerEnd = header?.getBoundingClientRect().bottom || 0;
     const room = body.querySelector(".rmedit");
-    const roomEnd = room?.getBoundingClientRect().bottom;
-    const roomAt = roomEnd == null ? 0 : Math.max(0, Math.min(.98, (roomEnd - br.top - h0) / (h1 - h0)));
+    const roomRect = room?.getBoundingClientRect();
+    const metaEnd = face?.querySelector(".meta")?.getBoundingClientRect().bottom || roomRect?.top;
+    const roomLift = roomRect ? Math.max(0, Math.min(9, roomRect.top - metaEnd - 2)) : 0;
+    const roomAt = roomRect ? Math.max(0, Math.min(.98, (roomRect.bottom - roomLift - br.top - h0) / (h1 - h0))) : 0;
 
     // Рисуется та же карточка, что останется после раскрытия: фон, кромка
     // и свечение не подменяются. Нижние строки ведёт сама раскладка.
@@ -6513,10 +6520,30 @@ window.__appStart = () => {
     const clock = body.animate([{height:`${h0}px`, borderRadius:oldRadius}, {height:`${h1}px`, borderRadius:to}], opt);
     const effects = [clock];
     const fade = (el, frames) => { if (el) effects.push(el.animate(frames, opt)); };
-    const overlap = n0 === n1 ? .07 : 0;
-    fade(oldFace, [{opacity:1}, {offset:.13,opacity:1}, {offset:.34+overlap,opacity:0}, {opacity:0}]);
-    fade(face, [{opacity:0}, {offset:.34-overlap,opacity:0}, {offset:.53,opacity:1}, {opacity:1}]);
-    if (room) fade(room, [{opacity:0}, {offset:roomAt,opacity:0}, {opacity:1}]);
+    fade(oldFace, [{opacity:1}, {offset:.11,opacity:1}, {offset:.34,opacity:0}, {opacity:0}]);
+    if (keepTitle) {
+      // Та же строка не должна гаснуть и появляться второй раз.
+      oldTitle.style.visibility = "hidden";
+      title.style.transformOrigin = "0 0";
+      const arrival = .56, dx = t0.left - t1.left, dy = t0.top - t1.top;
+      fade(title, [
+        {transform:`translate(${dx}px,${dy}px) scale(${f0 && f1 ? f0/f1 : 1})`},
+        {offset:arrival, transform:"none"}, {transform:"none"}
+      ]);
+      for (const child of face.children) {
+        if (child === title || child === room) continue;
+        const start = child === header && dy < 0
+          ? Math.max(.32, Math.min(arrival, arrival * (headerEnd + 2 - t0.top) / -dy))
+          : .32;
+        fade(child, [{opacity:0}, {offset:start,opacity:0}, {offset:start+.18,opacity:1}, {opacity:1}]);
+      }
+    } else {
+      fade(face, [{opacity:0}, {offset:.34,opacity:0}, {offset:.55,opacity:1}, {opacity:1}]);
+    }
+    if (room) {
+      const lifted = `translateY(${-roomLift}px)`;
+      fade(room, [{opacity:0,transform:lifted}, {offset:roomAt,opacity:0,transform:lifted}, {opacity:1,transform:"none"}]);
+    }
 
     let back = false;
     function cleanup() {
@@ -6533,7 +6560,7 @@ window.__appStart = () => {
       oldBody.removeAttribute("aria-hidden");
       oldBody.dataset.act = "open";
       for (const effect of effects) effect.cancel();
-      for (const el of [oldBody, body, face]) if (el) el.style.cssText = "";
+      for (const el of [oldBody, body, face, title, oldTitle]) if (el) el.style.cssText = "";
       delete body.dataset.fx;
       row.style.position = "";
       if (page.isConnected) {
@@ -6670,7 +6697,7 @@ window.__appStart = () => {
     const {font:f1, lines:n1} = geometry(body, title, t1);
     if (timing) recordTime("Карточка · замена и новая геометрия", afterRead);
     if (expanded && d > .5) {
-      openCardInFlow({row, oldBody, body, rb, ob, br:brR, h0, h1, zoom, n0, n1, oldRadius, it, trace:traceCard});
+      openCardInFlow({row, oldBody, body, rb, ob, br:brR, h0, h1, zoom, n0, n1, t0, t1, f0, f1, oldRadius, it, trace:traceCard});
       return;
     }
 
