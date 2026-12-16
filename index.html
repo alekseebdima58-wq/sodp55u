@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="1d9a3f0e228d">
+<meta name="app-ver" content="ff9962696b40">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -1052,7 +1052,7 @@ html[data-theme="light"] .days .pill.ready ~ .day.today :is(.n, .s) { color: #00
 
 /* --- сквиркл: плавные углы как у иконок iOS; радиусы крупнее, потому что сквиркл «съедает» скругление --- */
 @supports (corner-shape: squircle) {
-  .card, .cc, .hero, .days, .day, .tabs, .tab, .list, .tcard, .search, .kind, .seg3, .seg3 button, .nsel,
+  .card, .cc, .hero, .days, .day, .list, .tcard, .search, .kind, .seg3, .seg3 button, .nsel,
   .btn:not(.icon-btn), .empty .ic, .offline, .tag { corner-shape: squircle; }
   .card { border-radius: 30px; }
   .cc { border-radius: 26px; }
@@ -1126,7 +1126,7 @@ html[data-theme="light"] .days, html[data-theme="light"] .sbar.stuck .days {
 .ibar { background: linear-gradient(180deg, rgba(255, 255, 255, .12), rgba(255, 255, 255, .02) 58%), rgba(20, 22, 28, .5); border: 0;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .24), 0 16px 36px rgba(0, 0, 0, .45); }
 html[data-theme="light"] .ibar { background: linear-gradient(180deg, rgba(255, 255, 255, .85), rgba(255, 255, 255, .5)), rgba(244, 246, 250, .5); box-shadow: inset 0 1px 0 #FFFFFF, 0 14px 32px rgba(20, 30, 60, .14); }
-@supports (corner-shape: squircle) { .tabs { border-radius: 42px; } .tab { border-radius: 34px; } }
+
 /* телефон без размытия — стекло делаем плотнее, чтобы подписи читались */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .tabs, .ibar { background: var(--glass); }
@@ -1163,7 +1163,7 @@ html.glass .nsec .nclear {
 /* пока карточку тянут или она закрывается — всё, что правее карточки, обрезается: кнопка не торчит за краем */
 .ncw.ncsw, .ncw.closing { clip-path: inset(0 0 0 -100vw round 0 22px 22px 0); }
 .nc-del svg { flex: none; width: 22px; height: 22px; }
-.nc-del > * { opacity: var(--o, 1); transition: opacity .2s; }
+.nc-del > svg { opacity: var(--o, 1); transition: opacity .2s; }
 .nc-del span { white-space: nowrap; }
 .ncw.gone { pointer-events: none; }
 .nc-del { appearance:none; -webkit-appearance:none; margin:0; width:56px; padding:0; transition:none; }
@@ -1364,7 +1364,9 @@ html[data-theme="dark"] .c1 { background: #3987e5; } html[data-theme="dark"] .c2
 }
 html[data-theme="light"] .tabs .lens { background: rgba(255, 255, 255, .85); box-shadow: inset 0 1px 0 #FFFFFF, 0 2px 8px rgba(20, 30, 60, .12); }
 @keyframes lensMv { 0% { scale: 1 1; } 35% { scale: 1.16 .9; } 100% { scale: 1 1; } }
-@supports (corner-shape: squircle) { .tabs .lens { border-radius: 34px; } }
+/* Фон и маска обводки повторяют форму капсулы. */
+.tabs, .tabs::before, .tabs .tab, .tabs .lens { border-radius: 999px; corner-shape: round; }
+.tabs { overflow: hidden; }
 
 /* 2. стеклянная плашка с маленьким заголовком */
 .navbar {
@@ -1421,7 +1423,13 @@ html[data-theme="light"] .seg3 .thumb { background: #FFFFFF; box-shadow: 0 1px 3
 .nc-del { top: calc(50% - 28px); bottom: auto; height: 56px; border-radius: 30px; gap: 0; }
 .nc-del span { display: none; }
 .nc-del svg { width: 24px; height: 24px; }
+/* Две круглые части и середина. Значок остаётся круглым при любом ходе пальца. */
+.ncw > .nc-del { overflow: visible; }
 .ncw.armed > .nc-del { background:#d92f39; }
+.nc-del .nc-cap, .nc-del .nc-mid { position:absolute; top:0; height:100%; background:inherit; }
+.nc-del .nc-cap { left:0; width:100%; border-radius:50%; }
+.nc-del .nc-mid { right:50%; width:1px; transform-origin:right center; transform:scaleX(0); }
+.nc-del > svg { position:relative; z-index:1; }
 @supports (corner-shape: squircle) { .nc-del { corner-shape: round; } }
 
 /* 5. поиск — капсула */
@@ -4425,7 +4433,7 @@ window.__appStart = () => {
       for (const [title, list] of groups) {
         if (!list.length) continue;
         html += `<div class="nsec"><h2 class="sec">${title}</h2>${clearButton}</div>
-          <div class="nlist">${list.map((c) => `<div class="ncw" data-nid="${esc(nItemId(c))}"><button class="nc-del" data-act="ndel" aria-label="Удалить уведомление" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 6.5h17M9 6.5v-2a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 4.5v2M5.5 6.5V19a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V6.5M10 10.5V17m4-6.5V17"/></svg></button>${(c.src === "app" ? appItemHTML : c.src === "grade" ? gradeItemHTML : changeHTML)(c, String(c.ts) > seen)}</div>`).join("")}</div>`;
+          <div class="nlist">${list.map((c) => `<div class="ncw" data-nid="${esc(nItemId(c))}"><button class="nc-del" data-act="ndel" aria-label="Удалить уведомление" tabindex="-1"><i class="nc-cap" aria-hidden="true"></i><i class="nc-mid" aria-hidden="true"></i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 6.5h17M9 6.5v-2a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 4.5v2M5.5 6.5V19a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V6.5M10 10.5V17m4-6.5V17"/></svg></button>${(c.src === "app" ? appItemHTML : c.src === "grade" ? gradeItemHTML : changeHTML)(c, String(c.ts) > seen)}</div>`).join("")}</div>`;
         clearButton = "";
       }
       html += `<div class="nfoot">${foot}</div>`;
@@ -4454,26 +4462,51 @@ window.__appStart = () => {
     const card = w.__card ||= w.querySelector(".nc");
     const del = w.__del ||= w.querySelector(".nc-del");
     const r = Math.max(0, -x);
+    noteMotion();
     if (w._closing) { clearTimeout(w._closing); w._closing = 0; w.classList.remove("closing"); }
-    const from = anim && [card.style.transform || "none", del.style.transform || "scale(0)", del.style.width || `${NC_BTN}px`];
-    const to = [r ? `translate3d(${-r}px,0,0)` : "none", ncDelT(r), `${Math.max(NC_BTN, r - NC_GAP)}px`];
-    const o = anim && { duration: 320, easing: "cubic-bezier(.25, .9, .3, 1)" };
-    // Закрытие: карточка возвращается, а кнопка одновременно сжимается обратно в точку и гаснет.
-    if (!r && anim && w.classList.contains("ncsw")) {
-      card.style.transform = "";
-      del.__scale = del.style.transform = "scale(0)"; del.style.width = `${NC_BTN}px`;
-      w.classList.add("closing");
+    const cap = del.__cap ||= del.querySelector(".nc-cap");
+    const mid = del.__mid ||= del.querySelector(".nc-mid");
+    const icon = del.__icon ||= del.querySelector("svg");
+    // У краёв постоянный радиус. При растяжении меняем только transform.
+    const extra = Math.max(0, r - NC_OPEN);
+    const closing = !r && anim && w.classList.contains("ncsw");
+    const apply = () => {
+      card.style.transform = r ? `translate3d(${-r}px,0,0)` : "";
+      const scale = ncDelT(r);
+      if (del.__scale !== scale) del.__scale = del.style.transform = scale;
+      if (del.__extra !== extra) {
+        del.__extra = extra;
+        cap.style.transform = `translate3d(${-extra}px,0,0)`;
+        mid.style.transform = `scaleX(${extra})`;
+        icon.style.transform = `translate3d(${-extra/2}px,0,0)`;
+      }
+    };
+    if (w.__slide) {
+      for (const a of w.__slide) a.cancel();
+      w.__slide = null;
+    }
+    if (anim && !REDUCED) {
+      const ease = "cubic-bezier(.25, .9, .3, 1)";
+      const moving = gpuMove([card], () => {
+        const parts = gpuMove([del, cap, mid, icon], apply, closing ? 260 : 320, ease);
+        if (closing && del.animate) parts.push(del.animate([{opacity:1},{opacity:0}], {duration:260,easing:ease,fill:"forwards"}));
+        w.__slide = parts;
+      }, 320, ease);
+      w.__slide.push(...moving);
+    } else apply();
+    if (closing) {
       w.classList.remove("ncsw", "armed");
-      try {
-        card.animate([{ transform: from[0] }, { transform: "none" }], o);
-        del.animate([{ transform: from[1], width: from[2], opacity: 1 }, { transform: "scale(0)", width: `${NC_BTN}px`, opacity: 0 }], { duration: 260, easing: o.easing });
-      } catch (e) { /* без анимации */ }
-      w._closing = setTimeout(() => { w._closing = 0; w.classList.remove("closing"); }, 330);
+      if (!REDUCED) {
+        w.classList.add("closing");
+        w._closing = setTimeout(() => {
+          w._closing = 0;
+          w.classList.remove("closing");
+          w.__slide?.forEach(a => a.cancel());
+          w.__slide = null;
+        }, 330);
+      }
       return;
     }
-    card.style.transform = r ? to[0] : "";
-    if (del.__scale !== to[1]) { del.__scale = to[1]; del.style.transform = to[1]; }
-    if (del.style.width !== to[2]) del.style.width = to[2];
     const opacity = Math.max(0, Math.min(1, (r - 36) / 24)).toFixed(2);
     if (del.__opacity !== opacity) { del.__opacity = opacity; del.style.setProperty("--o", opacity); }   // значок проявляется, когда кнопка почти выросла
     w.classList.toggle("ncsw", r > 0);
@@ -4481,10 +4514,6 @@ window.__appStart = () => {
     // с запасом в 48 px: случайно дёрнувшийся при отпускании палец не снимает «взведено», а отвести назад можно
     const T = Math.max(NC_OPEN + 40, width * 0.38), armed = r > (w.classList.contains("armed") ? T - 48 : T);
     if (armed !== w.classList.contains("armed")) { w.classList.toggle("armed", armed); if (!anim) haptic(armed ? "medium" : "light"); }
-    if (anim) try {
-      if (from[0] !== to[0]) card.animate([{ transform: from[0] }, { transform: to[0] }], o);
-      if (from[1] !== to[1] || from[2] !== to[2]) del.animate([{ transform: from[1], width: from[2] }, { transform: to[1], width: to[2] }], o);
-    } catch (e) { /* без анимации */ }
   };
   function ncClose(anim) { if (ncOpenW && ncOpenW.isConnected) ncSet(ncOpenW, 0, anim); ncOpenW = null; }
   function ncRemove(ws, v) {
@@ -4613,13 +4642,13 @@ window.__appStart = () => {
     end(d, info) {
       if (!info.claimed) return;
       ncClickBlock = Date.now();
-      if (info.cancelled) { ncSet(d.w, d.x < -NC_STAY ? -NC_OPEN : 0, true); if (d.x < -NC_STAY) ncOpenW = d.w; return; }
+      if (info.cancelled) { ncSet(d.w, d.x < -NC_STAY ? -NC_OPEN : 0, true, d.width); if (d.x < -NC_STAY) ncOpenW = d.w; return; }
       // решаем по месту, где отпустили. Взведено (дотянул больше чем на треть) — удаляем, даже если палец
       // при отпускании чуть дёрнулся назад. Передумать — отвести палец назад до отпускания.
       const vx = info.vx, back = vx > 1.2;
       if (d.w.classList.contains("armed") || (vx < -0.5 && d.x < -60)) { ncRemove([d.w], Math.min(vx, 0)); return; }
-      if (d.x < -NC_STAY && !back) { ncSet(d.w, -NC_OPEN, true); ncOpenW = d.w; haptic("select"); }
-      else { ncSet(d.w, 0, true); if (ncOpenW === d.w) ncOpenW = null; }
+      if (d.x < -NC_STAY && !back) { ncSet(d.w, -NC_OPEN, true, d.width); ncOpenW = d.w; haptic("select"); }
+      else { ncSet(d.w, 0, true, d.width); if (ncOpenW === d.w) ncOpenW = null; }
     },
   });
   // после свайпа «клик» по карточке не открывает день; по открытой карточке — просто закрыть
@@ -6014,10 +6043,23 @@ window.__appStart = () => {
   // ---------------- события ----------------
   // Личный кабинет получил свежие данные (вход, обновление, первая загрузка) — в расписании группы
   // появляются или меняются карточки сессии. Перерисовываем, только если расписание на экране и ничего не едет.
+  let cabinetPaintTimer = 0;
+  function motionActive() {
+    return scrolling || pagerTouch || navBusy || pgAnim || ROOT.classList.contains("swiping") ||
+      performance.now() - lastMotion < 420;
+  }
+  function applyCabinetChange() {
+    clearTimeout(cabinetPaintTimer);
+    if (!document.hidden && motionActive()) {
+      cabinetPaintTimer = setTimeout(applyCabinetChange, 120);
+      return;
+    }
+    updateRoster();
+    if (view === "schedule" && mem.g) render();
+  }
   window.addEventListener("cabinet:data", () => {
     cabinetRevision++; tabNodes.delete("schedule");
-    updateRoster();
-    if (view === "schedule" && !navBusy && !pgAnim && mem.g) render();
+    applyCabinetChange();
   });
   app.addEventListener("click", async (ev) => {
     const el = ev.target.closest("[data-act]");
@@ -6288,6 +6330,9 @@ window.__appStart = () => {
         fetchJSON("data/changes.json").catch(() => changes),
         fetchJSON("data/g.json"),
       ]);
+      // Тихое обновление не заменяет открытую ленту под пальцем.
+      if (quiet || !force) while (!document.hidden && motionActive())
+        await new Promise(resolve => setTimeout(resolve, 120));
       const g = visibleSchedule(schedule);
       if (g._offline) {
         if (quiet) { if (mem.g) mem.g._offline = true; if (view === "schedule") render(); return false; }   // показываем «нет сети» на сохранённом
@@ -6363,11 +6408,19 @@ window.__appStart = () => {
     if (!c || !page || REDUCED || document.hidden || busyFrames()) return;
     const teacher = view === "teacher", m = dayModel(c.data, c.p.w, c.p.d, teacher);
     const lessons = new Map(m.items.filter(it => it.type === "lesson").map(it => [it.i, it]));
-    for (const row of page.querySelectorAll(".row")) {
-      const item = lessons.get(+row.dataset.row);
-      if (item?.compact && !cardStates.has(row) && !row.__motion)
+    const rows = [...page.querySelectorAll(".row")];
+    let cursor = 0;
+    function slice() {
+      if (page !== currentPage(pg) || !page.isConnected || c.data !== curPos()?.data) return false;
+      while (cursor < rows.length) {
+        const row = rows[cursor++], item = lessons.get(+row.dataset.row);
+        if (!row.isConnected || !item?.compact || cardStates.has(row) || row.__motion) continue;
         alternateBody(row, item, teacher, true);
+        return cursor < rows.length;
+      }
+      return false;
     }
+    return slice;
   }
   function toggleCard(key, btn) {
     return timing ? timed("Карточка · обработка целиком", toggleCardImpl, key, btn) : toggleCardImpl(key, btn);
@@ -6394,8 +6447,9 @@ window.__appStart = () => {
     const slot = row.parentElement;
     const list = slot.closest(".tl");
     if (!list) { render(); return; }
-    if (list.classList.contains("enter")) list.classList.remove("enter");
+    const entering = list.classList.contains("enter");
     if (REDUCED || !row.animate) {
+      if (entering) list.classList.remove("enter");
       btn.replaceWith(body);
       fitPager();
       return;
@@ -6403,9 +6457,19 @@ window.__appStart = () => {
     const oldBody = btn;
     const beforeRead = timing && performance.now();
     const ob = oldBody.getBoundingClientRect(), rb = row.getBoundingClientRect();
-    const h0 = ob.height;
+    // :active может ещё уменьшать кнопку. Берём высоту до масштабирования.
+    const pressed = oldBody.classList.contains("cc") && getComputedStyle(oldBody).transform;
+    const ratio = pressed && pressed !== "none" && window.DOMMatrixReadOnly
+      ? new DOMMatrixReadOnly(pressed).a : 1;
+    const zoom = ratio > 0.9 && ratio < 1.1 ? ratio : 1;
+    const h0 = ob.height / zoom, unscaledWidth = ob.width / zoom;
     const oldTitle = oldBody.querySelector("h3");
-    const t0 = oldTitle ? oldTitle.getBoundingClientRect() : null;
+    const textBox = oldTitle?.getBoundingClientRect();
+    const t0 = !textBox || zoom === 1 ? textBox : {
+      width:textBox.width/zoom, height:textBox.height/zoom,
+      left:ob.left+(ob.width-unscaledWidth)/2+(textBox.left-ob.left)/zoom,
+      top:ob.top+(ob.height-h0)/2+(textBox.top-ob.top)/zoom
+    };
     const geometry = (el, title, rect) => {
       if (!title || !rect) return {font:0, lines:0};
       const stamp = [rect.width, rect.height, innerWidth, ROOT.style.getPropertyValue("--fs"), window.devicePixelRatio].join("|");
@@ -6437,6 +6501,7 @@ window.__appStart = () => {
     }
     if (timing) recordTime("Карточка · геометрия до замены", beforeRead);
     const afterRead = timing && performance.now();
+    if (entering) list.classList.remove("enter");
     oldBody.replaceWith(body);
     if (it.st === "live") queueFrame("card-now-" + it.i, () => {
       if (fresh.isConnected) placeNowLabels(true, [fresh]);
@@ -6464,14 +6529,8 @@ window.__appStart = () => {
     // страница под карточкой не перерисовывается каждый кадр, поэтому без рывков
     // Без пружины: карточка и пары ниже приезжают на место и сразу останавливаются. Пружина с перелётом
     // давала «докат» — содержимое проскакивало на несколько точек и возвращалось, это выглядело как дёрганье.
-    // Кривая без длинного «хвоста»: прежняя (.25,.9,.3,1 за 340 мс) последние ~1,5 точки доползала ещё ~120 мс —
-    // на экране 120 Гц это видно как «карточка свернулась, а пары ниже ещё куда-то едут». Эта — ~70 мс.
-    // Торможение без «хвоста» (easeOutQuad): последние 5 точек проходятся за ~50 мс, а не за ~90.
-    // На записи с iPhone 120 Гц хвост был виден: карточка уже свернулась, а край ещё «доползал» вверх.
-    // Плавный разгон и плавное торможение. На записи с iPhone первые ~50 мс после нажатия кадров нет (строится
-    // новая карточка), и при «резком» старте движение начиналось прыжком на ~40 точек, а потом медленно доезжало.
-    // С мягким стартом за эти 50 мс проходится всего ~8 точек — прыжка не видно, и конец не кажется «доползанием».
-    const ease = "cubic-bezier(.45, 0, .25, 1)", dur = 280, opt = { duration: dur, easing: ease };
+    // Единая длительность для контура, шкалы и смещения соседних пар.
+    const ease = "cubic-bezier(.34, 0, .24, 1)", dur = 340, opt = { duration: dur, easing: ease };
     watchFrames("раскрытие карточки", dur);
     // Свечение и контур карточки в «Стекле» — тени (внешняя и внутренняя «кромка» 1px). Маска раскрытия срезала бы
     // и то и другое: свечение пропадало, а у края, где режет маска, карточка теряла контур. Поэтому на время анимации
@@ -6557,19 +6616,26 @@ window.__appStart = () => {
       const k = s0 / s1;
       seg.style.transformOrigin = "50% 0";
       play(seg, [{ transform: `scaleY(${k})` }, { transform: "none" }], opt);
+      // Обратный масштаб в промежуточных кадрах сохраняет форму метки.
+      const inverse = Array.from({length: 17}, (_,i) => ({
+        transform: `scaleY(${1 / (k + (1 - k) * i/16)})`
+      }));
       const cap = seg.querySelector(".cap");
-      if (cap) { cap.style.transformOrigin = "50% 100%"; play(cap, [{ transform: `scaleY(${1 / k})` }, { transform: "none" }], opt); }
+      if (cap) { cap.style.transformOrigin = "50% 100%"; play(cap, inverse, opt); }
       // отметка «сейчас» и время рядом с ней — тоже без растяжения
-      seg.querySelectorAll(".mark, .nowlbl").forEach((el) => play(el, [{ transform: `scaleY(${1 / k})` }, { transform: "none" }], opt));
+      seg.querySelectorAll(".mark, .nowlbl").forEach((el) => play(el, inverse, opt));
     }
     // 3) сама карточка: при раскрытии — открывается маской сверху вниз,
     //    при сворачивании — старая карточка под ней поджимается той же маской
     const ghost = oldBody;
+    ghost.style.transition = "none";
+    ghost.style.transform = "none";
     ghost.inert = true;
     ghost.removeAttribute("data-act");
     ghost.setAttribute("aria-hidden", "true");
     Object.assign(ghost.style, {
-      position: "absolute", top: `${ob.top - rb.top}px`, left: `${ob.left - rb.left}px`, width: `${ob.width}px`,
+      position: "absolute", top: `${ob.top - rb.top + (ob.height-h0)/2}px`,
+      left: `${ob.left - rb.left + (ob.width-unscaledWidth)/2}px`, width: `${unscaledWidth}px`,
       height: `${h0}px`, margin: "0", pointerEvents: "none",
     });
     const gt = oldTitle;
@@ -6589,6 +6655,7 @@ window.__appStart = () => {
       if (el !== body) w.setAttribute("aria-hidden", "true");
       w.dataset.fx = "win";
       Object.assign(w.style, { overflow: "hidden", borderRadius: `0 0 ${radius} ${radius}`, willChange: "transform", minWidth: "0" }, wrapStyle);
+      if (shapeStr) w.style.setProperty("corner-shape", shapeStr);
       if (el === body) {   // поля карточки переносим на окно: иначе окно выше карточки на них и край «вылезает» за кромку
         Object.assign(w.style, margins);
         el.style.margin = "0";
@@ -6608,6 +6675,7 @@ window.__appStart = () => {
       if (row.__motion !== motion) return;
       const cleanStart = cardWork && cardWork === timing ? performance.now() : null;
       win.clock.oncancel = win.clock.onfinish = null;
+      if (firstFrame) cancelAnimationFrame(firstFrame);
       delete row.__motion;
       win.w.replaceWith(win.w.firstChild);
       ghost.remove();
@@ -6649,7 +6717,7 @@ window.__appStart = () => {
       win = reveal(ghost, h0, h1, h0, { position: "absolute", top: gs.top, left: gs.left, width: gs.width, height: `${h0}px`, zIndex: "0" });
     }
     // старые строки (аудитория, преподаватель, тип) плавно гаснут на своих местах
-    const fadeOut = { duration: 120, easing: "ease-out", fill: "forwards" };
+    const fadeOut = { duration: 145, easing: "ease-out", fill: "forwards" };
     for (const c of ghost.children) if (c !== gt) play(c, [{ opacity: 1 }, { opacity: 0 }], fadeOut);
     if (t1) {
       const dx = t0.left - t1.left, dy = t0.top - t1.top, k = f0 / f1;
@@ -6669,14 +6737,24 @@ window.__appStart = () => {
     for (const c of body.children) {
       if (c === title) continue;
       play(c, [{ opacity: 0, transform: "translateY(-3px)" }, { opacity: 1, transform: "none" }],
-        { duration: 200, delay: (d >= 0 ? 50 : Math.round(dur * (morph ? 0.3 : 0.15))) + 30 * n++, easing: "ease-out", fill: "backwards" });
+        { duration: 235, delay: Math.min(105, (d >= 0 ? 55 : Math.round(dur * (morph ? 0.27 : 0.14))) + 20 * n++), easing: "ease-out", fill: "backwards" });
     }
     if (swipeTrace) {
       swipeTrace.cards.push(effects.length);
       if (targets) swipeTrace.targets.push(targets.size);
     }
+    // Общая точка старта после замеров и подготовки всех слоёв.
+    let firstFrame = requestAnimationFrame(stamp => {
+      firstFrame = 0;
+      if (row.__motion !== motion || reversed) return;
+      for (const a of effects) {
+        if (a.playState === "idle") continue;
+        try { a.startTime = stamp; } catch { /* браузер выберет момент старта */ }
+      }
+    });
     const motion = row.__motion = {
       reverse() {
+        if (firstFrame) { cancelAnimationFrame(firstFrame); firstFrame = 0; }
         reversed = !reversed;
         const t = Math.min(dur, Math.max(0, win.clock.currentTime || 0));
         if ((reversed && t < 1) || (!reversed && t >= dur)) { cleanup(); return; }
@@ -6955,22 +7033,23 @@ window.__appStart = () => {
       }
       if (trimOnePage(pg, ci)) { fillTimer = setTimeout(step, 80); return; }
       if (!cardsReady) {
-        prepareCards(pg);
-        cardsReady = true;
+        cardSlice ||= prepareCards(pg);
+        cardsReady = !cardSlice?.();
         fillTimer = setTimeout(step, 90);
         return;
       }
       if (reserveDays(pg, ci)) fillTimer = setTimeout(step, 90);
     };
-    let cardsReady = false, layersReady = false;
+    let cardsReady = false, layersReady = false, cardSlice;
     fillTimer = setTimeout(step, 160);
   }
   function pillFromScroll(pg, left = pg.scrollLeft) {
-    const c = curPos();
-    if (!c || !pillPos.length) return;
+    if (!pillPos.length || (view !== "schedule" && view !== "teacher")) return;
+    const p = pos[view === "teacher" ? target : "g"];
+    if (!p) return;
     // лента едет к нажатому дню той же недели — таблетку ведёт её собственная анимация (pillGo), держим цель
     if (pg.__timeline || (pgAnim && pgAnim.autoPill && !pagerTouch)) return;
-    const f = left / pagerW(pg) - c.p.w * 7;
+    const f = left / pagerW(pg) - p.w * 7;
     // Таблетка снова идёт за лентой, как раньше (переезд «к ближайшему дню» смотрелся неестественно)
     putPill(Math.max(0, Math.min(6, f)));
   }
@@ -7088,19 +7167,25 @@ window.__appStart = () => {
     const manual = !pg.__timeline && !(pgAnim?.autoPill && !pagerTouch);
     lastMotion = now;
     const center = pg.__nextCenter;
-    if (pg.__timeline && center !== pg.__center &&
+    if (center !== pg.__center &&
         !pg.children[center]?.hasAttribute("data-lazy") &&
         !pg.children[center + 1]?.hasAttribute("data-lazy") &&
         !pg.children[center - 1]?.hasAttribute("data-lazy")) pg.__center = center;
-    if (!rafOn && (manual || center !== pg.__center)) {
+    // В резервном режиме scroll уже сообщает координату до отрисовки.
+    // Не ждём второго обработчика кадра для перемещения трёх слоёв.
+    if (manual) {
+      const start = timing && performance.now();
+      pillFromScroll(pg, x);
+      if (timing) recordTime("Лента · обработка кадра", start);
+    }
+    if (!rafOn && center !== pg.__center) {
       rafOn = 1;
       queueFrame("pager", () => () => {
         rafOn = 0;
         if (pg !== pagerEl() || !scrolling) return;
         const begin = timing && performance.now();
-        if (!pg.__timeline) pillFromScroll(pg, pg.__left);
         if (pg.__nextCenter !== pg.__center) warmAhead(pg, pg.__nextCenter);
-        if (timing) recordTime("Лента · обработка кадра", begin);
+        if (timing) recordTime("Лента · подготовка соседей", begin);
       });
     }
     pg.__settleAt = now + SNAP_WAIT;
@@ -7211,6 +7296,8 @@ window.__appStart = () => {
       return;
     }
     const old = currentPage(pg), inc = pg.children[i];
+    if (old?.__enterTimer) clearTimeout(old.__enterTimer);
+    clearTimeout(inc.__enterTimer);
     pg.__nextCenter = pg.__center = i;
     const hadOpen = opened.size > 0;
     opened.clear();
@@ -7239,7 +7326,7 @@ window.__appStart = () => {
     inc.classList.add("cur");
     if (anim && !REDUCED) {
       inc.classList.add(anim > 0 ? "from-r" : "from-l");
-      setTimeout(() => inc.classList.remove("from-r", "from-l"), 400);
+      inc.__enterTimer = setTimeout(() => inc.classList.remove("from-r", "from-l"), 400);
     }
     inc.setAttribute("data-cur", "");
     pg.__currentPage = inc;
@@ -8036,7 +8123,14 @@ window.__appStart = () => {
     } else setTimeout(showInstallBar, 4000);
   });
 
-  setInterval(tick, 15000);
+  let tickTimer = 0;
+  function tickWhenQuiet() {
+    clearTimeout(tickTimer);
+    if (document.hidden) return;
+    if (motionActive()) { tickTimer = setTimeout(tickWhenQuiet, 160); return; }
+    tick();
+  }
+  setInterval(tickWhenQuiet, 15000);
   setInterval(() => { if (view === "teachers" && !document.hidden) reloadIfStale(false, true); }, 60000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { tick(); reloadIfStale(); } });
   // ================= ярлык на экране «Домой» =================

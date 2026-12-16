@@ -18,7 +18,8 @@ API = f"https://storage.yandexcloud.net/{BUCKET}/"
 REPO = "https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/"
 MIME = {"cabinet.js": "application/javascript; charset=utf-8", "index.html": "text/html; charset=utf-8", "sw.js": "application/javascript",
         "version.json": "application/json"}
-VERSION = "1d9a3f0e228d"
+VERSION = "ff9962696b40"
+INTERMEDIATE = "1d9a3f0e228d"
 PREVIOUS = "adc1261a157f"
 LEGACY_VERSION = "44cea01cde19"
 OLD = {
@@ -33,10 +34,16 @@ LEGACY = {
     "version.json": "6f69efcf71e2cff1a84e83a89e565af927fb0fc17639d78e46662c70d04705d0",
     "cabinet.js": "ecfcf14c48ffcea0a5dd93b008efc90ecaf64920e0c127b9252000b505a707ab"
 }
-HASH = {
+INTERMEDIATE_HASH = {
     "index.html": "eeee8e6c73e3262845b13ef41c82002f22ae72796848d83470441ca764b177a2",
     "sw.js": "4e91525b4e57fc355f07d53d3e227ea98807928fce7082364ec501be5f181434",
     "version.json": "486025532195a905943a790b362303046704f6cc23dd3add300bd038d1e52e1c",
+    "cabinet.js": "e2cab54201783e9525b5376437d3b3b9a21b2b86b1f741e87d2ca191ffd541bc"
+}
+HASH = {
+    "index.html": "67428d9ddff1f0ae5e02146413b6818d12b8716ed999e65b36d17e6f38a04022",
+    "sw.js": "5bf0ef904a1801cfaaf61e68de69bb3dad138639337fa507b12cad3492b471f7",
+    "version.json": "89adc398c88a057ff48c84a71dd05ec1038025428daf250dce38b34f587cd1a9",
     "cabinet.js": "e2cab54201783e9525b5376437d3b3b9a21b2b86b1f741e87d2ca191ffd541bc"
 }
 
@@ -124,10 +131,10 @@ def install(rev):
     for folder in (local, cloud):
         version = json.loads((folder/"version.json").read_bytes())["v"]
         print(folder.name, version, flush=True)
-        if version not in (LEGACY_VERSION, PREVIOUS, VERSION):
+        if version not in (LEGACY_VERSION, PREVIOUS, INTERMEDIATE, VERSION):
             raise RuntimeError("Другая версия, установка остановлена")
         for n in MIME:
-            if digest((folder/n).read_bytes()) not in (OLD[n], LEGACY[n], HASH[n]):
+            if digest((folder/n).read_bytes()) not in (OLD[n], LEGACY[n], INTERMEDIATE_HASH[n], HASH[n]):
                 raise RuntimeError(f"Файл отличается от известных сборок: {folder.name}/{n}")
     done = []
     try:
