@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="a67e9d741c7d">
+<meta name="app-ver" content="5793938eaeb3">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -6878,17 +6878,22 @@ window.__appStart = () => {
           ? [key(0,0),key(center-overlap,0),key(center+.19,1),arrive,key(1,1)]
           : [key(0,1),key(center-.19,1),key(center+overlap,0),key(1,0)], opt);
       };
-      if (!morph && n0 && title && oldTitle && title.textContent === oldTitle.textContent) {
-        // Заголовок остаётся одним видимым элементом; двигаются только он,
-        // маска карточки и соседние строки. Высота ленты не меняется покадрово.
+      if ((!morph || expanded) && n0 && title && oldTitle && title.textContent === oldTitle.textContent) {
+        // Один видимый заголовок, даже когда при раскрытии прибавляются строки.
+        // Открываем нижние строки маской на тексте, не затемняя весь заголовок.
         oldTitle.style.visibility = "hidden";
         title.style.transformOrigin = "0 0";
-        const arrival = .56;
-        play(title, [
-          { transform:`translate(${dx}px,${dy}px) scale(${fontRatio})` },
-          { offset:arrival, transform:"none" }, { transform:"none" }
-        ], opt);
-        faceMotion(oldFace,anchor0,false);
+        const arrival = .60;
+        const cut = morph ? Math.max(0, t1.height - t0.height / fontRatio) : 0;
+        const start = {transform:`translate(${dx}px,${dy}px) scale(${fontRatio})`};
+        const rest = {transform:"none"};
+        if (cut > .5) {
+          start.clipPath = `inset(0 0 ${cut}px 0)`;
+          rest.clipPath = "inset(0)";
+        }
+        play(title, [start, {offset:arrival, ...rest}, rest], opt);
+        if (morph) play(oldFace, [{opacity:1},{offset:.08,opacity:1},{offset:.23,opacity:0},{opacity:0}], opt);
+        else faceMotion(oldFace,anchor0,false);
         for (const child of face.children) {
           if (child === title || child === room) continue;
           const start = child === header && dy < 0

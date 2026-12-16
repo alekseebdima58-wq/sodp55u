@@ -1470,13 +1470,17 @@ test('PWA: карточка пары без паузы и наложения з�
     const duration = clock.effect.getTiming().duration;
     const animations = document.getAnimations().filter(a => a.effect?.getTiming().duration === duration);
     const samples = [];
-    let appearance = true;
+    let appearance = true, clippedFirst = false;
+    const heading = card.querySelector('h3');
+    const old = el.querySelector('.cc[aria-hidden="true"] h3');
+    const opacity = e => Number(getComputedStyle(e).opacity);
     for (const a of animations) a.pause();
     for (let frame=0; frame<=20; frame++) {
       for (const a of animations) a.currentTime = Math.min(duration-1,duration*frame/20);
-      const old = el.querySelector('.cc[aria-hidden="true"] .lesson-face');
-      const opacity = e => Number(getComputedStyle(e).opacity);
-      appearance &&= opacity(old) < .01 || opacity(card.querySelector('.lesson-face')) < .01;
+      const style = getComputedStyle(heading);
+      if (frame === 0) clippedFirst = parseFloat(style.clipPath.split(' ')[2]) > 1 || /[1-9][0-9.]*px/.test(style.clipPath);
+      appearance &&= getComputedStyle(old).visibility === 'hidden'
+        && opacity(heading) === 1 && opacity(heading.parentElement) === 1;
       samples.push([box(win)[3], box(nextPack)[1]]);
     }
     const last = box(card);
@@ -1492,12 +1496,12 @@ test('PWA: карточка пары без паузы и наложения з�
       stable: closeEnough(last, box(card)) && closeEnough(text, box(card.querySelector('h3'))),
       shadowRestored: getComputedStyle(card).boxShadow !== shadow && getComputedStyle(card).boxShadow !== 'none',
       clean: !el.querySelector('[data-fx="win"], [data-fx="edge-end"], [data-fx="glow-end"], .cc[aria-hidden="true"]'),
-      appearance, moves: samples.at(-1)[0]-samples[0][0] > 20,
+      appearance, clippedFirst, moves: samples.at(-1)[0]-samples[0][0] > 20,
       synced: samples.every(([edge, next]) => Math.abs((next-edge)-(samples[0][1]-samples[0][0])) <= .25),
     };
   });
   assert.deepEqual(end, { settled:true, sameCard:true, stable:true, shadowRestored:true,
-    clean:true, appearance:true, moves:true, synced:true });
+    clean:true, appearance:true, clippedFirst:true, moves:true, synced:true });
 
   const close = await row.evaluate(el => {
     const target = el.querySelector('.card.opened');
