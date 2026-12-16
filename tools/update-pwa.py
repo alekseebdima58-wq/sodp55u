@@ -18,7 +18,8 @@ API = f"https://storage.yandexcloud.net/{BUCKET}/"
 REPO = "https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/"
 MIME = {"cabinet.js": "application/javascript; charset=utf-8", "index.html": "text/html; charset=utf-8", "sw.js": "application/javascript",
         "version.json": "application/json"}
-VERSION = "ff9962696b40"
+VERSION = "c1f1add230ad"
+LAST_VERSION = "ff9962696b40"
 INTERMEDIATE = "1d9a3f0e228d"
 PREVIOUS = "adc1261a157f"
 LEGACY_VERSION = "44cea01cde19"
@@ -40,10 +41,16 @@ INTERMEDIATE_HASH = {
     "version.json": "486025532195a905943a790b362303046704f6cc23dd3add300bd038d1e52e1c",
     "cabinet.js": "e2cab54201783e9525b5376437d3b3b9a21b2b86b1f741e87d2ca191ffd541bc"
 }
-HASH = {
+LAST_HASH = {
     "index.html": "67428d9ddff1f0ae5e02146413b6818d12b8716ed999e65b36d17e6f38a04022",
     "sw.js": "5bf0ef904a1801cfaaf61e68de69bb3dad138639337fa507b12cad3492b471f7",
     "version.json": "89adc398c88a057ff48c84a71dd05ec1038025428daf250dce38b34f587cd1a9",
+    "cabinet.js": "e2cab54201783e9525b5376437d3b3b9a21b2b86b1f741e87d2ca191ffd541bc"
+}
+HASH = {
+    "index.html": "e7170f0307aceed2cb42e61935b4a0467b96c92ff88a8218dfa594ab6a296a53",
+    "sw.js": "e76cd94c0b4df654bc23186ea82f8df888e18ddf904249ea52fedd7bbd1549dd",
+    "version.json": "bcc7565a6f2b80e1d3069295841b9792dda461f1d9f5bc787895d13e217d5bcf",
     "cabinet.js": "e2cab54201783e9525b5376437d3b3b9a21b2b86b1f741e87d2ca191ffd541bc"
 }
 
@@ -131,10 +138,10 @@ def install(rev):
     for folder in (local, cloud):
         version = json.loads((folder/"version.json").read_bytes())["v"]
         print(folder.name, version, flush=True)
-        if version not in (LEGACY_VERSION, PREVIOUS, INTERMEDIATE, VERSION):
+        if version not in (LEGACY_VERSION, PREVIOUS, INTERMEDIATE, LAST_VERSION, VERSION):
             raise RuntimeError("Другая версия, установка остановлена")
         for n in MIME:
-            if digest((folder/n).read_bytes()) not in (OLD[n], LEGACY[n], INTERMEDIATE_HASH[n], HASH[n]):
+            if digest((folder/n).read_bytes()) not in (OLD[n], LEGACY[n], INTERMEDIATE_HASH[n], LAST_HASH[n], HASH[n]):
                 raise RuntimeError(f"Файл отличается от известных сборок: {folder.name}/{n}")
     done = []
     try:

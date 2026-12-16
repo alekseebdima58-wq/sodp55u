@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="ff9962696b40">
+<meta name="app-ver" content="c1f1add230ad">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -6422,26 +6422,42 @@ window.__appStart = () => {
     }
     return slice;
   }
+  const CARD_DURATION = 340;
+  function flushCardTap(pg) {
+    const tap = pg.__cardTap;
+    pg.__cardTap = null;
+    if (!tap || pg !== pagerEl() || !tap.btn.isConnected ||
+        tap.btn.closest("[data-cur]") !== currentPage(pg) || tap.btn.dataset.key !== tap.key) return;
+    toggleCard(tap.key, tap.btn);
+  }
   function toggleCard(key, btn) {
+    if (scrolling) {
+      const pg = pagerEl();
+      if (pg && pg.contains(btn)) pg.__cardTap = {key, btn};
+      return;
+    }
     return timing ? timed("Карточка · обработка целиком", toggleCardImpl, key, btn) : toggleCardImpl(key, btn);
   }
   function toggleCardImpl(key, btn) {
     perfAct("карточка");
-    opened.has(key) ? opened.delete(key) : opened.add(key);
-    haptic("select");
+
     const isTeacher = view === "teacher";
     const id = isTeacher ? target : "g";
     const data = mem[id], p = pos[id];
     const row = btn && btn.closest(".row");
-    if (!data || !p || !row || !row.closest("[data-cur]") || scrolling) { render(); return; }
+    if (!data || !p || !row || !row.closest("[data-cur]")) return;
+    opened.has(key) ? opened.delete(key) : opened.add(key);
+    haptic("select");
     const m = dayModel(data, p.w, p.d, isTeacher);
     const it = m.items.find((x) => x.type === "lesson" && x.key === key);
     if (!it) { render(); return; }
     liveSig = m.sig;
-    if (swipeTrace) swipeTrace.cardTimes.push(performance.now());
-    if (row.__motion) { row.__motion.reverse(); return; }
+    let traceCard = swipeTrace ? { tap:performance.now(), start:null, end:null } : null;
+    if (traceCard) swipeTrace.cardTimes.push(traceCard);
+    if (row.__motion) { row.__motion.reverse(traceCard); return; }
     const expanded = opened.has(key);
     const body = alternateBody(row, it, isTeacher, expanded);
+    body.style.transition = "";
     cardStates.set(row, {sign:cardSign(it, !expanded), body:btn});
     const fresh = row;
     const slot = row.parentElement;
@@ -6530,14 +6546,16 @@ window.__appStart = () => {
     // Без пружины: карточка и пары ниже приезжают на место и сразу останавливаются. Пружина с перелётом
     // давала «докат» — содержимое проскакивало на несколько точек и возвращалось, это выглядело как дёрганье.
     // Единая длительность для контура, шкалы и смещения соседних пар.
-    const ease = "cubic-bezier(.34, 0, .24, 1)", dur = 340, opt = { duration: dur, easing: ease };
+    const ease = "cubic-bezier(.32, 0, .38, 1)", dur = CARD_DURATION, opt = { duration: dur, easing: ease };
     watchFrames("раскрытие карточки", dur);
     // Свечение и контур карточки в «Стекле» — тени (внешняя и внутренняя «кромка» 1px). Маска раскрытия срезала бы
     // и то и другое: свечение пропадало, а у края, где режет маска, карточка теряла контур. Поэтому на время анимации
     // их рисуют два отдельных слоя: свечение — под карточкой, кромка — поверх; оба плавно меняют высоту вместе с ней.
     // У самой карточки остаются только блики, которым маска не мешает.
     // Высота уже известна. После добавления слоёв больше не читаем геометрию.
+    const motionPage = row.closest("[data-cur]");
     if (d >= 0) fitPager();
+    else motionPage.__folding = (motionPage.__folding || 0) + 1;
     // Короткие эффекты ждут конца общей шкалы, поэтому reverse не перескакивает к концу.
     const cardWork = timing, fxStart = cardWork && performance.now();
     const effects = [], targets = cardWork ? new Set() : null;
@@ -6545,7 +6563,16 @@ window.__appStart = () => {
       if (frames.length) targets?.add(el);
       const delay = options.delay || 0;
       const duration = Math.min(options.duration, dur - delay);
-      const a = el.animate(frames, {...options, duration, fill:"both", endDelay:dur - delay - duration});
+      const opts = {...options, duration, fill:"both", endDelay:dur - delay - duration};
+      // Готовим позу без автоматического запуска. Все эффекты получат один play.
+      let a;
+      try {
+        a = new Animation(new KeyframeEffect(el, frames, opts), document.timeline);
+      } catch {
+        a = el.animate(frames, opts);
+        a.pause();
+      }
+      a.currentTime = 0;
       effects.push(a);
       return a;
     }
@@ -6676,7 +6703,9 @@ window.__appStart = () => {
       const cleanStart = cardWork && cardWork === timing ? performance.now() : null;
       win.clock.oncancel = win.clock.onfinish = null;
       if (firstFrame) cancelAnimationFrame(firstFrame);
+      if (traceCard) traceCard.end = performance.now();
       delete row.__motion;
+      if (d < 0) motionPage.__folding--;
       win.w.replaceWith(win.w.firstChild);
       ghost.remove();
       fresh.style.position = ""; glowDone();
@@ -6685,6 +6714,14 @@ window.__appStart = () => {
       ghost.removeAttribute("aria-hidden");
       ghost.dataset.act = "open";
       for (const el of [body, ghost, title, gt]) if (el) el.style.cssText = "";
+      // Возврат штатного контура не должен запускать ещё один CSS-переход.
+      const resting = reversed ? ghost : body;
+      if (resting.classList.contains("cc")) {
+        resting.style.transition = "none";
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          if (!row.__motion && resting.isConnected) resting.style.transition = "";
+        }));
+      }
       if (reversed) {
         body.replaceWith(ghost);
         cardStates.set(row, {sign:cardSign(it, expanded), body});
@@ -6743,17 +6780,22 @@ window.__appStart = () => {
       swipeTrace.cards.push(effects.length);
       if (targets) swipeTrace.targets.push(targets.size);
     }
-    // Общая точка старта после замеров и подготовки всех слоёв.
-    let firstFrame = requestAnimationFrame(stamp => {
-      firstFrame = 0;
+    // Отдельный кадр для подготовки. Встречные сдвиги начинают ход вместе,
+    // без повторного назначения startTime уже движущимся элементам.
+    let firstFrame = requestAnimationFrame(() => {
       if (row.__motion !== motion || reversed) return;
-      for (const a of effects) {
-        if (a.playState === "idle") continue;
-        try { a.startTime = stamp; } catch { /* браузер выберет момент старта */ }
-      }
+      firstFrame = requestAnimationFrame(() => {
+        firstFrame = 0;
+        if (row.__motion !== motion || reversed) return;
+        if (traceCard) traceCard.start = performance.now();
+        for (const a of effects) a.play();
+      });
     });
     const motion = row.__motion = {
-      reverse() {
+      reverse(nextTrace) {
+        if (traceCard) traceCard.end = performance.now();
+        traceCard = nextTrace;
+        if (traceCard) traceCard.start = traceCard.tap;
         if (firstFrame) { cancelAnimationFrame(firstFrame); firstFrame = 0; }
         reversed = !reversed;
         const t = Math.min(dur, Math.max(0, win.clock.currentTime || 0));
@@ -6806,7 +6848,7 @@ window.__appStart = () => {
   function pagerScrollToCurrent(pg) {
     if (!pg) return;
     const x = curIndex(pg) * pagerW(pg);
-    if (Math.abs(pg.scrollLeft - x) > 0.5) pg.scrollLeft = x;
+    if (Math.abs(pg.scrollLeft - x) > SNAP_TOLERANCE) pg.scrollLeft = x;
   }
   function curPos() {
     if (view !== "schedule" && view !== "teacher") return null;
@@ -6846,6 +6888,9 @@ window.__appStart = () => {
     const visible = window.innerHeight - pagerGeo.top - pagerGeo.pad;
     cur.__measuredHeight = cur.offsetHeight;
     const h = `${Math.max(cur.__measuredHeight, Math.round(visible))}px`;
+    // ResizeObserver видит конечную высоту раньше первого кадра сворачивания.
+    // Не обрезаем нижние строки и не сдвигаем прокрутку до конца движения.
+    if (cur.__folding && parseFloat(h) < parseFloat(pg.style.height)) return;
     if (pg.style.height === h) return;
     const apply = () => { if (pg === pagerEl() && cur.hasAttribute("data-cur")) pg.style.height = h; };
     if (defer) return apply;
@@ -6878,6 +6923,7 @@ window.__appStart = () => {
     pg.__warmArea = areaUsed;
   }
   function resetPagerMotion() {
+    if (pagerGeo?.pg) pagerGeo.pg.__cardTap = null;
     preparePagerLayers(pagerGeo?.pg);
     unlinkPill(pagerGeo?.pg);
     clearTimeout(settleTimer); settling = null; settleEpoch++;
@@ -7066,7 +7112,15 @@ window.__appStart = () => {
     }
   }
   let settling = null, settleTimer = 0, settleEpoch = 0, rafOn = 0;
-  const SNAP_WAIT = 72, SNAP_NEAR = 1.25;
+  const SNAP_WAIT = 72, SNAP_EDGE_WAIT = 40, SNAP_NEAR = 1.25, SNAP_TOLERANCE = 1;
+  function scheduleStop(pg, x, width, now) {
+    const near = !pagerTouch && Math.abs(x - pg.__nextCenter * width) <= SNAP_NEAR;
+    const wait = near ? SNAP_EDGE_WAIT : SNAP_WAIT;
+    // Укорачиваем уже запущенное ожидание только при входе в зону края.
+    const earlier = settling === pg && near && now + wait < pg.__settleAt;
+    pg.__settleAt = now + wait;
+    if (settling !== pg || earlier) armSettle(pg, wait);
+  }
   function pagerBind(pg) {
     if (pg.__pg) return;
     pg.__pg = 1;
@@ -7077,8 +7131,9 @@ window.__appStart = () => {
     pg.addEventListener("touchstart", (e) => {
       const t = e.touches && e.touches[0];
       fingerAt = null; fingerMoved = false; fingerDx = 0; tapGoal = null;
+      pg.__cardTap = null;
       pagerTouch = true;
-      swipeTrace?.down(pg);
+      swipeTrace?.down(pg, e.timeStamp);
       if (pgAnim && pgAnim.autoPill) {
         pgAnim.autoPill = false;
         pillAnims.forEach(a => a.cancel());
@@ -7151,7 +7206,7 @@ window.__appStart = () => {
     if (!pg.isConnected || pg.parentNode !== app) return;
     const x = pg.scrollLeft, W = pagerW(pg);
     // Восстановление экрана и дальний переход сами выставляют scrollLeft.
-    if (!scrolling && !pgAnim && Math.abs(x - lastX) <= 0.5) return;
+    if (!scrolling && !pgAnim && !pagerTouch && Math.abs(x - lastX) <= SNAP_TOLERANCE) return;
     const now = performance.now();
     scrolling = true;
     pg.__left = x;
@@ -7188,15 +7243,14 @@ window.__appStart = () => {
         if (timing) recordTime("Лента · подготовка соседей", begin);
       });
     }
-    pg.__settleAt = now + SNAP_WAIT;
-    if (settling !== pg) armSettle(pg, SNAP_WAIT);
+    scheduleStop(pg, x, W, now);
   }
   // Нативный scrollend проверяем в следующем кадре. При отсутствии события
   // ждём затишья. Между слотами нужна дополнительная проверка перед коррекцией.
   function armSettle(pg, ms) {
     clearTimeout(settleTimer);
     const epoch = ++settleEpoch;
-    settling = ms === SNAP_WAIT ? pg : null;
+    settling = ms === SNAP_WAIT || ms === SNAP_EDGE_WAIT ? pg : null;
     function checkStop() {
       if (epoch !== settleEpoch || pg !== pagerEl()) return;
       if (settling === pg) {
@@ -7219,8 +7273,10 @@ window.__appStart = () => {
         }
         const delta = Math.abs(current - i * W);
         if (!far && delta > SNAP_NEAR) { armSettle(pg, SNAP_WAIT); return; }
-        if (delta > 0.5 && pg.clientWidth) pg.scrollLeft = i * W;
-        pagerSettle(pg, i, delta, ms === 0, delta > 0.5 ? pg.scrollLeft : current);
+        // Если WebKit округлил позицию, повторная запись scrollLeft запускает ещё один scroll.
+        const corrected = delta > SNAP_TOLERANCE && pg.clientWidth > 0;
+        if (corrected) pg.scrollLeft = i * W;
+        pagerSettle(pg, i, delta, ms === 0, corrected ? pg.scrollLeft : current, corrected);
       };
       if (far) settleTimer = setTimeout(() => requestAnimationFrame(confirm), ms ? 120 : 100);
       else requestAnimationFrame(confirm);
@@ -7228,7 +7284,7 @@ window.__appStart = () => {
     if (ms) settleTimer = setTimeout(checkStop, ms);
     else checkStop();
   }
-  function pagerSettle(pg, i, delta, scrollEnd, x) {
+  function pagerSettle(pg, i, delta, scrollEnd, x, corrected) {
     if (tapGoal != null && i !== tapGoal) {   // браузер после нажатия встал не туда — доезжаем туда, куда ехали
       const g = tapGoal; tapGoal = null;
       pg.scrollTo({ left: g * pagerW(pg), behavior: REDUCED ? "auto" : "smooth" });
@@ -7240,7 +7296,7 @@ window.__appStart = () => {
     lastX = pg.__left = x;
     if (pg.__timeline && Math.floor(i / 7) === pg.__pillWeek) putPill(i % 7);
     else unlinkPill(pg, i);
-    swipeTrace?.stop(delta, scrollEnd);
+    swipeTrace?.stop(delta, scrollEnd, corrected);
     scrolling = false;
     moveDir = 0; caught = null;
     clearPass(pg);
@@ -7249,9 +7305,10 @@ window.__appStart = () => {
     const c = curPos();
     if (!c) return;
     i = Math.max(0, Math.min(c.data.weeks.length * 7 - 1, i));
-    if (i === curIndex(pg)) { pillFromScroll(pg, lastX); pagerFillLater(pg); return; }
+    if (i === curIndex(pg)) { pillFromScroll(pg, lastX); pagerFillLater(pg); flushCardTap(pg); return; }
     if (!quiet) haptic("select");
     commitIndex(pg, c, i);
+    flushCardTap(pg);
   }
   // Лента встала на другом дне — он становится текущим. Готовая страница уже на экране — перекладываем отметки.
   // И в другой неделе тоже: лента со всеми днями на месте, перерисовываются только шапка недели и полоса дней
@@ -7269,7 +7326,7 @@ window.__appStart = () => {
     const sameWeek = np.w === c.p.w;
     // Ширина слотов постоянна. Переставляем ленту до изменения DOM, пока раскладка актуальна.
     const x = i * pagerW(pg);
-    if (anim || Math.abs(lastX - x) > 0.5) {
+    if (anim || Math.abs(lastX - x) > SNAP_TOLERANCE) {
       pg.scrollLeft = x;
       lastX = x;
     }
@@ -8551,10 +8608,11 @@ window.__appStart = () => {
     return {
       gestures, cards, targets:[], cardTimes:[], areas:[],
       cancel() { end(performance.now()); },
-      down(pg) {
+      down(pg, stamp) {
         const now = performance.now();
+        const queue = stamp > 0 && stamp <= now && now-stamp < 1000 ? now-stamp : null;
         end(now);
-        pending = { pg, start:now, up:Infinity };
+        pending = { pg, start:now, queue, up:Infinity };
         if (timing && Number.isFinite(pg.__warmArea)) this.areas.push(pg.__warmArea / 1e6);
       },
       up() {
@@ -8564,17 +8622,18 @@ window.__appStart = () => {
       scroll(pg, now) {
         if (!active) {
           if (!pending || pending.pg !== pg || pgAnim?.autoPill || now - pending.up > 100) return;
-          const {start, up} = pending;
+          const {start, up, queue} = pending;
           pending = null;
-          active = {start, up, first:now, last:now, until:Infinity, native:!!pg.__timeline};
+          active = {start, up, queue, first:now, last:now, until:Infinity, native:!!pg.__timeline};
           gestures.push(active);
         }
         active.last = now;
       },
-      stop(delta, scrollEnd) {
+      stop(delta, scrollEnd, corrected) {
         if (!active) return;
         active.stop = performance.now();
         active.until = active.stop + 100;
+        active.corrected = corrected;
         active.error = delta;
         active.scrollEnd = scrollEnd;
         tail = active;
@@ -8584,15 +8643,20 @@ window.__appStart = () => {
   }
   function swipeSummary(trace, ends, intervals) {
     const phases = {}, waits = [], starts = [], offsets = [], nativeWaits = [], fallbackWaits = [];
+    const queues = [], touchToScroll = [];
     let j = 0, fixed = 0, native = 0, scrollEnds = 0;
     for (const g of trace.gestures) {
       starts.push(g.first - g.start);
+      if (Number.isFinite(g.queue)) {
+        queues.push(g.queue);
+        touchToScroll.push(g.first - g.start + g.queue);
+      }
       if (g.native) native++;
       if (g.stop != null) {
         waits.push(g.stop - g.last);
         (g.scrollEnd ? nativeWaits : fallbackWaits).push(g.stop - g.last);
         offsets.push(g.error);
-        if (g.error > 0.5) fixed++;
+        if (g.corrected) fixed++;
         if (g.scrollEnd) scrollEnds++;
       }
       while (j < ends.length && ends[j] <= g.start) j++;
@@ -8605,7 +8669,7 @@ window.__appStart = () => {
         (phases[phase] ||= []).push(intervals[j++]);
       }
     }
-    return {phases, waits, nativeWaits, fallbackWaits, starts, offsets, fixed, native, scrollEnds};
+    return {phases, waits, nativeWaits, fallbackWaits, starts, offsets, fixed, native, scrollEnds, queues, touchToScroll};
   }
   const phoneTest = (() => {
     const key = "sodp.phone.v1", build = document.querySelector('meta[name="app-ver"]').content;
@@ -8846,7 +8910,9 @@ window.__appStart = () => {
       lines.push("Начало до первого scroll, остановка до 100 мс после фиксации",
         "Свайпов "+summary.starts.length+" · ScrollTimeline "+summary.native+" · завершено "+summary.waits.length+
         " · через scrollend "+summary.scrollEnds+" · коррекций привязки "+summary.fixed,
-        "Касание → первый scroll, мс · "+stats(summary.starts),
+        "Событие touchstart → обработчик · "+stats(summary.queues),
+        "Обработчик touchstart → первый scroll · "+stats(summary.starts),
+        "Событие touchstart → первый scroll · "+stats(summary.touchToScroll),
         "Последний scroll → фиксация, мс · "+stats(summary.waits),
         "Отклонение от края дня до фиксации, px · "+stats(summary.offsets,false," px"));
       if (summary.nativeWaits.length) lines.push("Фиксация через scrollend · "+stats(summary.nativeWaits));
@@ -8856,13 +8922,17 @@ window.__appStart = () => {
         const phases={};
         let j=-1;
         r.ends.forEach((end,i)=>{
-          while (j+1<r.trace.cardTimes.length && r.trace.cardTimes[j+1]<=end) j++;
+          while (j+1<r.trace.cardTimes.length && r.trace.cardTimes[j+1].tap<=end) j++;
           if (j<0 || !r.labels[i].endsWith(" / карточка")) return;
-          const age=end-r.all[i]-r.trace.cardTimes[j];
-          const key=age<80?"Начало":age<280?"Движение":"После 280 мс";
+          const card = r.trace.cardTimes[j], t = end - r.all[i];
+          const key = card.end != null && t >= card.end ? "После завершения" :
+            card.start == null || t < card.start ? "Подготовка" :
+            t < card.start + 80 ? "Первые 80 мс" : "Движение";
           (phases[key] ||= []).push(r.all[i]);
         });
         list("Интервалы после нажатия на карточку, включая обратный ход",phases,true);
+        const delays = r.trace.cardTimes.filter(c => c.start != null && c.start > c.tap).map(c => c.start-c.tap);
+        if (delays.length) lines.push("Обработчик карточки → запуск анимации · "+stats(delays));
       }
       if (!r.light) {
         lines.push("", "Нагрузка отрисовки · косвенные показатели, без счётчика слоёв GPU");
