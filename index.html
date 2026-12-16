@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="a0e53f2cefc9">
+<meta name="app-ver" content="aacce1a962cd">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -6463,7 +6463,7 @@ window.__appStart = () => {
     }
     return slice;
   }
-  const CARD_DURATION = 285;
+  const CARD_DURATION = 390;
   function flushCardTap(pg) {
     const tap = pg.__cardTap;
     pg.__cardTap = null;
@@ -6591,7 +6591,7 @@ window.__appStart = () => {
     // Без пружины: карточка и пары ниже приезжают на место и сразу останавливаются. Пружина с перелётом
     // давала «докат» — содержимое проскакивало на несколько точек и возвращалось, это выглядело как дёрганье.
     // Единая длительность для контура, шкалы и смещения соседних пар.
-    const ease = "cubic-bezier(.22, .55, .42, 1)", dur = CARD_DURATION, opt = { duration: dur, easing: ease };
+    const ease = "cubic-bezier(.36, 0, .36, 1)", dur = CARD_DURATION, opt = { duration: dur, easing: ease };
     watchFrames("раскрытие карточки", dur);
     // Свечение и контур карточки в «Стекле» — тени (внешняя и внутренняя «кромка» 1px). Маска раскрытия срезала бы
     // и то и другое: свечение пропадало, а у края, где режет маска, карточка теряла контур. Поэтому на время анимации
@@ -6836,11 +6836,11 @@ window.__appStart = () => {
         };
         // Одно движение карточки, но разные раскладки текста не рисуем одновременно.
         // При том же переносе короткое смешивание сохраняет читаемость одинаковой строки.
-        const center = expanded ? .40 : .48;
+        const center = expanded ? .38 : .50;
         const overlap = morph ? 0 : .055;
         play(el, incoming
-          ? [key(0,0),key(center-overlap,0),key(center+.13,1),key(1,1)]
-          : [key(0,1),key(center-.13,1),key(center+overlap,0),key(1,0)], opt);
+          ? [key(0,0),key(center-overlap,0),key(center+.19,1),key(1,1)]
+          : [key(0,1),key(center-.19,1),key(center+overlap,0),key(1,0)], opt);
       };
       faceMotion(oldFace,anchor0,false);
       faceMotion(face,anchor1,true);

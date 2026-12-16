@@ -18,7 +18,8 @@ API = f"https://storage.yandexcloud.net/{BUCKET}/"
 REPO = "https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/"
 MIME = {"cabinet.js": "application/javascript; charset=utf-8", "index.html": "text/html; charset=utf-8", "sw.js": "application/javascript",
         "version.json": "application/json"}
-VERSION = "a0e53f2cefc9"
+VERSION = "aacce1a962cd"
+QUICK_CARD = "a0e53f2cefc9"
 PREVIOUS_APP = "0b30b73f80db"
 PRESS = "302b2526d146"
 TABS = "4084cd503467"
@@ -84,10 +85,18 @@ PREVIOUS_APP_HASH = {
 }
 
 
-HASH = {
+QUICK_CARD_HASH = {
     "index.html": "e6d726e751b44da2ff27db928cf1d18a6b602d90813930ca0706dd7f8bd104be",
     "sw.js": "10a54794167e7d7fc01d1fe11782b278fb8a8a58697c751883466b589524e39e",
     "version.json": "d48143d2dcc0342607ab5ca085830157dc2de37e7f6531a8637a0548c55b69e1",
+    "cabinet.js": "558f9aac2e73d7dd211a526ac5ec098f3123cddb8fee54dcbff21e03ce376cd7"
+}
+
+
+HASH = {
+    "index.html": "e112bad381f244568cb469ac5cf45eb7587803381794affea9573c0195b01064",
+    "sw.js": "27fcb08990c3c5149e61f997e0dbcf8acc98e18cfeccefe1c21b5e7ea438c99c",
+    "version.json": "ed4d28ee5e7cf8a610569b249354a01ffb185b756eef73d2eadf69b9de989c60",
     "cabinet.js": "558f9aac2e73d7dd211a526ac5ec098f3123cddb8fee54dcbff21e03ce376cd7"
 }
 
@@ -175,10 +184,10 @@ def install(rev):
     for folder in (local, cloud):
         version = json.loads((folder/"version.json").read_bytes())["v"]
         print(folder.name, version, flush=True)
-        if version not in (LEGACY_VERSION, PREVIOUS, INTERMEDIATE, LAST_VERSION, PRIOR, CARDS, TABS, PRESS, PREVIOUS_APP, VERSION):
+        if version not in (LEGACY_VERSION, PREVIOUS, INTERMEDIATE, LAST_VERSION, PRIOR, CARDS, TABS, PRESS, PREVIOUS_APP, QUICK_CARD, VERSION):
             raise RuntimeError("Другая версия, установка остановлена")
         for n in MIME:
-            if digest((folder/n).read_bytes()) not in (OLD[n], LEGACY[n], INTERMEDIATE_HASH[n], LAST_HASH[n], PRIOR_HASH[n], CARDS_HASH[n], TABS_HASH[n], PRESS_HASH[n], PREVIOUS_APP_HASH[n], HASH[n]):
+            if digest((folder/n).read_bytes()) not in (OLD[n], LEGACY[n], INTERMEDIATE_HASH[n], LAST_HASH[n], PRIOR_HASH[n], CARDS_HASH[n], TABS_HASH[n], PRESS_HASH[n], PREVIOUS_APP_HASH[n], QUICK_CARD_HASH[n], HASH[n]):
                 raise RuntimeError(f"Файл отличается от известных сборок: {folder.name}/{n}")
     done = []
     try:

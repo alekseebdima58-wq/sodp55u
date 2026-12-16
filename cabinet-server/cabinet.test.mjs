@@ -1483,6 +1483,12 @@ test('PWA: карточка пары без паузы и наложения з�
   assert(close.before > close.after, 'образец должен менять перенос строк');
   assert(close.samples.every(([outgoing, incoming]) => outgoing < .01 || incoming < .01), 'два заголовка перекрываются');
   assert(close.samples.every(([, , bottom], i) => !i || bottom <= close.samples[i-1][2] + .1), 'низ карточки движется без перелёта');
+  const bottoms = close.samples.map(sample => sample[2]);
+  const travel = bottoms[0] - bottoms.at(-1);
+  assert(travel > 20, 'карточка должна заметно менять высоту');
+  const firstStep = (bottoms[0] - bottoms[1]) / travel;
+  const lastStep = (bottoms.at(-2) - bottoms.at(-1)) / travel;
+  assert(firstStep < .025 && lastStep < .025, `резкий край движения: ${firstStep}, ${lastStep}`);
   assert.equal(close.unchanged, true);
   assert.equal(close.reverse, -1);
   await page.waitForFunction(sel => !document.querySelector(sel)?.__motion, selector);
