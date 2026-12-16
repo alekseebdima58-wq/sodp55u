@@ -53,6 +53,26 @@
   const shortId = (text) => { let h = 2166136261; for (const c of String(text)) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
 
   let homeDirty = true, homeDay = "", homeCache = null;
+  const sectionViews = new Map();
+  function paintSection(id, markup) {
+    // Полный HTML учитывает дату, оценки, выбор семестра и актуальность данных.
+    const reuse = data && !loadError && !reauthenticating &&
+      !["expired","pending","error"].includes(data.status) &&
+      ["session","grades","plan","subject","orders"].includes(id);
+    const key = id + ":" + pageArg;
+    const saved = sectionViews.get(key);
+    sectionViews.delete(key);
+    if (reuse && saved?.markup === markup && saved.nodes.every(n => !n.isConnected)) {
+      root.replaceChildren(...saved.nodes);
+    } else if (!(reuse && saved?.markup === markup && saved.nodes.length === root.childNodes.length &&
+        saved.nodes.every((n,i) => n === root.childNodes[i]))) {
+      root.innerHTML = markup;
+    }
+    if (reuse && markup.length < 180000 && !root.querySelector("form, input, dialog, textarea, select, [contenteditable]")) {
+      sectionViews.set(key, {markup, nodes:[...root.childNodes]});
+      if (sectionViews.size > 2) sectionViews.delete(sectionViews.keys().next().value);
+    }
+  }
   let pollTimer = 0;
   let root, request, refreshRequest, page = "home", pageArg = "", searchText = "";
   let connection = readConnection();
@@ -108,6 +128,7 @@
   const accountScope = (value) => value ? `${value.url}|${value.key.split(".")[0]}` : "";
   const scopedKey = (key, value = connection) => `${key}:${accountScope(value)}`;
   function replaceConnection(value) {
+    sectionViews.clear();
     homeCache = null;
     homeDirty = true;
     const accountChanged = accountScope(connection) !== accountScope(value);
@@ -391,7 +412,7 @@
   }
   function remember(snapshot, etag = "") {
     const changed = data !== snapshot;
-    if (changed) homeCache = null;
+    if (changed) { homeCache = null; sectionViews.clear(); }
     data = snapshot;
     dataTag = etag;
     schedulePoll();
@@ -402,6 +423,7 @@
     catch (e) { /* не влезла — остаётся прошлая копия со своей датой обновления */ }
   }
   function forget() {
+    sectionViews.clear();
     homeCache = null;
     data = null;
     dataTag = "";
@@ -1128,6 +1150,7 @@
     const sessionPage = page === "session";
     if (!connection || (sessionPage && data?.status === "expired")) {
       homeCache = null;
+      sectionViews.clear();
       root.innerHTML = headerHTML(sessionPage ? "Сессия" : "Личный кабинет", sessionPage)
         + `<div class="cab-login"><div class="cab-center"></div>${privacyHTML()}</div>`;
       root.querySelector(".cab-center").append(connectionForm(connection));
@@ -1146,7 +1169,7 @@
         root.replaceChildren(...saved.nodes);
       else root.innerHTML = markup;
       if (ready && !root.querySelector("form, input, dialog")) homeCache = { markup, nodes: [...root.childNodes] };
-    } else root.innerHTML = markup;
+    } else paintSection(current, markup);
     if (current === "home" && reauthenticating && data?.status === "expired") {
       const card = root.querySelector(".cab-warn") || root.querySelector(".tcard");
       card.after(connectionForm(connection));
