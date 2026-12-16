@@ -1414,8 +1414,8 @@ test('PWA: карточка пары без паузы и наложения з�
   const title = 'Техническое диагностирование и обслуживание устройств железнодорожной автоматики и телемеханики';
   const date = '2026-11-20';
   const lessons = [
-    { number: '1', start: '08:00', end: '09:35', subject: title, type: 'Лекция', room: '1304', extra: 'Иванов И. И.' },
-    { number: '2', start: '09:50', end: '11:25', subject: 'Теория передачи сигналов', type: 'Лекция', room: '2305' },
+    { number: '1', start: '14:00', end: '15:35', subject: title, type: 'Лекция', room: '1304', extra: 'Иванов И. И.' },
+    { number: '2', start: '15:50', end: '17:25', subject: 'Теория передачи сигналов', type: 'Лекция', room: '2305' },
   ];
   const data = {
     '/data/index.json': { group: 'СОДП-55у', teachers: [] },
@@ -1447,6 +1447,7 @@ test('PWA: карточка пары без паузы и наложения з�
   const compact = row.locator('.cc:not([aria-hidden="true"])');
   const opened = row.locator('.card.opened:not([aria-hidden="true"])');
   await compact.waitFor();
+  await page.evaluate(() => document.documentElement.classList.add('glass'));
 
   const firstFrame = await row.evaluate(el => {
     el.querySelector('.cc').click();
@@ -1454,7 +1455,32 @@ test('PWA: карточка пары без паузы и наложения з�
     return { running: clock?.playState, title: el.querySelector('.card h3')?.textContent };
   });
   assert.deepEqual(firstFrame, { running: 'running', title });
-  await page.waitForFunction(sel => !document.querySelector(sel)?.__motion, selector);
+  const end = await row.evaluate(async el => {
+    const card = el.querySelector('.card.opened');
+    const box = item => {
+      const r = item.getBoundingClientRect();
+      return [r.left, r.top, r.right, r.bottom];
+    };
+    const closeEnough = (a,b) => a.every((x,i) => Math.abs(x-b[i]) <= .25);
+    const clock = el.querySelector('[data-fx="win"]').getAnimations()[0];
+    const duration = clock.effect.getTiming().duration;
+    const animations = document.getAnimations().filter(a => a.effect?.getTiming().duration === duration);
+    for (const a of animations) { a.pause(); a.currentTime = duration - 1; }
+    const last = box(card);
+    const text = box(card.querySelector('h3'));
+    const matches = ['edge-end','glow-end'].every(kind => {
+      const layer = el.querySelector('[data-fx="' + kind + '"]');
+      return layer && Number(getComputedStyle(layer).opacity) > .99 && closeEnough(last, box(layer));
+    });
+    for (const a of animations) a.finish();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return {
+      matches, sameCard: card === el.querySelector('.card.opened'),
+      stable: closeEnough(last, box(card)) && closeEnough(text, box(card.querySelector('h3'))),
+      clean: !el.querySelector('[data-fx="win"], [data-fx="edge-end"], [data-fx="glow-end"]'),
+    };
+  });
+  assert.deepEqual(end, { matches:true, sameCard:true, stable:true, clean:true });
 
   const close = await row.evaluate(el => {
     const target = el.querySelector('.card.opened');

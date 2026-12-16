@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="aacce1a962cd">
+<meta name="app-ver" content="30ff059f7168">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -6671,9 +6671,35 @@ window.__appStart = () => {
         win.appendChild(cap); edge.append(topWin, win); move(cap);
         fresh.appendChild(edge);
       }
-      return { g, edge, inner };
+      const settled = [];
+      if (expanded && d >= 0) {
+        // Перед снятием маски переводим кромку и тень на точный размер карточки.
+        // Иначе в последнем кадре короткая тень окна заменяется полной одним скачком.
+        const endRect = { left: `${br.left - fr.left}px`, top: `${br.top - fr.top}px`,
+          width: `${br.width}px`, height: `${br.height}px`, borderRadius: radius };
+        const mix = (old, shadow, above) => {
+          if (!old || !shadow.length) return;
+          const layer = box({ ...endRect, zIndex: above ? "3" : "0",
+            border: above ? `${bwPx}px solid transparent` : "0",
+            boxShadow: shadow.join(", ") });
+          layer.dataset.fx = above ? "edge-end" : "glow-end";
+          fresh.appendChild(layer);
+          settled.push(layer);
+          play(old, [{opacity:1}, {offset:.87,opacity:1}, {offset:.99,opacity:0}, {opacity:0}], opt);
+          play(layer, [{opacity:0}, {offset:.87,opacity:0}, {offset:.99,opacity:1}, {opacity:1}], opt);
+        };
+        mix(g, outer, false);
+        mix(edge, ring, true);
+      }
+      return { g, edge, inner, settled };
     })();
-    const glowDone = () => { if (glowFx) { glowFx.g?.remove(); if (glowFx.edge) glowFx.edge.remove(); fresh.style.isolation = ""; } };
+    const glowDone = () => {
+      if (!glowFx) return;
+      glowFx.g?.remove();
+      glowFx.edge?.remove();
+      for (const layer of glowFx.settled) layer.remove();
+      fresh.style.isolation = "";
+    };
 
     // 1) пары ниже съезжают со старого места на новое
     // Сдвигаем только группы, которые видны сейчас или въедут в окно.
@@ -6756,7 +6782,8 @@ window.__appStart = () => {
         clip.dataset.fx = "clip";
         clip.appendChild(el);
       } else w.appendChild(el);
-      const kf = (h) => ({ transform: `translate3d(0, ${h - full}px, 0)` }), ki = (h) => ({ transform: `translate3d(0, ${full - h}px, 0)` });
+      const slide = delta => delta ? `translateY(${delta}px)` : "none";
+      const kf = h => ({ transform: slide(h - full) }), ki = h => ({ transform: slide(full - h) });
       const o = { ...opt, fill: "both" };
       // При равной высоте нужен только общий таймер для обратного хода.
       const a1 = play(w, from === to ? [] : [kf(from), kf(to)], o);
@@ -6832,14 +6859,15 @@ window.__appStart = () => {
         const key = (offset, opacity) => {
           const p = incoming ? 1-offset : -offset;
           const scale = incoming ? 1+(fontRatio-1)*p : 1+(1/fontRatio-1)*offset;
-          return {offset,opacity,transform:`translate3d(${dx*p}px,${dy*p}px,0) scale(${scale})`};
+          return {offset,opacity,transform:p ? `translate(${dx*p}px,${dy*p}px) scale(${scale})` : "none"};
         };
         // Одно движение карточки, но разные раскладки текста не рисуем одновременно.
         // При том же переносе короткое смешивание сохраняет читаемость одинаковой строки.
         const center = expanded ? .38 : .50;
         const overlap = morph ? 0 : .055;
+        const arrive = {offset:.88, opacity:1, transform:"none"};
         play(el, incoming
-          ? [key(0,0),key(center-overlap,0),key(center+.19,1),key(1,1)]
+          ? [key(0,0),key(center-overlap,0),key(center+.19,1),arrive,key(1,1)]
           : [key(0,1),key(center-.19,1),key(center+overlap,0),key(1,0)], opt);
       };
       faceMotion(oldFace,anchor0,false);
