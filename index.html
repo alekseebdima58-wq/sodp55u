@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="aacce1a962cd">
+<meta name="app-ver" content="1402e9101b69">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -6479,6 +6479,116 @@ window.__appStart = () => {
     }
     return timing ? timed("Карточка · обработка целиком", toggleCardImpl, key, btn) : toggleCardImpl(key, btn);
   }
+  function openCardInFlow({row, oldBody, body, rb, ob, br, h0, h1, zoom, n0, n1, t0, t1, f0, f1, oldRadius, it, trace}) {
+    const page = row.closest("[data-cur]");
+    const dur = 420;
+    const opt = {duration:dur, easing:"cubic-bezier(.42, 0, .58, 1)", fill:"both"};
+    const to = getComputedStyle(body).borderRadius;
+    const oldFace = oldBody.querySelector(".lesson-face"), face = body.querySelector(".lesson-face");
+    const oldTitle = oldFace?.querySelector("h3"), title = face?.querySelector("h3");
+    const keepTitle = t0 && t1 && n0 === n1 && n0 > 0 && title && oldTitle
+      && title.textContent === oldTitle.textContent;
+    const header = face?.querySelector(".hd");
+    const headerEnd = header?.getBoundingClientRect().bottom || 0;
+    const room = body.querySelector(".rmedit");
+    const roomRect = room?.getBoundingClientRect();
+    const metaEnd = face?.querySelector(".meta")?.getBoundingClientRect().bottom || roomRect?.top;
+    const roomLift = roomRect ? Math.max(0, Math.min(9, roomRect.top - metaEnd - 2)) : 0;
+    const roomAt = roomRect ? Math.max(0, Math.min(.98, (roomRect.bottom - roomLift - br.top - h0) / (h1 - h0))) : 0;
+
+    // Рисуется та же карточка, что останется после раскрытия: фон, кромка
+    // и свечение не подменяются. Нижние строки ведёт сама раскладка.
+    fitPager();
+    page.__cardSizing = (page.__cardSizing || 0) + 1;
+    row.style.position = "relative";
+    body.style.overflow = "hidden";
+    body.dataset.fx = "card-size";
+    if (face) face.style.flexShrink = "0";
+
+    oldBody.inert = true;
+    oldBody.setAttribute("aria-hidden", "true");
+    oldBody.removeAttribute("data-act");
+    Object.assign(oldBody.style, {
+      position:"absolute", zIndex:"1", margin:"0", pointerEvents:"none",
+      left:`${ob.left-rb.left+(ob.width-ob.width/zoom)/2}px`,
+      top:`${ob.top-rb.top+(ob.height-h0)/2}px`, width:`${ob.width/zoom}px`,
+      transition:"none", transform:"none", background:"transparent",
+      boxShadow:"none", borderColor:"transparent"
+    });
+    row.appendChild(oldBody);
+
+    const clock = body.animate([{height:`${h0}px`, borderRadius:oldRadius}, {height:`${h1}px`, borderRadius:to}], opt);
+    const effects = [clock];
+    const fade = (el, frames) => { if (el) effects.push(el.animate(frames, opt)); };
+    fade(oldFace, [{opacity:1}, {offset:.11,opacity:1}, {offset:.34,opacity:0}, {opacity:0}]);
+    if (keepTitle) {
+      // Та же строка не должна гаснуть и появляться второй раз.
+      oldTitle.style.visibility = "hidden";
+      title.style.transformOrigin = "0 0";
+      const arrival = .56, dx = t0.left - t1.left, dy = t0.top - t1.top;
+      fade(title, [
+        {transform:`translate(${dx}px,${dy}px) scale(${f0 && f1 ? f0/f1 : 1})`},
+        {offset:arrival, transform:"none"}, {transform:"none"}
+      ]);
+      for (const child of face.children) {
+        if (child === title || child === room) continue;
+        const start = child === header && dy < 0
+          ? Math.max(.32, Math.min(arrival, arrival * (headerEnd + 2 - t0.top) / -dy))
+          : .32;
+        fade(child, [{opacity:0}, {offset:start,opacity:0}, {offset:start+.18,opacity:1}, {opacity:1}]);
+      }
+    } else {
+      fade(face, [{opacity:0}, {offset:.34,opacity:0}, {offset:.55,opacity:1}, {opacity:1}]);
+    }
+    if (room) {
+      const lifted = `translateY(${-roomLift}px)`;
+      fade(room, [{opacity:0,transform:lifted}, {offset:roomAt,opacity:0,transform:lifted}, {opacity:1,transform:"none"}]);
+    }
+
+    let back = false;
+    function cleanup() {
+      if (row.__motion !== motion) return;
+      clock.oncancel = clock.onfinish = null;
+      delete row.__motion;
+      page.__cardSizing--;
+      if (trace) trace.end = performance.now();
+      if (back) {
+        body.replaceWith(oldBody);
+        cardStates.set(row, {sign:cardSign(it, true), body});
+      } else oldBody.remove();
+      oldBody.inert = false;
+      oldBody.removeAttribute("aria-hidden");
+      oldBody.dataset.act = "open";
+      for (const effect of effects) effect.cancel();
+      for (const el of [oldBody, body, face, title, oldTitle]) if (el) el.style.cssText = "";
+      delete body.dataset.fx;
+      row.style.position = "";
+      if (page.isConnected) {
+        if (it.st === "live" && row.isConnected) placeNowLabels(true, [row]);
+        fitQuiet(pagerEl());
+      }
+    }
+    const motion = row.__motion = {
+      reverse(next) {
+        if (trace) trace.end = performance.now();
+        trace = next;
+        if (trace) trace.start = performance.now();
+        back = !back;
+        const t = Math.max(0, Math.min(dur, clock.currentTime || 0));
+        if ((back && t < 1) || (!back && t >= dur)) { cleanup(); return; }
+        for (const effect of effects) {
+          effect.playbackRate = back ? -1 : 1;
+          effect.currentTime = t;
+          effect.play();
+        }
+      }
+    };
+    clock.onfinish = () => { if (clock.playState === "finished") cleanup(); };
+    clock.oncancel = cleanup;
+    if (trace) trace.start = performance.now();
+    if (swipeTrace) swipeTrace.cards.push(effects.length);
+    watchFrames("раскрытие карточки", dur);
+  }
   function toggleCardImpl(key, btn) {
     perfAct("карточка");
 
@@ -6514,8 +6624,9 @@ window.__appStart = () => {
     const oldBody = btn;
     const beforeRead = timing && performance.now();
     const ob = oldBody.getBoundingClientRect(), rb = row.getBoundingClientRect();
+    const oldStyle = getComputedStyle(oldBody), oldRadius = oldStyle.borderRadius;
     // :active может ещё уменьшать кнопку. Берём высоту до масштабирования.
-    const pressed = oldBody.classList.contains("cc") && getComputedStyle(oldBody).transform;
+    const pressed = oldBody.classList.contains("cc") && oldStyle.transform;
     const ratio = pressed && pressed !== "none" && window.DOMMatrixReadOnly
       ? new DOMMatrixReadOnly(pressed).a : 1;
     const zoom = ratio > 0.9 && ratio < 1.1 ? ratio : 1;
@@ -6585,6 +6696,10 @@ window.__appStart = () => {
     const anchor1 = face && t1 ? t1.top - face.getBoundingClientRect().top : 0;
     const {font:f1, lines:n1} = geometry(body, title, t1);
     if (timing) recordTime("Карточка · замена и новая геометрия", afterRead);
+    if (expanded && d > .5) {
+      openCardInFlow({row, oldBody, body, rb, ob, br:brR, h0, h1, zoom, n0, n1, t0, t1, f0, f1, oldRadius, it, trace:traceCard});
+      return;
+    }
 
     // Всё движение — сдвигами и масками, которые телефон считает на видеокарте:
     // страница под карточкой не перерисовывается каждый кадр, поэтому без рывков
@@ -6671,9 +6786,35 @@ window.__appStart = () => {
         win.appendChild(cap); edge.append(topWin, win); move(cap);
         fresh.appendChild(edge);
       }
-      return { g, edge, inner };
+      const settled = [];
+      if (expanded && d >= 0) {
+        // Перед снятием маски переводим кромку и тень на точный размер карточки.
+        // Иначе в последнем кадре короткая тень окна заменяется полной одним скачком.
+        const endRect = { left: `${br.left - fr.left}px`, top: `${br.top - fr.top}px`,
+          width: `${br.width}px`, height: `${br.height}px`, borderRadius: radius };
+        const mix = (old, shadow, above) => {
+          if (!old || !shadow.length) return;
+          const layer = box({ ...endRect, zIndex: above ? "3" : "0",
+            border: above ? `${bwPx}px solid transparent` : "0",
+            boxShadow: shadow.join(", ") });
+          layer.dataset.fx = above ? "edge-end" : "glow-end";
+          fresh.appendChild(layer);
+          settled.push(layer);
+          play(old, [{opacity:1}, {offset:.87,opacity:1}, {offset:.99,opacity:0}, {opacity:0}], opt);
+          play(layer, [{opacity:0}, {offset:.87,opacity:0}, {offset:.99,opacity:1}, {opacity:1}], opt);
+        };
+        mix(g, outer, false);
+        mix(edge, ring, true);
+      }
+      return { g, edge, inner, settled };
     })();
-    const glowDone = () => { if (glowFx) { glowFx.g?.remove(); if (glowFx.edge) glowFx.edge.remove(); fresh.style.isolation = ""; } };
+    const glowDone = () => {
+      if (!glowFx) return;
+      glowFx.g?.remove();
+      glowFx.edge?.remove();
+      for (const layer of glowFx.settled) layer.remove();
+      fresh.style.isolation = "";
+    };
 
     // 1) пары ниже съезжают со старого места на новое
     // Сдвигаем только группы, которые видны сейчас или въедут в окно.
@@ -6756,7 +6897,8 @@ window.__appStart = () => {
         clip.dataset.fx = "clip";
         clip.appendChild(el);
       } else w.appendChild(el);
-      const kf = (h) => ({ transform: `translate3d(0, ${h - full}px, 0)` }), ki = (h) => ({ transform: `translate3d(0, ${full - h}px, 0)` });
+      const slide = delta => delta ? `translateY(${delta}px)` : "none";
+      const kf = h => ({ transform: slide(h - full) }), ki = h => ({ transform: slide(full - h) });
       const o = { ...opt, fill: "both" };
       // При равной высоте нужен только общий таймер для обратного хода.
       const a1 = play(w, from === to ? [] : [kf(from), kf(to)], o);
@@ -6832,14 +6974,15 @@ window.__appStart = () => {
         const key = (offset, opacity) => {
           const p = incoming ? 1-offset : -offset;
           const scale = incoming ? 1+(fontRatio-1)*p : 1+(1/fontRatio-1)*offset;
-          return {offset,opacity,transform:`translate3d(${dx*p}px,${dy*p}px,0) scale(${scale})`};
+          return {offset,opacity,transform:p ? `translate(${dx*p}px,${dy*p}px) scale(${scale})` : "none"};
         };
         // Одно движение карточки, но разные раскладки текста не рисуем одновременно.
         // При том же переносе короткое смешивание сохраняет читаемость одинаковой строки.
         const center = expanded ? .38 : .50;
         const overlap = morph ? 0 : .055;
+        const arrive = {offset:.88, opacity:1, transform:"none"};
         play(el, incoming
-          ? [key(0,0),key(center-overlap,0),key(center+.19,1),key(1,1)]
+          ? [key(0,0),key(center-overlap,0),key(center+.19,1),arrive,key(1,1)]
           : [key(0,1),key(center-.19,1),key(center+overlap,0),key(1,0)], opt);
       };
       faceMotion(oldFace,anchor0,false);
@@ -6923,7 +7066,7 @@ window.__appStart = () => {
   // Шрифт и содержимое могут изменить высоту текущего дня уже после первого замера.
   const pageSize = window.ResizeObserver ? new ResizeObserver(([entry]) => {
     const page = entry.target, pg = page.parentElement;
-    if (!pg || pg !== pagerEl() || !page.hasAttribute("data-cur")) return;
+    if (!pg || pg !== pagerEl() || !page.hasAttribute("data-cur") || page.__cardSizing) return;
     // Первое уведомление после observe обычно повторяет только что измеренную высоту.
     const box = entry.borderBoxSize?.[0] || entry.borderBoxSize;
     if (box && Math.round(box.blockSize) === page.__measuredHeight) return;
