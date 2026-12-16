@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="55dbca16881e">
+<meta name="app-ver" content="4084cd503467">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -1360,10 +1360,25 @@ html[data-theme="dark"] .c1 { background: #3987e5; } html[data-theme="dark"] .c2
   will-change: transform;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .tabs .lens.ready { transition: transform 360ms cubic-bezier(.28, .08, .22, 1); }
+  .tabs .lens.ready {
+    transition: transform var(--travel, 370ms) cubic-bezier(.30, 0, .34, 1);
+  }
+  .tabs .tab {
+    transition: transform 300ms cubic-bezier(.23, .65, .28, 1), color 260ms ease-in-out;
+  }
+  .tabs .tab:active {
+    transform: scale(.965);
+    transition-duration: 95ms, 260ms;
+  }
+  .tabs .tab-caption > .tl { transition: opacity 240ms ease-in-out; }
 }
 html[data-theme="light"] .tabs .lens { background: rgba(255, 255, 255, .85); box-shadow: inset 0 1px 0 #FFFFFF, 0 2px 8px rgba(20, 30, 60, .12); }
-@keyframes lensMv { 0% { scale: 1 1; } 35% { scale: 1.16 .9; } 100% { scale: 1 1; } }
+/* Оба начертания занимают одну ячейку, её размер при смене вкладки постоянен. */
+.tabs .tab-caption { display: grid; width: 100%; min-width: 0; text-align: center; }
+.tabs .tab-caption > .tl { grid-area: 1 / 1; min-width: 0; font-weight: 500; }
+.tabs .tab-caption > .tl[aria-hidden] { font-weight: 600; opacity: 0; }
+.tabs .tab.on .tab-caption > .tl:first-child { opacity: 0; }
+.tabs .tab.on .tab-caption > .tl[aria-hidden] { opacity: 1; }
 /* Фон и маска обводки повторяют форму капсулы. */
 .tabs, .tabs::before, .tabs .tab, .tabs .lens { border-radius: 999px; corner-shape: round; }
 .tabs { overflow: hidden; }
@@ -2044,19 +2059,19 @@ html.d3[data-lv="static"] .hero .hglow, html.d3[data-lv="static"] .hero .hstreak
     <span class="lens" aria-hidden="true"></span>
     <button class="tab on" data-tab="schedule">
       <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/><circle cx="12" cy="16" r="1.5"/></svg>
-      <span class="tl">Расписание</span>
+      <span class="tab-caption"><span class="tl">Расписание</span><span aria-hidden="true" class="tl">Расписание</span></span>
     </button>
     <button class="tab" data-tab="teachers">
       <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="4"/><path d="M2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M16 4a4 4 0 0 1 0 8M22 21v-1a6 6 0 0 0-4-5.6"/></svg>
-      <span class="tl">Преподаватели</span>
+      <span class="tab-caption"><span class="tl">Преподаватели</span><span aria-hidden="true" class="tl">Преподаватели</span></span>
     </button>
     <button class="tab" data-tab="cabinet" aria-label="Личный кабинет">
       <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="12" cy="10" r="2"/><path d="M8 16a4 4 0 0 1 8 0"/></svg>
-      <span class="tl cabinet-tab-label">Личный кабинет</span>
+      <span class="tab-caption"><span class="tl cabinet-tab-label">Личный кабинет</span><span aria-hidden="true" class="tl cabinet-tab-label">Личный кабинет</span></span>
     </button>
     <button class="tab" data-tab="settings">
       <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
-      <span class="tl">Настройки</span>
+      <span class="tab-caption"><span class="tl">Настройки</span><span aria-hidden="true" class="tl">Настройки</span></span>
     </button>
   </div>
 </nav>
@@ -7680,7 +7695,14 @@ window.__appStart = () => {
     // Сдвиг задаётся в процентах от постоянной базовой ширины до scaleX.
     const unit = tabs.length / tabTotal;
     const start = tabWeights.slice(0, i).reduce((a, b) => a + b, 0);
-    if (lensTi >= 0) lens.classList.add("ready");
+    if (lensTi >= 0) {
+      // Расстояние между центрами с учётом разной ширины вкладок.
+      // CSS продолжит с текущего положения при быстром повторном выборе.
+      const prev = tabWeights.slice(0, lensTi).reduce((a, b) => a + b, 0);
+      const distance = Math.abs(start - prev + (tabWeights[i] - tabWeights[lensTi]) / 2) * unit;
+      lens.style.setProperty("--travel", Math.round(320 + 50 * distance) + "ms");
+      lens.classList.add("ready");
+    }
     lens.style.transform = `translate3d(${100 * start * unit}%, 0, 0) scaleX(${tabWeights[i] * unit})`;
     lensTi = i;
   }
@@ -7742,7 +7764,7 @@ window.__appStart = () => {
   // Подписи нижней панели не вылезают за подсветку: на узком экране (или с крупным шрифтом)
   // уменьшаем шрифт ровно настолько, чтобы самая длинная подпись в жирном начертании влезла в вкладку.
   function fitTabs() {
-    const labels = [...document.querySelectorAll(".tabs .tab .tl")];
+    const labels = [...document.querySelectorAll(".tabs .tab-caption > .tl:first-child")];
     if (!labels.length) return;
     const bar = document.querySelector(".tabs");
     bar.style.removeProperty("--tl-fs");
