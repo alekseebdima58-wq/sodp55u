@@ -1405,3 +1405,97 @@ const L = (n, s, e, subject, type, room, extra) => ({ number: String(n), time: `
   const bad = results.filter(r => r.conflict).map(r => `${r.screen}: [${r.act}] .${r.cls} «${r.text}»`);
   assert.deepEqual(bad, [], 'сжатие при нажатии совпало с раскрытием строки');
 });
+
+test('PWA: карточка пары без паузы и наложения заголовков, с реверсом', { timeout: 30000 }, async t => {
+  const app = staticApp(resolve(indexFile));
+  const appUrl = await address(app);
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); await new Promise(done => app.close(done)); });
+  const title = 'Техническое диагностирование и обслуживание устройств железнодорожной автоматики и телемеханики';
+  const date = '2026-11-20';
+  const lessons = [
+    { number: '1', start: '08:00', end: '09:35', subject: title, type: 'Лекция', room: '1304', extra: 'Иванов И. И.' },
+    { number: '2', start: '09:50', end: '11:25', subject: 'Теория передачи сигналов', type: 'Лекция', room: '2305' },
+  ];
+  const data = {
+    '/data/index.json': { group: 'СОДП-55у', teachers: [] },
+    '/data/g.json': { type: 'group', name: 'СОДП-55у', weeks: [{
+      monday: '2026-11-16', url: 'x', days: [{ idx: 4, name: 'Пятница', date, lessons }]
+    }] },
+    '/data/changes.json': { items: [] },
+    '/data/meta.json': { updated: '2026-11-20T07:00:00+04:00' },
+  };
+  const pageFor = async reducedMotion => {
+    const context = await browser.newContext({
+      viewport: { width: 402, height: 874 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true,
+      serviceWorkers: 'block', reducedMotion,
+    });
+    await context.route('**/*', route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== appUrl) return route.abort();
+      if (data[url.pathname]) return route.fulfill({ json: data[url.pathname] });
+      if (url.pathname === '/cabinet-config.json') return route.fulfill({ json: {} });
+      return route.continue();
+    });
+    const page = await context.newPage();
+    await page.goto(`${appUrl}/?now=${date}T13:00`);
+    return page;
+  };
+  const page = await pageFor('no-preference');
+  const selector = '.page.cur .lesson-slot .row';
+  const row = page.locator(selector).first();
+  const compact = row.locator('.cc:not([aria-hidden="true"])');
+  const opened = row.locator('.card.opened:not([aria-hidden="true"])');
+  await compact.waitFor();
+
+  const firstFrame = await row.evaluate(el => {
+    el.querySelector('.cc').click();
+    const clock = el.querySelector('[data-fx="win"]')?.getAnimations()[0];
+    return { running: clock?.playState, title: el.querySelector('.card h3')?.textContent };
+  });
+  assert.deepEqual(firstFrame, { running: 'running', title });
+  await page.waitForFunction(sel => !document.querySelector(sel)?.__motion, selector);
+
+  const close = await row.evaluate(el => {
+    const target = el.querySelector('.card.opened');
+    const before = target.querySelector('h3').offsetHeight;
+    target.click();
+    const old = el.querySelector('.card[aria-hidden="true"]');
+    const next = el.querySelector('.cc:not([aria-hidden="true"])');
+    const read = face => Number(getComputedStyle(face).opacity);
+    const oldFace = old.querySelector('.lesson-face'), nextFace = next.querySelector('.lesson-face');
+    const a = oldFace.getAnimations()[0], b = nextFace.getAnimations()[0];
+    const duration = a.effect.getTiming().duration;
+    const window = el.querySelector('[data-fx="win"]');
+    const clock = window.getAnimations()[0];
+    const after = next.querySelector('h3').offsetHeight;
+    for (const effect of [a, b, clock]) effect.pause();
+    const samples = [];
+    for (let frame = 0; frame <= 20; frame++) {
+      for (const effect of [a, b, clock]) effect.currentTime = duration * frame / 20;
+      samples.push([read(oldFace), read(nextFace), window.getBoundingClientRect().bottom]);
+    }
+    for (const effect of [a, b, clock]) { effect.currentTime = duration * .38; effect.play(); }
+    const beforeFlip = clock.currentTime;
+    next.click();
+    return { before, after, samples, unchanged: Math.abs(clock.currentTime - beforeFlip) < 1, reverse: clock.playbackRate };
+  });
+  assert(close.before > close.after, 'образец должен менять перенос строк');
+  assert(close.samples.every(([outgoing, incoming]) => outgoing < .01 || incoming < .01), 'два заголовка перекрываются');
+  assert(close.samples.every(([, , bottom], i) => !i || bottom <= close.samples[i-1][2] + .1), 'низ карточки движется без перелёта');
+  assert.equal(close.unchanged, true);
+  assert.equal(close.reverse, -1);
+  await page.waitForFunction(sel => !document.querySelector(sel)?.__motion, selector);
+  await opened.waitFor();
+  assert.equal(await row.locator('[data-fx="win"], [aria-hidden="true"].cc').count(), 0);
+
+  await opened.evaluate(el => el.click());
+  await page.waitForFunction(sel => !document.querySelector(sel)?.__motion, selector);
+  await compact.waitFor();
+
+  const reduced = await pageFor('reduce');
+  const reducedRow = reduced.locator(selector).first();
+  await reducedRow.locator('.cc').evaluate(el => el.click());
+  assert.equal(await reducedRow.locator('.card.opened').count(), 1);
+  assert.equal(await reducedRow.locator('[data-fx="win"]').count(), 0);
+});
