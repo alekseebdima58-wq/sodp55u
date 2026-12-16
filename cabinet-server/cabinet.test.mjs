@@ -1451,36 +1451,49 @@ test('PWA: карточка пары без паузы и наложения з�
 
   const firstFrame = await row.evaluate(el => {
     el.querySelector('.cc').click();
-    const clock = el.querySelector('[data-fx="win"]')?.getAnimations()[0];
-    return { running: clock?.playState, title: el.querySelector('.card h3')?.textContent };
+    const card = el.querySelector('[data-fx="card-size"]');
+    const clock = card?.getAnimations()[0];
+    return { running: clock?.playState, title: card?.querySelector('h3')?.textContent };
   });
   assert.deepEqual(firstFrame, { running: 'running', title });
   const end = await row.evaluate(async el => {
     const card = el.querySelector('.card.opened');
+    const shadow = getComputedStyle(card).boxShadow;
+    const nextPack = el.closest('.page').querySelectorAll('.lesson-slot .row')[1];
     const box = item => {
       const r = item.getBoundingClientRect();
       return [r.left, r.top, r.right, r.bottom];
     };
     const closeEnough = (a,b) => a.every((x,i) => Math.abs(x-b[i]) <= .25);
-    const clock = el.querySelector('[data-fx="win"]').getAnimations()[0];
+    const clock = card.getAnimations()[0];
     const duration = clock.effect.getTiming().duration;
     const animations = document.getAnimations().filter(a => a.effect?.getTiming().duration === duration);
-    for (const a of animations) { a.pause(); a.currentTime = duration - 1; }
+    const samples = [];
+    let appearance = true;
+    for (const a of animations) a.pause();
+    for (let frame=0; frame<=20; frame++) {
+      for (const a of animations) a.currentTime = Math.min(duration-1,duration*frame/20);
+      const old = el.querySelector('.cc[aria-hidden="true"] .lesson-face');
+      const opacity = e => Number(getComputedStyle(e).opacity);
+      appearance &&= opacity(old) < .01 || opacity(card.querySelector('.lesson-face')) < .01;
+      samples.push([box(card)[3], box(nextPack)[1]]);
+    }
     const last = box(card);
     const text = box(card.querySelector('h3'));
-    const matches = ['edge-end','glow-end'].every(kind => {
-      const layer = el.querySelector('[data-fx="' + kind + '"]');
-      return layer && Number(getComputedStyle(layer).opacity) > .99 && closeEnough(last, box(layer));
-    });
+    const matches = !el.querySelector('[data-fx="win"], [data-fx="edge"], [data-fx="glow"]');
     for (const a of animations) a.finish();
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     return {
       matches, sameCard: card === el.querySelector('.card.opened'),
       stable: closeEnough(last, box(card)) && closeEnough(text, box(card.querySelector('h3'))),
-      clean: !el.querySelector('[data-fx="win"], [data-fx="edge-end"], [data-fx="glow-end"]'),
+      shadowStable: shadow !== 'none' && shadow === getComputedStyle(card).boxShadow,
+      clean: !el.querySelector('[data-fx="card-size"], .cc[aria-hidden="true"]'),
+      appearance, moves: samples.at(-1)[0]-samples[0][0] > 20,
+      synced: samples.every(([edge, next]) => Math.abs((next-edge)-(samples[0][1]-samples[0][0])) <= .25),
     };
   });
-  assert.deepEqual(end, { matches:true, sameCard:true, stable:true, clean:true });
+  assert.deepEqual(end, { matches:true, sameCard:true, stable:true, shadowStable:true,
+    clean:true, appearance:true, moves:true, synced:true });
 
   const close = await row.evaluate(el => {
     const target = el.querySelector('.card.opened');
