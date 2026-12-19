@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="e446d07fe133">
+<meta name="app-ver" content="a07d8e12e33e">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -460,8 +460,12 @@ h1 { margin: 6px 0 0;  font-weight: 700; letter-spacing: -.02em; line-height: 1.
 .nslot { position: relative; }
 .nslot[data-nmotion] { contain: layout; }
 .nslot[data-nmotion] > .ncard { position: absolute; inset: 0 0 auto; }
-.nslot[data-nmotion] .nfold { contain: layout style; }
+.nslot[data-nmotion] .ncard { will-change: clip-path; }
 .nslot[data-nmotion] .nhead { transition-property: background-color, border-color, color, opacity, box-shadow; }
+.nmotion-edge { position: absolute; inset: auto 0 0; height: var(--notify-corner, 22px);
+  border: 1px solid var(--hair); border-top: 0; border-radius: 0 0 var(--notify-corner, 22px) var(--notify-corner, 22px);
+  pointer-events: none; }
+@supports (corner-shape: squircle) { .nmotion-edge { corner-shape: squircle; } }
 html:has(.nslot[data-nmotion]) { overflow-anchor: none; }
 .nfold .srow:first-child { border-top: 1px solid var(--sep); }
 .nfold .nstatus { margin: 0; padding: 4px 16px 14px; }
@@ -4988,38 +4992,50 @@ window.__appStart = () => {
     if (active) { active.to(open); return; }
 
     const inner = body.firstElementChild;
+    let edge;
     const settle = show => {
       body.hidden = !show;
       slot.style.height = "";
       slot.removeAttribute("data-nmotion");
-      inner.style.height = "";
+      edge?.remove();
       head.style.transformOrigin = "";
       if (arrow) arrow.style.transition = "";
     };
-    if (navRM() || !root.animate) { settle(open); return; }
+    if (!root.animate || !CSS.supports("clip-path", "inset(0 round 2px)")) {
+      foldPanel(root, head, body, open, event);
+      return;
+    }
+    if (navRM()) { settle(open); return; }
     folds.get(body.querySelector("#nminrow"))?.finish();
     body.hidden = false;
     const box = head.getBoundingClientRect();
     const height = body.getBoundingClientRect().height;
     if (!height) { settle(open); return; }
 
-    // Раскладка страницы сразу в открытом состоянии. За кадр меняются
-    // только высота изолированной карточки и сдвиг видимых соседей.
-    // Реальные рамка, фон и тень не заменяются снимком и не масштабируются.
+    // До конца жеста размеры карточки и страницы постоянны. Обрезается
+    // настоящая карточка, а её нижний контур движется тем же прогрессом.
     const expanded = root.getBoundingClientRect().height;
+    const corner = getComputedStyle(root).borderBottomLeftRadius;
+    const clip = n => ({clipPath:`inset(0px 0px ${n}px 0px round ${corner})`});
     const following = [];
     for (let el = slot.nextElementSibling; el; el = el.nextElementSibling) {
       const rect = el.getBoundingClientRect();
       if (rect.top - height > innerHeight + 96) break;
       if (rect.bottom >= -96) following.push(el);
     }
-    inner.style.height = height + "px";
     slot.style.height = expanded + "px";
     slot.setAttribute("data-nmotion", "");
+    edge = document.createElement("span");
+    edge.className = "nmotion-edge";
+    edge.setAttribute("aria-hidden", "true");
+    edge.style.setProperty("--notify-corner", corner);
+    slot.append(edge);
+    const shift = [{transform:`translateY(${-height}px)`},{transform:"translateY(0px)"}];
     const parts = [
-      [body,[{height:"0px"},{height:height+"px"}]],
+      [root,[clip(height),clip(0)]],
+      [edge,[{...shift[0],opacity:1},{...shift[1],opacity:0}]],
       [inner,[{opacity:0,transform:"translateY(-6px)"},{opacity:1,transform:"none"}]],
-      ...following.map(el => [el,[{transform:`translateY(${-height}px)`},{transform:"translateY(0px)"}],true]),
+      ...following.map(el => [el,shift,true]),
     ];
     if (arrow) parts.push([arrow,[{transform:"rotate(90deg)"},{transform:"rotate(-90deg)"}]]);
     const point = event?.detail ? {x:event.clientX,y:event.clientY} : null;
@@ -6516,8 +6532,13 @@ window.__appStart = () => {
       haptic("light");
       nOpen = true; store.set("nOpen", "1");
       go("settings", null, true);
-      const sec = document.getElementById("nsec");
-      if (sec) requestAnimationFrame(() => sec.scrollIntoView({ block: "start", behavior: "smooth" }));
+      // Задаём положение нового экрана до первого кадра бокового перехода.
+      // Второй плавный скролл из середины выезда заставлял экран двигаться по двум осям.
+      queueMicrotask(() => {
+        const sec = app.querySelector("#nsec");
+        if (view === "settings" && sec)
+          window.scrollTo({top:window.scrollY + sec.getBoundingClientRect().top, behavior:"instant"});
+      });
     } else if (act === "install") {
       haptic("light");
       promptInstall();
@@ -8884,8 +8905,8 @@ window.__appStart = () => {
       try { if (sessionStorage.getItem("verTried") === j.v) return false; } catch {}
       if (!await readyForVersion(j.v)) { verCheckedAt = 0; return false; }
       // Перезагрузка не прерывает жест, раскрытие и ввод в форме.
-      while (!document.hidden && motionActive()) await new Promise(resolve => setTimeout(resolve, 180));
-      if (document.hidden || linkBusy || pushBusy || sheetsOpen || document.querySelector("dialog[open], input:focus, textarea:focus, input[type=password]")) {
+      while (!document.hidden && (motionActive() || app.querySelector("[data-folding]"))) await new Promise(resolve => setTimeout(resolve, 180));
+      if (document.hidden || linkBusy || pushBusy || sheetsOpen || document.querySelector('dialog[open], input:focus, textarea:focus, select:focus, [contenteditable]:focus, input[type=password]')) {
         verCheckedAt = 0; return false;
       }
       try {
