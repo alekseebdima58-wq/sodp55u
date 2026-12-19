@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="3f80bf6ba406">
+<meta name="app-ver" content="b335c30169ed">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -6453,8 +6453,8 @@ window.__appStart = () => {
     return slice;
   }
   // Высота движется без перелёта, а стекло слегка пружинит вокруг точки касания.
-  const cardDuration = opening => opening ? 360 : 285;
-  const cardCurve = [.24, .62, .28, 1];
+  const cardDuration = opening => opening ? 405 : 355;
+  const cardCurve = [.30, .22, .35, 1];
   const cardEase = reverse => {
     const [x1,y1,x2,y2] = cardCurve;
     return reverse ? `cubic-bezier(${1-x2},${1-y2},${1-x1},${1-y1})` : `cubic-bezier(${cardCurve})`;
@@ -6480,10 +6480,10 @@ window.__appStart = () => {
     const y = tap ? Math.max(0, Math.min(height, tap.y-box.top)) : cy;
     const pose = (s, px, py) => `translate(${(1-s)*px}px,${(1-s)*(top+py)}px) scale(${s})`;
     // Первый кадр точно продолжает :active. Небольшой отклик не сдвигает время слева.
-    const extra = Math.min(.012, 3 / Math.max(1,box.width));
+    const extra = Math.min(.006, 1.5 / Math.max(1,box.width));
     return [
-      {transform:pose(zoom,cx,cy), easing:"cubic-bezier(.2,.68,.32,1)"},
-      {offset:.40, transform:pose(1+(opening ? extra : -extra),x,y), easing:"ease-in-out"},
+      {transform:pose(zoom,cx,cy), easing:"cubic-bezier(.28,.35,.36,1)"},
+      {offset:.47, transform:pose(1+(opening ? extra : -extra),x,y), easing:"ease-in-out"},
       {transform:"none"}
     ];
   }
@@ -6966,7 +6966,7 @@ window.__appStart = () => {
     if (traceCard) traceCard.start = performance.now();
     for (const a of effects) a.play();
     // Отпускание пальца происходит один раз, даже если пользователь передумал.
-    press = stage.animate(pressFrames, {duration:expanded ? 320 : 245});
+    press = stage.animate(pressFrames, {duration:expanded ? 380 : 330});
     if (cardWork) recordTime("Карточка · создание эффектов", fxStart);
   }
   // ---------------- листание дней ----------------

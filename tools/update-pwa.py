@@ -18,7 +18,7 @@ API = f"https://storage.yandexcloud.net/{BUCKET}/"
 REPO = "https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/"
 MIME = {"cabinet.js": "application/javascript; charset=utf-8", "index.html": "text/html; charset=utf-8", "sw.js": "application/javascript",
         "version.json": "application/json"}
-VERSION = "3f80bf6ba406"
+VERSION = "b335c30169ed"
 ANIMATIONS = "0b30b73f80db"
 PRESS = "302b2526d146"
 TABS = "4084cd503467"
@@ -99,6 +99,11 @@ RECENT = {
         "sw.js": "c409293c7313c6889e200f44c259c9b5ed5aae00df1a57871b63c1f1148384a9",
         "version.json": "38a98ac015273f315d910260786017d7132555fea6fe53281817a5036ee6d803"
     },
+    "3f80bf6ba406": {
+        "index.html": "327357a577e1b6e14db3b123b16cdc22f17c05047683c1c54a6221eb8d06522c",
+        "sw.js": "4db11d50d63f5a8cc6ce0a1c38a2187d51f290425851484a421ebe9a9b7f09ce",
+        "version.json": "34a705751a620bc1883b33060ecb94cd09051b3edf7a5598d6692cb843355a31"
+    },
     "a0e53f2cefc9": {
         "index.html": "e6d726e751b44da2ff27db928cf1d18a6b602d90813930ca0706dd7f8bd104be",
         "sw.js": "10a54794167e7d7fc01d1fe11782b278fb8a8a58697c751883466b589524e39e",
@@ -111,9 +116,9 @@ RECENT = {
     }
 }
 HASH = {
-    "index.html": "327357a577e1b6e14db3b123b16cdc22f17c05047683c1c54a6221eb8d06522c",
-    "sw.js": "4db11d50d63f5a8cc6ce0a1c38a2187d51f290425851484a421ebe9a9b7f09ce",
-    "version.json": "34a705751a620bc1883b33060ecb94cd09051b3edf7a5598d6692cb843355a31",
+    "index.html": "56936667b5d96af5bdb05d0fbe2b82381911914af9301e17c288fb9c507dcc90",
+    "sw.js": "c6b9744b34ab07932c03dea6b2b46ecdfa3790947e06118158b68a532813b771",
+    "version.json": "2c983a709a4ecd17dd0b94510375311b70e1ec262e546746b51cf371cc07e455",
     "cabinet.js": "558f9aac2e73d7dd211a526ac5ec098f3123cddb8fee54dcbff21e03ce376cd7"
 }
 
