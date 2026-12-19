@@ -1331,9 +1331,6 @@
   const reducedQuery = window.matchMedia ? matchMedia("(prefers-reduced-motion: reduce)") : null;
   const reduced = () => !!reducedQuery?.matches;
   const FOLD_EASE = "cubic-bezier(.25, .9, .3, 1)";
-  const foldDur = (d) => Math.round(Math.min(440, Math.max(260, 200 + Math.abs(d) * 0.6)));
-  let stepAnim = null;
-
   // Кольцо и цифра в плашке (средний балл, дни до экзамена) доезжают от прежнего значения до нового,
   // а не перескакивают. Плашка новая (содержимое изменилось) — прежнее значение берём у старой.
   function tweenHero(from, to) {
@@ -1357,50 +1354,18 @@
     };
     requestAnimationFrame(step);
   }
-  function toggleStep(head, open) {
+  function toggleStep(head, open, event) {
     const step = head.closest(".cab-step"), body = step?.querySelector(".cab-fbody");
     if (!step || !body) { draw(); return; }
-    if (stepAnim) stepAnim();   // прошлое раскрытие ещё идёт — доводим его сразу
-    const inner = body.firstElementChild, rail = step.querySelector(".cab-rail");
-    const below = [], tops = [], animate = !reduced(), viewport = innerHeight + 96;
-    const oldHeight = animate && !open ? body.getBoundingClientRect().height : 0;
-    // При сворачивании учитываем строки, которые въедут снизу.
-    if (animate) for (let el = step.nextElementSibling; el; el = el.nextElementSibling) {
-      const top = el.getBoundingClientRect().top;
-      if (top >= viewport + oldHeight) break;
-      below.push(el); tops.push(top);
+    if (app().foldPanel) {
+      app().foldPanel(step, head, body, open, event, step.querySelector(".cab-rail"));
+      return;
     }
+    // Предыдущая оболочка может оставаться в офлайн-кэше.
     step.classList.toggle("open", open);
     head.setAttribute("aria-expanded", String(open));
-    if (open) { body.hidden = false; body.removeAttribute("inert"); } else body.setAttribute("inert", "");
-    if (!animate) { if (!open) body.hidden = true; return; }
-    const radius = getComputedStyle(inner).borderTopLeftRadius;
-    const clip = (b) => `inset(0px 0px ${b}px 0px round ${radius})`;
-    const d = open ? body.getBoundingClientRect().height : oldHeight;
-    let anims, end;
-    if (open) {
-      const dy = below.length ? tops[0] - below[0].getBoundingClientRect().top : 0;
-      const opt = { duration: foldDur(d), easing: FOLD_EASE };
-      anims = [body.animate([{ clipPath: clip(d) }, { clipPath: clip(0) }], opt)];
-      if (rail) anims.push(rail.animate([{ clipPath: `inset(-40px -40px ${d}px -40px)` }, { clipPath: "inset(-40px)" }], opt));
-      below.forEach((el, i) => {
-        if (tops[i] < viewport && Math.abs(dy) > 0.5) anims.push(el.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], opt));
-      });
-      anims.push(inner.animate([{ opacity: 0, transform: "translateY(-14px)" }, { opacity: 1, transform: "none" }],
-        { duration: opt.duration, delay: 30, easing: FOLD_EASE, fill: "backwards" }));
-      end = () => { if (stepAnim !== end) return; stepAnim = null; anims.forEach((a) => a.finish()); };
-    } else {
-      // двигаем всё так, будто списка уже нет, а в конце убираем его — в тот же кадр, без скачка
-      const opt = { duration: Math.round(foldDur(d) * 0.85), easing: FOLD_EASE, fill: "forwards" };
-      anims = [body.animate([{ clipPath: clip(0) }, { clipPath: clip(d) }], opt)];
-      if (rail) anims.push(rail.animate([{ clipPath: "inset(-40px)" }, { clipPath: `inset(-40px -40px ${d}px -40px)` }], opt));
-      for (const [i, el] of below.entries()) if (tops[i] - d < viewport) anims.push(el.animate([{ transform: "none" }, { transform: `translateY(${-d}px)` }], opt));
-      anims.push(inner.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-10px)" }],
-        { duration: Math.round(opt.duration * 0.6), easing: "ease-in", fill: "forwards" }));
-      end = () => { if (stepAnim !== end) return; stepAnim = null; body.hidden = true; anims.forEach((a) => a.cancel()); };
-    }
-    stepAnim = end;
-    Promise.all(anims.map((a) => a.finished)).then(end).catch(() => {});
+    body.toggleAttribute("inert", !open);
+    body.hidden = !open;
   }
 
   function readOrder(head, keyboard) {
@@ -1418,7 +1383,8 @@
     document.body.append(dlg);
     const [close,copy]=dlg.querySelectorAll("button");
     const panel=dlg.querySelector("article");
-    const duration=reduced()?0:350;
+    const timing = app().foldOptions?.(true) || {duration:405,fill:"both",easing:"cubic-bezier(.30,.22,.35,1)"};
+    const duration = reduced() ? 0 : timing.duration;
     let motion=[], closing=false, closeTimer;
     const dismiss=()=>{
       if(closing || !dlg.open) return;
@@ -1426,9 +1392,9 @@
       if(!motion.length || !motion[0].currentTime){dlg.close();return}
       // Обратный ход с текущего кадра, даже при быстром повторном касании.
       const finish=()=>{if(dlg.open)dlg.close()};
-      closeTimer=setTimeout(finish,Math.ceil(motion[0].currentTime/1.35)+60);
-      for(const a of motion) a.playbackRate=-1.35;
-      for(const a of motion) a.play();
+      closeTimer=setTimeout(finish,(app().foldOptions?.(false).duration || 355)+80);
+      if (app().reverseFold) app().reverseFold(motion,motion[0],true,true,finish);
+      else for(const a of motion) a.reverse();
       Promise.allSettled(motion.map(a=>a.finished)).then(finish);
     };
     dlg.addEventListener("pointerdown",()=>{keyboard=false});
@@ -1459,10 +1425,10 @@
     if(!keyboard && document.activeElement?.matches(".cab-ohead")) document.activeElement.blur();
     dlg.showModal();
     if(duration && dlg.animate){
-      const opts={duration,fill:"both",easing:"cubic-bezier(.25,.08,.2,1)"};
+      const opts=timing;
       motion=[
         dlg.animate([{opacity:0},{opacity:1}],opts),
-        panel.animate([{transform:"translate3d(0,12px,0)"},{transform:"translate3d(0,0,0)"}],opts)
+        panel.animate([{transform:"translateY(6px) scale(.98)"},{transform:"none"}],opts)
       ];
     }
   }
@@ -1495,7 +1461,7 @@
       haptic("light");
       const i = +el.dataset.arg, open = el.getAttribute("aria-expanded") === "true";
       if (open) { openSteps.delete(i); closedSteps.add(i); } else { closedSteps.delete(i); openSteps.add(i); }
-      toggleStep(el, !open);
+      toggleStep(el, !open, event);
     } else if (act === "me") {
       const p = people()[+el.dataset.arg];
       if (p) { haptic("light"); writeJSON(scopedKey(meKey), p.name); draw(); say(`Готово: ${asShown(p.name)}`); }

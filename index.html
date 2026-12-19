@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="b335c30169ed">
+<meta name="app-ver" content="c2fc0ba65534">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -1948,9 +1948,11 @@ html.d3[data-theme="light"] .hero .hstreak { background: radial-gradient(ellipse
 
 /* лента: время крупнее, карточки подкрашены цветом типа пары */
 html.d3 .time .st { font-size: 17px; font-weight: 800; letter-spacing: -.01em; }
-html.d3.glass .row:not(.past) :is(.card, .cc) { background: linear-gradient(160deg, rgba(var(--k-rgb), .16), rgba(255, 255, 255, .05) 62%); }
-html.d3.glass[data-theme="light"] .row:not(.past) :is(.card, .cc) { background: linear-gradient(160deg, rgba(var(--k-rgb), .12), rgba(255, 255, 255, .78) 62%); }
-html.d3.glass .row.live :is(.card, .cc) { background: linear-gradient(160deg, rgba(var(--k-rgb), .36), rgba(255, 255, 255, .06)); }
+/* При сворачивании окно показывает верх большого фона. Фиксируем длину
+   градиента от верхнего левого угла для обеих высот, включая текущую пару. */
+html.d3.glass .row:not(.past) :is(.card, .cc) { background: linear-gradient(160deg, rgba(var(--k-rgb), .16), rgba(255, 255, 255, .05) 105px); }
+html.d3.glass[data-theme="light"] .row:not(.past) :is(.card, .cc) { background: linear-gradient(160deg, rgba(var(--k-rgb), .12), rgba(255, 255, 255, .78) 105px); }
+html.d3.glass .row.live :is(.card, .cc) { background: linear-gradient(160deg, rgba(var(--k-rgb), .36), rgba(255, 255, 255, .06) 170px); }
 
 /* нижняя панель: выбранная вкладка — цветом */
 html.d3.glass .tab.on { color: var(--accent); }
@@ -2163,7 +2165,7 @@ window.__appStart = () => {
         revision:cabinetRevision, stale:staleHTML(), owner:roomOwner(), offline:!!c.data._offline, width:innerWidth, sig:liveSig,
         opened:[...opened], day:curIndex(pg), savedAt:Date.now() });
     } else if ((view === "teachers" && app.querySelector("#tlists")) ||
-               (view === "settings" && !nAnim && app.querySelector("#ncard") &&
+               (view === "settings" && !app.querySelector("[data-folding]") && app.querySelector("#ncard") &&
                 !app.querySelector("input[type=password], [role=alert], .nstatus:not(:empty)"))) {
       tabNodes.set(view, { nodes:[...app.childNodes], html:lastMarkup });
     }
@@ -4029,6 +4031,7 @@ window.__appStart = () => {
   }
   // Общие помощники для личного кабинета (cabinet.js): тот же переход между экранами, вибрация, аватары
   window.sodp = {
+    foldPanel, foldOptions, reverseFold,
     get measureCabinet() { return timing ? fn => timed("Кабинет · разметка и список", fn) : null; },
     interacting: () => !document.hidden && (busyFrames() || navBusy || performance.now() - lastMotion < 200),
     go: (v, t, push) => go(v, t, push), back: () => goBack(), haptic, hue, initials, fmtAgo, inTG, toast: (text) => toast(text),
@@ -4752,56 +4755,107 @@ window.__appStart = () => {
         <span class="chev" aria-hidden="true">${I.chev}</span></button>
       <div class="nfold" id="nfold"${nOpen ? "" : " hidden inert"}><div class="nin">${nstate ? nSwitchesHTML() : nLinkHTML()}</div></div></div>`;
   }
-  // Раскрытие — как у карточек пар: карточка открывается маской сверху вниз, всё ниже съезжает сдвигом.
-  // Пружину с перелётом здесь не берём: на высоте ~350 px её 4% — это 14 px «болтанки»
-  // и маска, заезжающая на шапку. Кривая без перелёта, длительность — от расстояния.
-  const N_EASE = "cubic-bezier(.25, .9, .3, 1)";
-  const nDur = (d) => Math.round(Math.min(440, Math.max(260, 200 + Math.abs(d) * 0.6)));
-  let nAnim = null;
-  function setNotifOpen(open) {
+  // У каждого блока своя шкала. Повторный тап меняет направление без
+  // подмены содержимого и без принудительного перехода в конечный кадр.
+  const folds = new WeakMap();
+  function startFold(root, open, parts, settle, pulse) {
+    const opts = foldOptions(open);
+    const effects = parts.map(([el, frames, add]) => el.animate(open ? frames : frames.slice().reverse(),
+      add ? {...opts, composite:"add"} : opts));
+    const clock = effects[0];
+    let target = open;
+    const finish = () => {
+      if (folds.get(root) !== state) return;
+      folds.delete(root);
+      root.removeAttribute("data-folding");
+      clock.onfinish = clock.oncancel = null;
+      settle(target);
+      pulse?.cancel();
+      for (const a of effects) a.cancel();
+    };
+    const state = {finish, to(next) {
+      if (target === next) return;
+      target = next;
+      if (navRM()) finish();
+      else reverseFold(effects, clock, open, target !== open, finish);
+    }};
+    folds.set(root, state);
+    root.setAttribute("data-folding", "");
+    clock.onfinish = () => { if (clock.playState === "finished") finish(); };
+    clock.oncancel = finish;
+  }
+  function foldPanel(root, head, body, open, event, rail = null) {
+    const arrow = head.querySelector(".cab-fold, .chev svg");
+    if (arrow) arrow.style.transition = "none";
+    head.setAttribute("aria-expanded", String(open));
+    root.classList.toggle("open", open);
+    body.toggleAttribute("inert", !open);
+    const active = folds.get(root);
+    if (active) { active.to(open); return; }
+    const settle = show => { body.hidden = !show; head.style.transformOrigin = ""; };
+    if (navRM() || !root.animate) { settle(open); return; }
+    folds.get(body.querySelector("#nminrow"))?.finish();
+    body.hidden = false;
+    const inner = body.firstElementChild, surface = rail ? body : root;
+    const height = body.getBoundingClientRect().height;
+    if (!height) { settle(open); return; }
+    const shift = height + (parseFloat(getComputedStyle(body).marginBottom) || 0);
+    const radius = getComputedStyle(rail ? inner : root).borderTopLeftRadius;
+    const clip = n => ({clipPath:`inset(0px 0px ${n}px 0px round ${radius})`});
+    const parts = [[surface,[clip(height),clip(0)]],
+      [inner,[{opacity:0,transform:"translateY(-6px)"},{opacity:1,transform:"none"}]]];
+    if (rail) parts.push([rail,[{clipPath:`inset(-40px -40px ${height}px -40px)`},{clipPath:"inset(-40px -40px 0px -40px)"}]]);
+    if (arrow) parts.push([arrow,rail
+      ? [{transform:"rotate(0deg)"},{transform:"rotate(90deg)"}]
+      : [{transform:"rotate(90deg)"},{transform:"rotate(-90deg)"}]]);
+    for (let el=root.nextElementSibling; el; el=el.nextElementSibling) {
+      if (el.getBoundingClientRect().top-shift > innerHeight+96) break;
+      parts.push([el,[{transform:`translateY(${-shift}px)`},{transform:"translateY(0px)"}],true]);
+    }
+    const box = head.getBoundingClientRect();
+    const point = event?.detail ? {x:event.clientX,y:event.clientY} : null;
+    const frames = cardPressFrames(point, box, 0, box.height, 1, open);
+    head.style.transformOrigin = "0 0";
+    startFold(root, open, parts, settle, head.animate(frames,{duration:open ? 380 : 330}));
+  }
+
+  // Короткие строки внутри формы и нативные details меняют размер
+  // родителя. Оставляем элементы управления на месте и сохраняем фокус.
+  function foldSmall(el, open, details) {
+    const active = folds.get(el);
+    const head = details && el.querySelector("summary");
+    if (head) head.setAttribute("aria-expanded", String(open));
+    else el.toggleAttribute("inert", !open);
+    if (active) { active.to(open); return; }
+    const settle = show => {
+      if (details) el.open = show;
+      else el.hidden = !show;
+      el.style.overflow = "";
+    };
+    if (navRM() || !el.animate) { settle(open); return; }
+    settle(true);
+    el.style.overflow = "hidden";
+    const full = el.offsetHeight, min = head ? head.offsetHeight : 0;
+    const small = {height:min+"px"}, large = {height:full+"px"};
+    if (!head) {
+      Object.assign(small,{opacity:0,paddingBottom:"0px"});
+      Object.assign(large,{opacity:1,paddingBottom:getComputedStyle(el).paddingBottom});
+    }
+    startFold(el,open,[[el,[small,large]]],settle);
+  }
+  document.addEventListener("click", event => {
+    const head = event.target.closest?.("details > summary");
+    if (!head || event.defaultPrevented) return;
+    event.preventDefault();
+    const el = head.parentElement;
+    foldSmall(el,head.hasAttribute("aria-expanded") ? head.getAttribute("aria-expanded") !== "true" : !el.open,true);
+  });
+
+  function setNotifOpen(open, event) {
     nOpen = open;
     store.set("nOpen", open ? "1" : "0");
     const card = document.getElementById("ncard");
-    if (!card) return;
-    const fold = document.getElementById("nfold"), inner = fold.querySelector(".nin");
-    if (nAnim) nAnim();   // предыдущее раскрытие/сворачивание ещё идёт — доводим его до конца сразу
-    const h0 = open && !REDUCED ? card.getBoundingClientRect().height : 0;
-    const below = [];
-    for (let el = card.nextElementSibling; el; el = el.nextElementSibling) below.push(el);
-    const tops = open && !REDUCED ? below.map((el) => el.getBoundingClientRect().top) : [];
-    card.classList.toggle("open", open);
-    card.querySelector(".nhead").setAttribute("aria-expanded", String(open));
-    const chev = card.querySelector(".nhead .chev svg");
-    if (open) { fold.hidden = false; fold.removeAttribute("inert"); } else fold.setAttribute("inert", "");
-    if (REDUCED) { if (!open) fold.hidden = true; if (chev) chev.style.transition = "none"; return; }
-    const radius = getComputedStyle(card).borderTopLeftRadius;
-    const clip = (b) => `inset(0px 0px ${b}px 0px round ${radius})`;
-    let anims, end;
-    if (open) {
-      const d = card.getBoundingClientRect().height - h0, opt = { duration: nDur(d), easing: N_EASE };
-      const shifts = below.map((el, i) => tops[i] - el.getBoundingClientRect().top);
-      anims = [card.animate([{ clipPath: clip(d) }, { clipPath: clip(0) }], opt)];
-      below.forEach((el, i) => {
-        const dy = shifts[i];
-        if (Math.abs(dy) > 0.5) anims.push(el.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], opt));
-      });
-      // содержимое одним слоем: чуть выезжает сверху и проявляется, пока маска его открывает
-      anims.push(inner.animate([{ opacity: 0, transform: "translateY(-14px)" }, { opacity: 1, transform: "none" }],
-        { duration: opt.duration, delay: 30, easing: N_EASE, fill: "backwards" }));
-      end = () => { if (nAnim !== end) return; nAnim = null; anims.forEach((a) => a.finish()); };
-      if (chev) chev.style.transition = `transform ${opt.duration}ms ${N_EASE}`;
-    } else {
-      // Двигаем всё так, будто содержимого уже нет, а в конце убираем его — в тот же кадр, без скачка
-      const d = fold.getBoundingClientRect().height, opt = { duration: Math.round(nDur(d) * 0.85), easing: N_EASE, fill: "forwards" };
-      anims = [card.animate([{ clipPath: clip(0) }, { clipPath: clip(d) }], opt)];
-      for (const el of below) anims.push(el.animate([{ transform: "none" }, { transform: `translateY(${-d}px)` }], opt));
-      anims.push(inner.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-10px)" }],
-        { duration: Math.round(opt.duration * 0.6), easing: "ease-in", fill: "forwards" }));
-      end = () => { if (nAnim !== end) return; nAnim = null; fold.hidden = true; anims.forEach((a) => a.cancel()); };
-      if (chev) chev.style.transition = `transform ${opt.duration}ms ${N_EASE}`;
-    }
-    nAnim = end;
-    Promise.all(anims.map((a) => a.finished)).then(end).catch(() => {});
+    if (card) foldPanel(card, card.querySelector(".nhead"), card.querySelector(".nfold"), open, event);
   }
 
   function refreshNSummary() {
@@ -6161,7 +6215,7 @@ window.__appStart = () => {
       openNotifySettings();
     } else if (act === "nfold") {
       haptic("light");
-      setNotifOpen(!nOpen);
+      setNotifOpen(!nOpen, ev);
     } else if (act === "nlink") {
       haptic("light");
       linkStart();
@@ -6180,7 +6234,7 @@ window.__appStart = () => {
       const k = el.dataset.k;
       nstate[k] = !nstate[k];
       el.setAttribute("aria-checked", String(nstate[k]));
-      if (k === "on") { const row = document.getElementById("nminrow"); if (row) row.hidden = !nstate.on; }
+      if (k === "on") { const row = document.getElementById("nminrow"); if (row) { folds.get(row.closest(".ncard"))?.finish(); foldSmall(row, nstate.on, false); } }
       haptic("select");
       refreshNSummary();
       scheduleSave();
@@ -6487,6 +6541,25 @@ window.__appStart = () => {
       {transform:"none"}
     ];
   }
+  function foldOptions(open) {
+    return {duration:cardDuration(open), easing:cardEase(false), fill:"both"};
+  }
+  function reverseFold(effects, clock, expanded, reversed, cleanup) {
+    const dur = cardDuration(expanded);
+    let t = Math.min(dur, Math.max(0, clock.currentTime || 0));
+    if ((reversed && t < 1) || (!reversed && t >= dur)) { cleanup(); return; }
+    const pos = clock.effect?.getComputedTiming?.().progress;
+    const retime = Number.isFinite(pos) && effects.every(a => a.effect?.updateTiming);
+    const easing = cardEase(reversed);
+    if (retime) t = dur * cardTimeAt(pos, reversed);
+    const rate = dur / cardDuration(reversed ? !expanded : expanded);
+    for (const a of effects) {
+      if (retime) a.effect.updateTiming({easing});
+      a.playbackRate = reversed ? -rate : rate;
+      a.currentTime = t;
+      a.play();
+    }
+  }
   function flushCardTap(pg) {
     const tap = pg.__cardTap;
     pg.__cardTap = null;
@@ -6528,7 +6601,7 @@ window.__appStart = () => {
     const list = slot.closest(".tl");
     if (!list) { render(); return; }
     const entering = list.classList.contains("enter");
-    if (REDUCED || !row.animate) {
+    if (navRM() || !row.animate) {
       if (entering) list.classList.remove("enter");
       btn.replaceWith(body);
       fitPager();
@@ -6623,7 +6696,7 @@ window.__appStart = () => {
     const roomAt = roomRect && d > .5 ? Math.max(0, Math.min(.98, (roomRect.bottom - roomLift - brR.top - h0) / d)) : 0;
     if (timing) recordTime("Карточка · замена и новая геометрия", afterRead);
 
-    const dur = cardDuration(expanded), opt = {duration:dur, easing:cardEase(false)};
+    const opt = foldOptions(expanded), dur = opt.duration;
     const pressFrames = cardPressFrames(point, brR, brR.top-frR.top, h0, zoom, expanded);
     watchFrames("раскрытие карточки", dur);
     // Свечение и контур карточки в «Стекле» — тени (внешняя и внутренняя «кромка» 1px). Маска раскрытия срезала бы
@@ -6945,19 +7018,7 @@ window.__appStart = () => {
         if (traceCard) traceCard.start = traceCard.tap;
         reversed = !reversed;
         const clock = win.clock;
-        let t = Math.min(dur, Math.max(0, clock.currentTime || 0));
-        if ((reversed && t < 1) || (!reversed && t >= dur)) { cleanup(); return; }
-        const pos = clock.effect?.getComputedTiming?.().progress;
-        const retime = Number.isFinite(pos) && effects.every(a => a.effect?.updateTiming);
-        const easing = cardEase(reversed);
-        if (retime) t = dur * cardTimeAt(pos, reversed);
-        const rate = dur / cardDuration(reversed ? !expanded : expanded);
-        for (const a of effects) {
-          if (retime) a.effect.updateTiming({easing});
-          a.playbackRate = reversed ? -rate : rate;
-          a.currentTime = t;
-          a.play();
-        }
+        reverseFold(effects, clock, expanded, reversed, cleanup);
       }
     };
     win.clock.onfinish = () => { if (win.clock.playState === "finished") cleanup(); };
