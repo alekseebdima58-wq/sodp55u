@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="5793938eaeb3">
+<meta name="app-ver" content="357e77e646b6">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -1376,7 +1376,7 @@ html[data-theme="dark"] .c1 { background: #3987e5; } html[data-theme="dark"] .c2
   }
   .tabs .tab-caption > .tl { transition: opacity 240ms ease-in-out; }
 }
-html[data-theme="light"] .tabs .lens::before { background: rgba(255, 255, 255, .85); box-shadow: inset 0 1px 0 #FFFFFF, 0 2px 8px rgba(20, 30, 60, .12); }
+html[data-theme="light"] .tabs .lens-glass { background: rgba(255, 255, 255, .85); box-shadow: inset 0 1px 0 #FFFFFF, 0 2px 8px rgba(20, 30, 60, .12); }
 /* Оба начертания занимают одну ячейку, её размер при смене вкладки постоянен. */
 .tabs .tab-caption { display: grid; width: 100%; min-width: 0; text-align: center; }
 .tabs .tab-caption > .tl { grid-area: 1 / 1; min-width: 0; font-weight: 500; }
@@ -1388,21 +1388,10 @@ html[data-theme="light"] .tabs .lens::before { background: rgba(255, 255, 255, .
 .tabs { overflow: hidden; }
 .tabs .in { contain: layout; }
 .tabs .tab-caption { contain: layout; }
-.tabs .lens::before {
-  content:""; position:absolute; inset:0; border-radius:inherit;
+.tabs .lens-glass {
+  position:absolute; inset:0; border-radius:inherit;
   background:rgba(255,255,255,.12);
   box-shadow: inset 0 1px 0 rgba(255,255,255,.24), inset 0 0 0 1px rgba(255,255,255,.06);
-}
-@media (prefers-reduced-motion:no-preference) {
-  .tabs .lens.ready::before { animation-duration:var(--travel,370ms); animation-timing-function:ease-in-out; }
-  .tabs .lens[data-dir="1"]::before { animation-name:lensRight; }
-  .tabs .lens[data-dir="-1"]::before { animation-name:lensLeft; }
-  @keyframes lensRight { 0%,100% { transform:none } 39% { transform:translateX(4%) scale(1.08,.97) } }
-  @keyframes lensRightAlt { 0%,100% { transform:none } 39% { transform:translateX(4%) scale(1.08,.97) } }
-  .tabs .lens[data-dir="1"][data-phase="b"]::before { animation-name:lensRightAlt; }
-  @keyframes lensLeft { 0%,100% { transform:none } 39% { transform:translateX(-4%) scale(1.08,.97) } }
-  @keyframes lensLeftAlt { 0%,100% { transform:none } 39% { transform:translateX(-4%) scale(1.08,.97) } }
-  .tabs .lens[data-dir="-1"][data-phase="b"]::before { animation-name:lensLeftAlt; }
 }
 
 /* 2. стеклянная плашка с маленьким заголовком */
@@ -1981,7 +1970,6 @@ html.d3[data-lv="static"] .hero .hglow, html.d3[data-lv="static"] .hero .hstreak
 .under :is(.days .pill, .days-on, .days-on-in, .hero .hglow, .hero .hstreak, .hero .hlights) { will-change: auto !important; }
 /* ================= Доработки: нижняя панель, заголовки, сессия в расписании, две колонки ================= */
 
-}
 /* Размер подписей — в cabinet.css (.tabs .tab): там он задан с учётом нижней панели целиком */
 .tab .tl { letter-spacing: -.15px; } @media (max-width: 360px) { .tabs { left: 9px; right: 9px; } }
 @media (max-width: 430px) { .tabs .in .tab { padding-inline: 2px; } }
@@ -2079,7 +2067,7 @@ html.d3[data-lv="static"] .hero .hglow, html.d3[data-lv="static"] .hero .hstreak
 
 <nav class="tabs" aria-label="Разделы">
   <div class="in">
-    <span class="lens" aria-hidden="true"></span>
+    <span class="lens" aria-hidden="true"><span class="lens-glass"></span></span>
     <button class="tab on" data-tab="schedule">
       <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/><circle cx="12" cy="16" r="1.5"/></svg>
       <span class="tab-caption"><span class="tl">Расписание</span><span aria-hidden="true" class="tl">Расписание</span></span>
@@ -5340,11 +5328,8 @@ window.__appStart = () => {
     android: [[0, "Откройте сайт в Chrome — внизу будет плашка «Установить»"], [1.67, "Нажмите «Установить» (или меню ⋮ → «Установить приложение»)"],
       [3.17, "Подтвердите установку"], [4.57, "Иконка на рабочем столе — открывается как приложение"]],
   };
-  // Ролик для Android есть в лёгком формате AV1 (≈220 КБ вместо 420) — берём его, если браузер умеет
   function videoSrc(os) {
-    let av1 = "";
-    try { av1 = document.createElement("video").canPlayType('video/webm; codecs="av01.0.05M.08"'); } catch (e) { /* старый браузер */ }
-    return `media/install-${os}.mp4?v=4`;   // новые ролики (ноябрь 2026): mp4 легче прежнего AV1
+    return `media/install-${os}.mp4?v=4`;
   }
   // iPhone: если страница открылась во встроенном окне (из Telegram и т. п.), там нет «На экран „Домой“» — переносим в настоящий Safari
   function safariHintHTML(dev) {
@@ -5441,7 +5426,9 @@ window.__appStart = () => {
     const box = b && b.closest("[data-ivid]");
     if (!box || b.classList.contains("on")) return;
     haptic("select");
+    const parent = box.parentElement;
     box.outerHTML = inlineVideoHTML(b.dataset.iv);
+    hookVideos(parent);
   });
   // ---- видео грузится и играет, только когда его видно; при экономии трафика — по нажатию ▶ ----
   function saveData() {
@@ -5477,8 +5464,6 @@ window.__appStart = () => {
       if (vio) vio.observe(v); else playVid(v);
     }
   }
-  new MutationObserver((muts) => { for (const m of muts) for (const n of m.addedNodes) if (n.nodeType === 1) hookVideos(n); })
-    .observe(document.body, { childList: true, subtree: true });
   document.addEventListener("click", (ev) => {
     const p = ev.target.closest("[data-vplay]");
     if (p) { const v = p.parentElement.querySelector("video"); haptic("light"); playVid(v, true); return; }
@@ -5607,6 +5592,7 @@ window.__appStart = () => {
         try { window.applyIconStyle(b.dataset.v); } catch (e) { /* старая страница */ }
         haptic("select");
         wrap.innerHTML = installSheetHTML();
+        hookVideos(wrap);
         wrap.querySelector('[data-is="icon"][aria-pressed="true"]')?.focus({ preventScroll: true });
       } else if (a === "install") { await promptInstall(); closeInstallSheet(); }
       else if (a === "copy") {
@@ -5615,6 +5601,7 @@ window.__appStart = () => {
     });
     wrap.innerHTML = installSheetHTML();
     openSheet(wrap, opener);
+    hookVideos(wrap);
   }
 
   const sheetFocus = new WeakMap();
@@ -5697,6 +5684,8 @@ window.__appStart = () => {
         ${upd ? (dataAgeH() >= 24 ? `⚠ Расписание не обновлялось с ${esc(upd)}` : `Расписание обновлено ${esc(fmtAgo(meta.updated))}`) : ""}
         <br><span class="ver">${APP_LABEL} · ${esc(((document.querySelector('meta[name="app-ver"]') || {}).content || "").slice(0, 6))}</span></p>`);
 
+    // Видео есть только в мастере установки. Изменения расписания его не затрагивают.
+    if (!STANDALONE) hookVideos(app);
   }
 
   // Всплывающие подсказки — тем же стеклом, что и нижняя панель: значок по смыслу, текст, кнопка действия
@@ -6480,6 +6469,7 @@ window.__appStart = () => {
     return timing ? timed("Карточка · обработка целиком", toggleCardImpl, key, btn) : toggleCardImpl(key, btn);
   }
   function toggleCardImpl(key, btn) {
+    const tapTime = swipeTrace && performance.now();
     perfAct("карточка");
 
     const isTeacher = view === "teacher";
@@ -6493,7 +6483,7 @@ window.__appStart = () => {
     const it = m.items.find((x) => x.type === "lesson" && x.key === key);
     if (!it) { render(); return; }
     liveSig = m.sig;
-    let traceCard = swipeTrace ? { tap:performance.now(), start:null, end:null } : null;
+    let traceCard = swipeTrace ? { tap:tapTime, start:null, end:null } : null;
     if (traceCard) swipeTrace.cardTimes.push(traceCard);
     if (row.__motion) { row.__motion.reverse(traceCard); return; }
     const expanded = opened.has(key);
@@ -6514,9 +6504,8 @@ window.__appStart = () => {
     const oldBody = btn;
     const beforeRead = timing && performance.now();
     const ob = oldBody.getBoundingClientRect(), rb = row.getBoundingClientRect();
-    const oldStyle = getComputedStyle(oldBody);
     // :active может ещё уменьшать кнопку. Берём высоту до масштабирования.
-    const pressed = oldBody.classList.contains("cc") && oldStyle.transform;
+    const pressed = oldBody.classList.contains("cc") && getComputedStyle(oldBody).transform;
     const ratio = pressed && pressed !== "none" && window.DOMMatrixReadOnly
       ? new DOMMatrixReadOnly(pressed).a : 1;
     const zoom = ratio > 0.9 && ratio < 1.1 ? ratio : 1;
@@ -6524,7 +6513,8 @@ window.__appStart = () => {
     const oldTitle = oldBody.querySelector("h3");
     const textBox = oldTitle?.getBoundingClientRect();
     const oldFace = oldBody.querySelector(".lesson-face");
-    const anchor0 = oldFace && textBox ? (textBox.top - oldFace.getBoundingClientRect().top) / zoom : 0;
+    const oldHeader = !expanded && oldFace?.querySelector(".hd");
+    const oldHeaderEnd = oldHeader ? oldHeader.getBoundingClientRect().bottom : 0;
     const t0 = !textBox || zoom === 1 ? textBox : {
       width:textBox.width/zoom, height:textBox.height/zoom,
       left:ob.left+(ob.width-unscaledWidth)/2+(textBox.left-ob.left)/zoom,
@@ -6583,13 +6573,13 @@ window.__appStart = () => {
     const title = body.querySelector("h3");
     const t1 = title && t0 ? title.getBoundingClientRect() : null;
     const face = body.querySelector(".lesson-face");
-    const anchor1 = face && t1 ? t1.top - face.getBoundingClientRect().top : 0;
     const {font:f1, lines:n1} = geometry(body, title, t1);
-    const header = face?.querySelector(".hd");
-    const headerEnd = header?.getBoundingClientRect().bottom || 0;
+    const fullFace = expanded ? face : oldFace;
+    const header = expanded ? fullFace?.querySelector(".hd") : oldHeader;
+    const headerEnd = expanded ? header?.getBoundingClientRect().bottom || 0 : oldHeaderEnd;
     const room = expanded ? body.querySelector(".rmedit") : null;
     const roomRect = room?.getBoundingClientRect();
-    const metaEnd = face?.querySelector(".meta")?.getBoundingClientRect().bottom || roomRect?.top;
+    const metaEnd = roomRect && (face?.querySelector(".meta")?.getBoundingClientRect().bottom || roomRect.top);
     const roomLift = roomRect ? Math.max(0, Math.min(9, roomRect.top - metaEnd - 2)) : 0;
     const roomAt = roomRect && d > .5 ? Math.max(0, Math.min(.98, (roomRect.bottom - roomLift - brR.top - h0) / d)) : 0;
     if (timing) recordTime("Карточка · замена и новая геометрия", afterRead);
@@ -6856,54 +6846,53 @@ window.__appStart = () => {
       Object.assign(body.style, { position: "relative", zIndex: "1", background: "transparent", borderColor: "transparent", boxShadow: "none", transition: "none" });
       win = reveal(ghost, h0, h1, h0, { position: "absolute", top: gs.top, left: gs.left, width: gs.width, height: `${h0}px`, zIndex: "0" });
     }
-    // В каждой версии весь текст движется одной плоскостью с точкой
-    // масштабирования в начале заголовка. Отступы между строками сохраняются.
     if (face && oldFace && t1) {
       (d >= 0 ? body : ghost).style.overflow = "hidden";
-      const dx = t0.left - t1.left, dy = t0.top - t1.top;
-      const fontRatio = f0 && f1 ? f0 / f1 : 1;
-      const faceMotion = (el, anchor, incoming) => {
-        el.style.transformOrigin = `0 ${anchor}px`;
-        const key = (offset, opacity) => {
-          const p = incoming ? 1-offset : -offset;
-          const scale = incoming ? 1+(fontRatio-1)*p : 1+(1/fontRatio-1)*offset;
-          return {offset,opacity,transform:p ? `translate(${dx*p}px,${dy*p}px) scale(${scale})` : "none"};
-        };
-        // Одно движение карточки, но разные раскладки текста не рисуем одновременно.
-        // При том же переносе короткое смешивание сохраняет читаемость одинаковой строки.
-        const center = expanded ? .38 : .50;
-        const overlap = morph ? 0 : .055;
-        const arrive = {offset:.88, opacity:1, transform:"none"};
-        play(el, incoming
-          ? [key(0,0),key(center-overlap,0),key(center+.19,1),arrive,key(1,1)]
-          : [key(0,1),key(center-.19,1),key(center+overlap,0),key(1,0)], opt);
-      };
-      if ((!morph || expanded) && n0 && title && oldTitle && title.textContent === oldTitle.textContent) {
-        // Один видимый заголовок, даже когда при раскрытии прибавляются строки.
-        // Открываем нижние строки маской на тексте, не затемняя весь заголовок.
-        oldTitle.style.visibility = "hidden";
-        title.style.transformOrigin = "0 0";
+      const full = expanded ? title : oldTitle, small = expanded ? oldTitle : title;
+      const smallFace = expanded ? oldFace : face;
+      if (n0 && n1 && f0 > 0 && f1 > 0 && full.textContent === small.textContent) {
+        const smallBox = expanded ? t0 : t1, fullBox = expanded ? t1 : t0;
+        const ratio = expanded ? f0 / f1 : f1 / f0;
+        const dx = smallBox.left - fullBox.left, dy = smallBox.top - fullBox.top;
+        const cut = morph ? Math.max(0, fullBox.height - smallBox.height / ratio) : 0;
+        // Одна траектория в обоих направлениях. При смене переноса
+        // оставляем заголовок видимым и закрываем только лишние строки.
+        const along = (el, keys) => play(el, expanded ? keys :
+          keys.reverse().map(k => ({...k, offset:1-k.offset})), opt);
         const arrival = .60;
-        const cut = morph ? Math.max(0, t1.height - t0.height / fontRatio) : 0;
-        const start = {transform:`translate(${dx}px,${dy}px) scale(${fontRatio})`};
-        const rest = {transform:"none"};
-        if (cut > .5) {
-          start.clipPath = `inset(0 0 ${cut}px 0)`;
-          rest.clipPath = "inset(0)";
+        const pose = (offset,p) => {
+          const k = {offset,transform:p ? `translate(${dx*p}px,${dy*p}px) scale(${1+(ratio-1)*p})` : "none"};
+          if (cut > .5) k.clipPath = `inset(0 0 ${cut*p}px 0)`;
+          return k;
+        };
+        full.style.transformOrigin = "0 0";
+        if (morph) {
+          // На границе движения сохраняем исходный перенос и многоточие.
+          // Суммарная непрозрачность двух вариантов всегда равна единице.
+          along(full,[{...pose(0,1),opacity:0},{...pose(.105,.82),opacity:1},
+            {...pose(.40,.23),opacity:1},{...pose(arrival,0),opacity:1},{...pose(1,0),opacity:1}]);
+        } else {
+          small.style.visibility = "hidden";
+          along(full,[pose(0,1),pose(.40,.23),pose(arrival,0),pose(1,0)]);
         }
-        play(title, [start, {offset:arrival, ...rest}, rest], opt);
-        if (morph) play(oldFace, [{opacity:1},{offset:.08,opacity:1},{offset:.23,opacity:0},{opacity:0}], opt);
-        else faceMotion(oldFace,anchor0,false);
-        for (const child of face.children) {
-          if (child === title || child === room) continue;
+        // У компактной карточки заголовок начинается в левом верхнем углу.
+        smallFace.style.transformOrigin = "0 0";
+        const line = (offset, opacity) => ({offset, opacity,
+          transform:`translate(${-dx*offset}px,${-dy*offset}px) scale(${1+(1/ratio-1)*offset})`});
+        along(smallFace,morph
+          ? [line(0,1),{...line(.18,0),offset:.105},line(1,0)]
+          : [line(0,1),line(.19,1),line(.435,0),line(1,0)]);
+        for (const child of fullFace.children) {
+          if (child === full || child === room) continue;
           const start = child === header && dy < 0
-            ? Math.max(.30, Math.min(arrival, arrival * (headerEnd + 2 - t0.top) / -dy))
+            ? Math.max(.30, Math.min(arrival, arrival * (headerEnd + 2 - smallBox.top) / -dy))
             : .30;
-          play(child,[{opacity:0},{offset:start,opacity:0},{offset:start+.20,opacity:1},{opacity:1}],opt);
+          along(child,[{offset:0,opacity:0},{offset:start,opacity:0},{offset:start+.20,opacity:1},{offset:1,opacity:1}]);
         }
       } else {
-        faceMotion(oldFace,anchor0,false);
-        faceMotion(face,anchor1,true);
+        // Разные предметы или ещё не измеренный текст.
+        play(oldFace,[{opacity:1},{opacity:0}], opt);
+        play(face,[{opacity:0},{opacity:1}], opt);
       }
       if (room) {
         const lifted = `translateY(${-roomLift}px)`;
@@ -7792,26 +7781,36 @@ window.__appStart = () => {
   }
   const tabIndex = new Map(Array.from(tabs, (b,i) => [b.dataset.tab, i]));
   let activeTabIndex = Array.from(tabs).findIndex(b => b.classList.contains("on"));
-  let lensTi = -1, lensStart = 0, lensDuration = 0;
+  const lensGlass = lens?.querySelector(".lens-glass");
+  const tabUnit = tabs.length / tabTotal;
+  let tabLeft = 0;
+  const tabStops = tabWeights.map(weight => {
+    const left = tabLeft * tabUnit, width = weight * tabUnit;
+    tabLeft += weight;
+    return {center:left + width / 2, transform:`translate3d(${100 * left}%, 0, 0) scaleX(${width})`};
+  });
+  let lensTi = -1, lensStart = 0, lensDuration = 0, lensStretch = null;
   function syncLens(i) {
-    if (!lens) return;
-    if (i < 0 || i === lensTi) return;
-    // Сдвиг задаётся в процентах от постоянной базовой ширины до scaleX.
-    const unit = tabs.length / tabTotal;
-    const start = tabWeights.slice(0, i).reduce((a, b) => a + b, 0);
+    if (!lens || !tabStops[i] || i === lensTi) return;
     if (lensTi >= 0) {
-      // Расстояние между центрами с учётом разной ширины вкладок.
-      // CSS продолжит с текущего положения при быстром повторном выборе.
-      const prev = tabWeights.slice(0, lensTi).reduce((a, b) => a + b, 0);
-      const distance = Math.abs(start - prev + (tabWeights[i] - tabWeights[lensTi]) / 2) * unit;
-      lensDuration = Math.round(320 + 50 * distance);
+      const travel = tabStops[i].center - tabStops[lensTi].center;
+      lensDuration = Math.round(320 + 50 * Math.abs(travel));
       lensStart = performance.now();
-      lens.dataset.dir = String(Math.sign(i - lensTi));
-      lens.dataset.phase = lens.dataset.phase === "a" ? "b" : "a";
+      // При повторном тапе продолжаем деформацию с текущей формы стекла.
+      // Для обычного перехода вычисленные стили не нужны.
+      if (lensGlass?.animate && !navRM()) {
+        const from = lensStretch?.playState === "running" ? getComputedStyle(lensGlass).transform : "none";
+        lensStretch?.cancel();
+        lensStretch = lensGlass.animate([
+          {transform:from, easing:"ease-in-out"},
+          {offset:.39, transform:`translateX(${Math.sign(travel)*4}%) scale(1.08,.97)`, easing:"ease-in-out"},
+          {transform:"none"}
+        ], {duration:lensDuration});
+      } else lensStretch?.cancel();
       lens.style.setProperty("--travel", lensDuration + "ms");
       lens.classList.add("ready");
     }
-    lens.style.transform = `translate3d(${100 * start * unit}%, 0, 0) scaleX(${tabWeights[i] * unit})`;
+    lens.style.transform = tabStops[i].transform;
     lensTi = i;
   }
 

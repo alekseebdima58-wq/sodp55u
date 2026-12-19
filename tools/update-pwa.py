@@ -18,7 +18,8 @@ API = f"https://storage.yandexcloud.net/{BUCKET}/"
 REPO = "https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/"
 MIME = {"cabinet.js": "application/javascript; charset=utf-8", "index.html": "text/html; charset=utf-8", "sw.js": "application/javascript",
         "version.json": "application/json"}
-VERSION = "0b30b73f80db"
+VERSION = "357e77e646b6"
+ANIMATIONS = "0b30b73f80db"
 PRESS = "302b2526d146"
 TABS = "4084cd503467"
 CARDS = "55dbca16881e"
@@ -75,10 +76,39 @@ PRESS_HASH = {
     "version.json": "f4da7b4c7f6b4572b1ca6672e8a2583eb8351a162ff45c062298a5067bfbad28",
     "cabinet.js": "e2cab54201783e9525b5376437d3b3b9a21b2b86b1f741e87d2ca191ffd541bc"
 }
-HASH = {
+ANIMATIONS_HASH = {
     "index.html": "f09443be895be1ebf27bd1d0a52039f1341db980a17663d5a8e245df6498cc42",
     "sw.js": "a982a66087caa9cf23443d63ee1b043c1eef67221a3f9a862329b941039d60fc",
     "version.json": "ef731c515c398574a0eeb9d92818a6867d11bc7b0af0646d73a51fc43d94d1ba",
+    "cabinet.js": "558f9aac2e73d7dd211a526ac5ec098f3123cddb8fee54dcbff21e03ce376cd7"
+}
+# Версии из автоматических публикаций расписания с изменённой анимацией.
+RECENT = {
+    "5793938eaeb3": {
+        "index.html": "901c2c8f9ef750895306bdcc4dd882347b3889d62474cc71d34a46e2bc5e3de8",
+        "sw.js": "f7719ab215fde53ef0336487a378a26b2344c7f7c8dcf30d36692495a7acf63e",
+        "version.json": "189ee96be2db2a8e1ee7979186625171d8cb97037fbcf7e2cf2f5f2096c900a9"
+    },
+    "1402e9101b69": {
+        "index.html": "cc55bea1dd4b59f6882e1a4d094d9946dee224fe86b409b464b7ae10cff41096",
+        "sw.js": "d0b49642cff01426852eb81f2a32a31e4c5f1323056219e5cfd06841582718c7",
+        "version.json": "44a198e89e6b5b1c9f2a23649861d22e6a825fc8a8b790962f0cd016b1f0f05d"
+    },
+    "a0e53f2cefc9": {
+        "index.html": "e6d726e751b44da2ff27db928cf1d18a6b602d90813930ca0706dd7f8bd104be",
+        "sw.js": "10a54794167e7d7fc01d1fe11782b278fb8a8a58697c751883466b589524e39e",
+        "version.json": "d48143d2dcc0342607ab5ca085830157dc2de37e7f6531a8637a0548c55b69e1"
+    },
+    "aacce1a962cd": {
+        "index.html": "e112bad381f244568cb469ac5cf45eb7587803381794affea9573c0195b01064",
+        "sw.js": "27fcb08990c3c5149e61f997e0dbcf8acc98e18cfeccefe1c21b5e7ea438c99c",
+        "version.json": "ed4d28ee5e7cf8a610569b249354a01ffb185b756eef73d2eadf69b9de989c60"
+    }
+}
+HASH = {
+    "index.html": "dc0e9427f18972ae2ab6462c08d0e46f24a95be5b8585997f0c3281739955957",
+    "sw.js": "c409293c7313c6889e200f44c259c9b5ed5aae00df1a57871b63c1f1148384a9",
+    "version.json": "38a98ac015273f315d910260786017d7132555fea6fe53281817a5036ee6d803",
     "cabinet.js": "558f9aac2e73d7dd211a526ac5ec098f3123cddb8fee54dcbff21e03ce376cd7"
 }
 
@@ -166,10 +196,10 @@ def install(rev):
     for folder in (local, cloud):
         version = json.loads((folder/"version.json").read_bytes())["v"]
         print(folder.name, version, flush=True)
-        if version not in (LEGACY_VERSION, PREVIOUS, INTERMEDIATE, LAST_VERSION, PRIOR, CARDS, TABS, PRESS, VERSION):
+        if version not in (LEGACY_VERSION, PREVIOUS, INTERMEDIATE, LAST_VERSION, PRIOR, CARDS, TABS, PRESS, ANIMATIONS, VERSION, *RECENT):
             raise RuntimeError("Другая версия, установка остановлена")
         for n in MIME:
-            if digest((folder/n).read_bytes()) not in (OLD[n], LEGACY[n], INTERMEDIATE_HASH[n], LAST_HASH[n], PRIOR_HASH[n], CARDS_HASH[n], TABS_HASH[n], PRESS_HASH[n], HASH[n]):
+            if digest((folder/n).read_bytes()) not in (OLD[n], LEGACY[n], INTERMEDIATE_HASH[n], LAST_HASH[n], PRIOR_HASH[n], CARDS_HASH[n], TABS_HASH[n], PRESS_HASH[n], ANIMATIONS_HASH[n], HASH[n], RECENT.get(version, {}).get(n)):
                 raise RuntimeError(f"Файл отличается от известных сборок: {folder.name}/{n}")
     done = []
     try:
