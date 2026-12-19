@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="e446d07fe133">
+<meta name="app-ver" content="c0f9f0731a76">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -460,8 +460,17 @@ h1 { margin: 6px 0 0;  font-weight: 700; letter-spacing: -.02em; line-height: 1.
 .nslot { position: relative; }
 .nslot[data-nmotion] { contain: layout; }
 .nslot[data-nmotion] > .ncard { position: absolute; inset: 0 0 auto; }
-.nslot[data-nmotion] .nfold { contain: layout style; }
+.nslot[data-nmotion] .ncard { background: transparent; border-color: transparent; will-change: clip-path; }
 .nslot[data-nmotion] .nhead { transition-property: background-color, border-color, color, opacity, box-shadow; }
+.nmotion-skin { position: absolute; inset: 0; pointer-events: none; }
+.nmotion-skin > span { position: absolute; inset-inline: 0; box-sizing: border-box;
+  background: var(--surface); border: 1px solid var(--hair); }
+.nmotion-top { top: 0; height: var(--notify-corner); border-radius: var(--notify-corner) var(--notify-corner) 0 0; }
+.nmotion-edge { bottom: 0; height: var(--notify-corner); border-radius: 0 0 var(--notify-corner) var(--notify-corner); }
+.nmotion-skin > .nmotion-top { border-bottom: 0; }
+.nmotion-skin > .nmotion-edge { border-top: 0; }
+.nmotion-skin > .nmotion-fill { inset-block: var(--notify-corner); border-block: 0; transform-origin: top; }
+@supports (corner-shape: squircle) { .nmotion-top, .nmotion-edge { corner-shape: squircle; } }
 html:has(.nslot[data-nmotion]) { overflow-anchor: none; }
 .nfold .srow:first-child { border-top: 1px solid var(--sep); }
 .nfold .nstatus { margin: 0; padding: 4px 16px 14px; }
@@ -4988,38 +4997,56 @@ window.__appStart = () => {
     if (active) { active.to(open); return; }
 
     const inner = body.firstElementChild;
+    let skin;
     const settle = show => {
       body.hidden = !show;
       slot.style.height = "";
       slot.removeAttribute("data-nmotion");
-      inner.style.height = "";
+      skin?.remove();
       head.style.transformOrigin = "";
       if (arrow) arrow.style.transition = "";
     };
-    if (navRM() || !root.animate) { settle(open); return; }
+    if (!root.animate || !CSS.supports("clip-path", "inset(0 round 2px)")) {
+      foldPanel(root, head, body, open, event);
+      return;
+    }
+    if (navRM()) { settle(open); return; }
     folds.get(body.querySelector("#nminrow"))?.finish();
     body.hidden = false;
     const box = head.getBoundingClientRect();
     const height = body.getBoundingClientRect().height;
     if (!height) { settle(open); return; }
 
-    // Раскладка страницы сразу в открытом состоянии. За кадр меняются
-    // только высота изолированной карточки и сдвиг видимых соседей.
-    // Реальные рамка, фон и тень не заменяются снимком и не масштабируются.
+    // Маска скрывает только содержимое. Контур рисуют две неизменные CSS-половинки
+    // с нативными углами и прямой участок между ними. Масштабируется только прямая часть.
     const expanded = root.getBoundingClientRect().height;
+    const radius = Math.max(1, Math.min(parseFloat(getComputedStyle(root).borderBottomLeftRadius) || 1,
+      (expanded - height - 1) / 2));
+    const corner = radius + "px";
+    const clip = n => ({clipPath:`inset(0px 0px ${n}px 0px round ${corner})`});
     const following = [];
     for (let el = slot.nextElementSibling; el; el = el.nextElementSibling) {
       const rect = el.getBoundingClientRect();
       if (rect.top - height > innerHeight + 96) break;
       if (rect.bottom >= -96) following.push(el);
     }
-    inner.style.height = height + "px";
     slot.style.height = expanded + "px";
     slot.setAttribute("data-nmotion", "");
+    skin = document.createElement("span");
+    skin.className = "nmotion-skin";
+    skin.setAttribute("aria-hidden", "true");
+    skin.style.setProperty("--notify-corner", corner);
+    skin.innerHTML = '<span class="nmotion-top"></span><span class="nmotion-fill"></span><span class="nmotion-edge"></span>';
+    slot.prepend(skin);
+    const fill = skin.children[1], edge = skin.children[2];
+    const compactFill = Math.max(0, 1 - height / (expanded - 2*radius));
+    const shift = [{transform:`translateY(${-height}px)`},{transform:"translateY(0px)"}];
     const parts = [
-      [body,[{height:"0px"},{height:height+"px"}]],
+      [root,[clip(height),clip(0)]],
+      [fill,[{transform:`scaleY(${compactFill})`},{transform:"scaleY(1)"}]],
+      [edge,shift],
       [inner,[{opacity:0,transform:"translateY(-6px)"},{opacity:1,transform:"none"}]],
-      ...following.map(el => [el,[{transform:`translateY(${-height}px)`},{transform:"translateY(0px)"}],true]),
+      ...following.map(el => [el,shift,true]),
     ];
     if (arrow) parts.push([arrow,[{transform:"rotate(90deg)"},{transform:"rotate(-90deg)"}]]);
     const point = event?.detail ? {x:event.clientX,y:event.clientY} : null;
@@ -6516,8 +6543,13 @@ window.__appStart = () => {
       haptic("light");
       nOpen = true; store.set("nOpen", "1");
       go("settings", null, true);
-      const sec = document.getElementById("nsec");
-      if (sec) requestAnimationFrame(() => sec.scrollIntoView({ block: "start", behavior: "smooth" }));
+      // Задаём положение нового экрана до первого кадра бокового перехода.
+      // Второй плавный скролл из середины выезда заставлял экран двигаться по двум осям.
+      queueMicrotask(() => {
+        const sec = app.querySelector("#nsec");
+        if (view === "settings" && sec)
+          window.scrollTo({top:window.scrollY + sec.getBoundingClientRect().top, behavior:"instant"});
+      });
     } else if (act === "install") {
       haptic("light");
       promptInstall();
@@ -8884,8 +8916,8 @@ window.__appStart = () => {
       try { if (sessionStorage.getItem("verTried") === j.v) return false; } catch {}
       if (!await readyForVersion(j.v)) { verCheckedAt = 0; return false; }
       // Перезагрузка не прерывает жест, раскрытие и ввод в форме.
-      while (!document.hidden && motionActive()) await new Promise(resolve => setTimeout(resolve, 180));
-      if (document.hidden || linkBusy || pushBusy || sheetsOpen || document.querySelector("dialog[open], input:focus, textarea:focus, input[type=password]")) {
+      while (!document.hidden && (motionActive() || app.querySelector("[data-folding]"))) await new Promise(resolve => setTimeout(resolve, 180));
+      if (document.hidden || linkBusy || pushBusy || sheetsOpen || document.querySelector('dialog[open], input:focus, textarea:focus, select:focus, [contenteditable]:focus, input[type=password]')) {
         verCheckedAt = 0; return false;
       }
       try {

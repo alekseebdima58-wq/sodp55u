@@ -1441,14 +1441,19 @@ test('PWA: настройки уведомлений раскрываются б
     const clock = card.getAnimations().find(animation => animation.effect.getKeyframes().some(frame => 'clipPath' in frame));
     const duration = clock.effect.getTiming().duration;
     const edge = slot.querySelector('.nmotion-edge');
-    const effects = [clock, ...following.getAnimations(), ...edge.getAnimations()];
+    const fill = slot.querySelector('.nmotion-fill');
+    const corner = getComputedStyle(card).borderBottomLeftRadius;
+    const effects = [clock, ...following.getAnimations(), ...edge.getAnimations(), ...fill.getAnimations()];
     for (const effect of effects) effect.pause();
     const samples = [];
     for (let i=0; i<=12; i++) {
       for (const effect of effects) effect.currentTime = duration*i/12;
       samples.push({ layout:following.offsetTop, y:following.getBoundingClientRect().top,
         edge:edge.getBoundingClientRect().bottom, scroll:scrollY, shadow:getComputedStyle(card).boxShadow,
-        bodyLayout:body.offsetHeight, cardLayout:card.offsetHeight });
+        bodyLayout:body.offsetHeight, cardLayout:card.offsetHeight,
+        seam:edge.getBoundingClientRect().top-fill.getBoundingClientRect().bottom,
+        corner:getComputedStyle(edge).borderBottomLeftRadius, edgeHeight:edge.getBoundingClientRect().height,
+        edgeOpacity:getComputedStyle(edge).opacity });
     }
     const originalBody = body;
     for (const effect of effects) effect.currentTime = duration*.4;
@@ -1458,7 +1463,7 @@ test('PWA: настройки уведомлений раскрываются б
     head.click();
     const resumed = clock.playbackRate > 0;
     for (const effect of effects) effect.finish();
-    return { before, samples, reversed, resumed, shadow, same:originalBody === card.querySelector('.nfold') };
+    return { before, samples, reversed, resumed, shadow, corner, same:originalBody === card.querySelector('.nfold') };
   });
   assert(check.reversed && check.resumed && check.same, 'быстрый повтор не пересоздаёт карточку');
   assert(Math.abs(check.before-check.samples[0].y)<1, 'первый кадр не двигает соседей резко');
@@ -1469,6 +1474,8 @@ test('PWA: настройки уведомлений раскрываются б
   assert(check.samples.every(p => Math.abs((p.y-p.edge)-(check.samples[0].y-check.samples[0].edge))<1),
     'расстояние от нижней границы карточки до следующего блока постоянно');
   assert(check.samples.every(p => p.shadow === check.shadow), 'сохраняется настоящая тень карточки');
+  assert(check.samples.every(p => p.corner === check.corner && p.edgeHeight === check.samples[0].edgeHeight
+    && p.edgeOpacity === '1' && Math.abs(p.seam) < 1), 'скругление не сжимается, не исчезает и не отрывается от карточки');
   await done();
   const head = page.locator('#ncard .nhead'), body = page.locator('#nfold');
   assert.equal(await head.getAttribute('aria-expanded'), 'true');
@@ -1476,7 +1483,7 @@ test('PWA: настройки уведомлений раскрываются б
   await done();
   assert.equal(await body.isHidden(), true);
   assert.equal(await body.getAttribute('inert'), '');
-  assert.equal(await page.locator('[data-nmotion], .nmotion-edge').count(), 0);
+  assert.equal(await page.locator('[data-nmotion], .nmotion-skin').count(), 0);
   const reduced = await pageFor('reduce');
   await reduced.locator('#ncard .nhead').evaluate(el => el.click());
   assert.equal(await reduced.locator('#nfold').isVisible(), true);
