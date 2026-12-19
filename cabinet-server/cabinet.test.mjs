@@ -660,7 +660,7 @@ test('вход по паролю, повторный вход и синхрон�
   const openSection = async (page, id) => { await page.locator(`.cabinet .item[data-page="${id}"]`).click(); };
   const back = async page => { await page.getByRole('button', { name: 'Назад' }).click(); await page.locator('.cab-card').waitFor(); };
   await first.locator('.cab-card').getByText('Студент А', { exact: true }).waitFor();
-  assert.deepEqual((await first.locator('.tabs .tab').allTextContents()).map(label => label.trim()), ['Расписание', 'Преподаватели', 'Личный кабинет', 'Настройки']);
+  assert.deepEqual((await first.locator('.tabs .tab .tl:not([aria-hidden="true"])').allTextContents()).map(label => label.trim()), ['Расписание', 'Преподаватели', 'Личный кабинет', 'Настройки']);
   assert.deepEqual(await first.locator('.cabinet .item[data-page] .nm').allTextContents(), ['Сессия', 'Зачётка', 'Траектория', 'Учебный план', 'Моя группа', 'Приказы']);
   // Зачётка открывается на последнем семестре; другой — переключателем
   await openSection(first, 'grades');
@@ -840,12 +840,16 @@ test('снимок с ETag: без изменений — 304 без тела', 
   assert.match(preflight.headers.get('access-control-allow-headers'), /If-None-Match/);
 });
 
-// mount() загружает снимок сам. Пока он в работе, reload() пропускает повторный запрос.
-// Перед изменением тестовых данных дожидаемся ответа и его обработки в браузере.
+// Свежая копия может открыться без запроса. Для теста обновления
+// явно просим сверить данные; если mount уже начал запрос, reload его не дублирует.
 async function openWithSnapshot(page, target) {
   const [response] = await Promise.all([
     page.waitForResponse(r => new URL(r.url()).pathname === '/cabinet/v1/snapshot'),
-    target.click(),
+    (async () => {
+      await target.click();
+      await page.locator('#app .cabinet').first().waitFor({state:'attached'});
+      await page.evaluate(() => window.studentCabinet.reload());
+    })(),
   ]);
   if (response.status() !== 304) await response.finished();
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
@@ -995,15 +999,23 @@ test('PWA: анимации кабинета, плашка сессии, фор�
   const controls = await page.evaluate(() => { const c = window.studentCabinet.controls(); return c && { until: c.until, map: [...c.map] }; });
   assert.deepEqual(controls, { until: '2027-01-31', map: [['надежность тестовая', ['zo']]] });
   await page.getByRole('button', { name: 'Расписание', exact: true }).click();
-  // пометка видна в развёрнутой карточке пары — раскрываем обе сегодняшние
+  // Проверяем обе карточки текущего дня, не привязываясь к тегу строки расписания.
   const today = page.locator('.page.cur');
-  for (const name of ['Надёжность тестовая', 'Теория передачи сигналов']) {
-    const folded = today.locator('button.cc', { hasText: name });
-    if (await folded.count()) { await folded.click(); await page.waitForTimeout(400); }
-  }
-  const chip = name => today.locator('li', { has: page.locator('h3', { hasText: name }) }).locator('.ctlchip');
-  assert.equal(await chip('Надёжность тестовая').textContent(), 'Зачёт с оц.', 'пометка из своей траектории');
-  assert.equal(await chip('Теория передачи сигналов').count(), 0, 'пометки из общего списка у этого студента нет');
+  const currentCard = async name => {
+    const slot = today.locator('.lesson-slot').filter({
+      has: page.getByRole('heading', { name, exact: true })
+    });
+    await slot.waitFor({ state: 'visible' });
+    const folded = slot.locator('button.cc:not([aria-hidden="true"])');
+    if (await folded.count()) await folded.click();
+    const card = slot.locator('.card:not([aria-hidden="true"])');
+    await card.waitFor({ state: 'visible' });
+    return card;
+  };
+  const personal = await currentCard('Надёжность тестовая');
+  assert.equal(await personal.locator('.ctlchip').textContent(), 'Зачёт с оц.', 'пометка из своей траектории');
+  const common = await currentCard('Теория передачи сигналов');
+  assert.equal(await common.locator('.ctlchip').count(), 0, 'пометки из общего списка у этого студента нет');
   await openWithSnapshot(page, page.getByRole('button', { name: 'Личный кабинет', exact: true }));
   await page.locator('.cab-card').waitFor();
 
@@ -1119,10 +1131,20 @@ test('PWA: сессия в расписании, вход в кабинет, н�
   const login = await guest.newPage();
   await login.goto(`${appUrl}/?now=2026-11-18T08:30`);
   // нижняя панель: шрифт не меньше 11,5 px, подписи не обрезаются (у «Личного кабинета» — в две строки)
-  const tabs = await login.evaluate(() => [...document.querySelectorAll('.tabs .tab .tl')].map(el => ({
+  const labels = ['Расписание', 'Преподаватели', 'Личный кабинет', 'Настройки'];
+  const nav = login.locator('.tabs');
+  assert.equal(await nav.locator('.tab').count(), labels.length);
+  assert.deepEqual(
+    (await nav.locator('.tab .tl:not([aria-hidden="true"])').allTextContents()).map(text => text.trim()),
+    labels
+  );
+  for (const name of labels) {
+    assert.equal(await nav.getByRole('button', { name, exact: true }).count(), 1, name);
+  }
+  // Для проверки размеров учитываем оба начертания, даже если одно скрыто от скринридера.
+  const captions = await login.evaluate(() => [...document.querySelectorAll('.tabs .tab .tl')].map(el => ({
     text: el.textContent.trim(), size: parseFloat(getComputedStyle(el).fontSize), fits: el.scrollWidth <= el.clientWidth + 1 })));
-  assert.deepEqual(tabs.map(x => x.text), ['Расписание', 'Преподаватели', 'Личный кабинет', 'Настройки']);
-  assert(tabs.every(x => x.size >= 11.5 && x.fits), JSON.stringify(tabs));
+  assert(captions.every(x => x.size >= 11.5 && x.fits), JSON.stringify(captions));
   await login.getByRole('button', { name: 'Личный кабинет', exact: true }).click();
   await login.getByRole('heading', { name: 'Вход в личный кабинет', exact: true }).waitFor();
   const intro = await login.locator('.cabinet').innerText();
@@ -1386,4 +1408,74 @@ const L = (n, s, e, subject, type, room, extra) => ({ number: String(n), time: `
   assert(results.length >= 25, `проверено мало элементов: ${results.length}`);
   const bad = results.filter(r => r.conflict).map(r => `${r.screen}: [${r.act}] .${r.cls} «${r.text}»`);
   assert.deepEqual(bad, [], 'сжатие при нажатии совпало с раскрытием строки');
+});
+
+test('PWA: настройки уведомлений раскрываются без пересчёта положения соседей', { timeout: 35000 }, async t => {
+  const app = staticApp(resolve(indexFile));
+  const appUrl = await address(app);
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); await new Promise(done => app.close(done)); });
+  const pageFor = async reducedMotion => {
+    const context = await browser.newContext({
+      viewport: { width: 402, height: 874 }, deviceScaleFactor: 3, isMobile: true,
+      hasTouch: true, serviceWorkers: 'block', reducedMotion
+    });
+    await context.route('**/*', route =>
+      new URL(route.request().url()).origin === appUrl ? route.continue() : route.abort());
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    await page.goto(appUrl);
+    await page.locator(".tabs .tab[data-tab=settings]").click();
+    await page.locator('#ncard .nhead').waitFor();
+    return page;
+  };
+  const page = await pageFor('no-preference');
+  const done = () => page.waitForFunction(() => !document.querySelector('#ncard[data-folding]'));
+  const check = await page.locator('#ncard').evaluate(card => {
+    const slot = card.parentElement;
+    const following = slot.nextElementSibling;
+    const head = card.querySelector('.nhead'), body = card.querySelector('.nfold');
+    const before = following.getBoundingClientRect().top;
+    const shadow = getComputedStyle(card).boxShadow;
+    head.click();
+    const clock = body.getAnimations()[0];
+    const duration = clock.effect.getTiming().duration;
+    const effects = [clock, ...following.getAnimations()];
+    for (const effect of effects) effect.pause();
+    const samples = [];
+    for (let i=0; i<=12; i++) {
+      for (const effect of effects) effect.currentTime = duration*i/12;
+      samples.push({ layout:following.offsetTop, y:following.getBoundingClientRect().top,
+        edge:card.getBoundingClientRect().bottom, scroll:scrollY, shadow:getComputedStyle(card).boxShadow });
+    }
+    const originalBody = body;
+    for (const effect of effects) effect.currentTime = duration*.4;
+    const mid = following.getBoundingClientRect().top;
+    head.click();
+    const reversed = clock.playbackRate < 0 && Math.abs(mid-following.getBoundingClientRect().top)<1;
+    head.click();
+    const resumed = clock.playbackRate > 0;
+    for (const effect of effects) effect.finish();
+    return { before, samples, reversed, resumed, shadow, same:originalBody === card.querySelector('.nfold') };
+  });
+  assert(check.reversed && check.resumed && check.same, 'быстрый повтор не пересоздаёт карточку');
+  assert(Math.abs(check.before-check.samples[0].y)<1, 'первый кадр не двигает соседей резко');
+  assert(check.samples.at(-1).y-check.samples[0].y>35, 'соседи визуально следуют за карточкой');
+  assert(check.samples.every(p => p.layout===check.samples[0].layout && p.scroll===check.samples[0].scroll),
+    'раскладка соседей и прокрутка не меняются на кадрах');
+  assert(check.samples.every(p => Math.abs((p.y-p.edge)-(check.samples[0].y-check.samples[0].edge))<1),
+    'расстояние от нижней границы карточки до следующего блока постоянно');
+  assert(check.samples.every(p => p.shadow === check.shadow), 'сохраняется настоящая тень карточки');
+  await done();
+  const head = page.locator('#ncard .nhead'), body = page.locator('#nfold');
+  assert.equal(await head.getAttribute('aria-expanded'), 'true');
+  await head.evaluate(el => el.click());
+  await done();
+  assert.equal(await body.isHidden(), true);
+  assert.equal(await body.getAttribute('inert'), '');
+  assert.equal(await page.locator('[data-nmotion]').count(), 0);
+  const reduced = await pageFor('reduce');
+  await reduced.locator('#ncard .nhead').evaluate(el => el.click());
+  assert.equal(await reduced.locator('#nfold').isVisible(), true);
+  assert.equal(await reduced.locator('[data-nmotion]').count(), 0);
 });

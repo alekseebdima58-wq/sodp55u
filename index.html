@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="6426f514d11c">
+<meta name="app-ver" content="e446d07fe133">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -457,10 +457,12 @@ h1 { margin: 6px 0 0;  font-weight: 700; letter-spacing: -.02em; line-height: 1.
 .ncard.open .nhead .chev svg { transform: rotate(-90deg); }
 .nfold { overflow: hidden; }   /* содержимое выезжает сверху — не заезжает на шапку */
 .nfold[hidden] { display: none; }
-/* Форма сохраняет собственную раскладку, контур и тень остаются у .ncard. */
-.ncard[data-folding] .nin { contain: layout style; }
-.ncard[data-folding] .nfold { contain: layout style; }
-.ncard[data-folding] { overflow-anchor: none; }
+.nslot { position: relative; }
+.nslot[data-nmotion] { contain: layout; }
+.nslot[data-nmotion] > .ncard { position: absolute; inset: 0 0 auto; }
+.nslot[data-nmotion] .nfold { contain: layout style; }
+.nslot[data-nmotion] .nhead { transition-property: background-color, border-color, color, opacity, box-shadow; }
+html:has(.nslot[data-nmotion]) { overflow-anchor: none; }
 .nfold .srow:first-child { border-top: 1px solid var(--sep); }
 .nfold .nstatus { margin: 0; padding: 4px 16px 14px; }
 .nfold .selrow + .srow, .nfold .srow + .srow { border-top: 1px solid var(--sep); }
@@ -4884,12 +4886,12 @@ window.__appStart = () => {
   function notifSettingsHTML() {
     const sum = nSummary();
     const off = !nstate || sum === "Все выключены";
-    return `<div class="list ncard${nOpen ? " open" : ""}" id="ncard">
+    return `<div class="nslot"><div class="list ncard${nOpen ? " open" : ""}" id="ncard">
       <button class="item nhead" data-act="nfold" aria-expanded="${nOpen}" aria-controls="nfold">
         <span class="tile t-room" aria-hidden="true">${I.bell}</span>
         <span class="body"><span class="nm">${pushSupported() && pushOn() ? "Уведомления" : "Уведомления в Telegram"}</span><span class="sub${off ? " off" : ""}" id="nsum">${sum}</span></span>
         <span class="chev" aria-hidden="true">${I.chev}</span></button>
-      <div class="nfold" id="nfold"${nOpen ? "" : " hidden inert"}><div class="nin">${nstate ? nSwitchesHTML() : nLinkHTML()}</div></div></div>`;
+      <div class="nfold" id="nfold"${nOpen ? "" : " hidden inert"}><div class="nin">${nstate ? nSwitchesHTML() : nLinkHTML()}</div></div></div></div>`;
   }
   // У каждого блока своя шкала. Повторный тап меняет направление без
   // подмены содержимого и без принудительного перехода в конечный кадр.
@@ -4973,6 +4975,59 @@ window.__appStart = () => {
     startFold(root, open, parts, settle, head.animate(frames,{duration:open ? 380 : 330}));
   }
 
+  function foldNotif(root, head, body, open, event) {
+    const arrow = head.querySelector(".chev svg");
+    const slot = root.parentElement;
+    if (!open && body.contains(document.activeElement)) head.focus({preventScroll:true});
+    head.setAttribute("aria-expanded", String(open));
+    if (arrow) arrow.style.transition = "none";
+    root.classList.toggle("open", open);
+    body.toggleAttribute("inert", !open);
+    noteMotion();
+    const active = folds.get(root);
+    if (active) { active.to(open); return; }
+
+    const inner = body.firstElementChild;
+    const settle = show => {
+      body.hidden = !show;
+      slot.style.height = "";
+      slot.removeAttribute("data-nmotion");
+      inner.style.height = "";
+      head.style.transformOrigin = "";
+      if (arrow) arrow.style.transition = "";
+    };
+    if (navRM() || !root.animate) { settle(open); return; }
+    folds.get(body.querySelector("#nminrow"))?.finish();
+    body.hidden = false;
+    const box = head.getBoundingClientRect();
+    const height = body.getBoundingClientRect().height;
+    if (!height) { settle(open); return; }
+
+    // Раскладка страницы сразу в открытом состоянии. За кадр меняются
+    // только высота изолированной карточки и сдвиг видимых соседей.
+    // Реальные рамка, фон и тень не заменяются снимком и не масштабируются.
+    const expanded = root.getBoundingClientRect().height;
+    const following = [];
+    for (let el = slot.nextElementSibling; el; el = el.nextElementSibling) {
+      const rect = el.getBoundingClientRect();
+      if (rect.top - height > innerHeight + 96) break;
+      if (rect.bottom >= -96) following.push(el);
+    }
+    inner.style.height = height + "px";
+    slot.style.height = expanded + "px";
+    slot.setAttribute("data-nmotion", "");
+    const parts = [
+      [body,[{height:"0px"},{height:height+"px"}]],
+      [inner,[{opacity:0,transform:"translateY(-6px)"},{opacity:1,transform:"none"}]],
+      ...following.map(el => [el,[{transform:`translateY(${-height}px)`},{transform:"translateY(0px)"}],true]),
+    ];
+    if (arrow) parts.push([arrow,[{transform:"rotate(90deg)"},{transform:"rotate(-90deg)"}]]);
+    const point = event?.detail ? {x:event.clientX,y:event.clientY} : null;
+    head.style.transformOrigin = "0 0";
+    startFold(root, open, parts, settle, head.animate(cardPressFrames(point, box, 0, box.height, 1, open),
+      {duration:open ? 380 : 330}));
+  }
+
   // Короткие строки внутри формы и нативные details меняют размер
   // родителя. Оставляем элементы управления на месте и сохраняем фокус.
   function foldSmall(el, open, details) {
@@ -5013,7 +5068,7 @@ window.__appStart = () => {
     nOpen = open;
     store.set("nOpen", open ? "1" : "0");
     const card = document.getElementById("ncard");
-    if (card) foldPanel(card, card.querySelector(".nhead"), card.querySelector(".nfold"), open, event);
+    if (card) foldNotif(card, card.querySelector(".nhead"), card.querySelector(".nfold"), open, event);
   }
 
   function refreshNSummary() {
@@ -5330,10 +5385,18 @@ window.__appStart = () => {
 
   // Подписываем настройки личным ключом и кладём в канал — бот заберёт их за пару секунд
   let saveTimer = null;
+  let notificationStatusTimer = 0;
   function setNStatus(html, kind) {
+    clearTimeout(notificationStatusTimer);
     if (view !== "settings") return;
     const el = app.querySelector("#nstatus");
     if (!el) return;
+    if (el.closest("[data-folding]")) {
+      notificationStatusTimer = setTimeout(() => {
+        if (el.isConnected && app.contains(el)) setNStatus(html, kind);
+      }, 80);
+      return;
+    }
     el.className = "nstatus" + (kind ? " " + kind : "");
     el.innerHTML = html;
   }
