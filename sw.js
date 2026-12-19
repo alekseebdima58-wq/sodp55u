@@ -1,7 +1,7 @@
 // Service worker расписания: приложение открывается с главного экрана даже без сети.
 // Страницу отдаём сразу из сохранённой копии и тихо обновляем её из сети. Иконки и шрифты — из кэша
 // с тихим обновлением. Расписание (data/*.json) не трогаем: офлайн-копию держит сама страница.
-const CACHE = "shell-v101-357e77e646b6";
+const CACHE = "shell-v101-3f80bf6ba406";
 const core = new Set(["./", "cabinet.css", "cabinet.js"]);
 let cacheTask;
 function shellCache() {

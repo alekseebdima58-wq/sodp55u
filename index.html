@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="357e77e646b6">
+<meta name="app-ver" content="3f80bf6ba406">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -6121,7 +6121,7 @@ window.__appStart = () => {
     } else if (act === "room") {
       openRoomSheet(el.dataset.key);
     } else if (act === "open") {
-      toggleCard(el.dataset.key, el);
+      toggleCard(el.dataset.key, el, ev.detail ? {x:ev.clientX, y:ev.clientY} : null);
     } else if (act === "back") {
       goBack();
     } else if (act === "cabgrade") {
@@ -6452,23 +6452,57 @@ window.__appStart = () => {
     }
     return slice;
   }
-  const CARD_DURATION = 390;
+  // Высота движется без перелёта, а стекло слегка пружинит вокруг точки касания.
+  const cardDuration = opening => opening ? 360 : 285;
+  const cardCurve = [.24, .62, .28, 1];
+  const cardEase = reverse => {
+    const [x1,y1,x2,y2] = cardCurve;
+    return reverse ? `cubic-bezier(${1-x2},${1-y2},${1-x1},${1-y1})` : `cubic-bezier(${cardCurve})`;
+  };
+  // При смене направления находим ту же видимую позицию на встречной кривой.
+  // Расчёт выполняется один раз при повторном тапе, не в каждом кадре.
+  function cardTimeAt(progress, reverse) {
+    const [x1,y1,x2,y2] = cardCurve;
+    const bez = (t,a,b) => t*(3*(1-t)*((1-t)*a+t*b)+t*t);
+    const y = reverse ? 1-progress : progress;
+    let lo = 0, hi = 1;
+    for (let i=0; i<18; i++) {
+      const t = (lo+hi)/2;
+      if (bez(t,y1,y2) < y) lo = t;
+      else hi = t;
+    }
+    const x = bez((lo+hi)/2,x1,x2);
+    return reverse ? 1-x : x;
+  }
+  function cardPressFrames(tap, box, top, height, zoom, opening) {
+    const cx = box.width/2, cy = height/2;
+    const x = tap ? Math.max(0, Math.min(box.width, tap.x-box.left)) : cx;
+    const y = tap ? Math.max(0, Math.min(height, tap.y-box.top)) : cy;
+    const pose = (s, px, py) => `translate(${(1-s)*px}px,${(1-s)*(top+py)}px) scale(${s})`;
+    // Первый кадр точно продолжает :active. Небольшой отклик не сдвигает время слева.
+    const extra = Math.min(.012, 3 / Math.max(1,box.width));
+    return [
+      {transform:pose(zoom,cx,cy), easing:"cubic-bezier(.2,.68,.32,1)"},
+      {offset:.40, transform:pose(1+(opening ? extra : -extra),x,y), easing:"ease-in-out"},
+      {transform:"none"}
+    ];
+  }
   function flushCardTap(pg) {
     const tap = pg.__cardTap;
     pg.__cardTap = null;
     if (!tap || pg !== pagerEl() || !tap.btn.isConnected ||
         tap.btn.closest("[data-cur]") !== currentPage(pg) || tap.btn.dataset.key !== tap.key) return;
-    toggleCard(tap.key, tap.btn);
+    toggleCard(tap.key, tap.btn, tap.point);
   }
-  function toggleCard(key, btn) {
+  function toggleCard(key, btn, point) {
     if (scrolling) {
       const pg = pagerEl();
-      if (pg && pg.contains(btn)) pg.__cardTap = {key, btn};
+      if (pg && pg.contains(btn)) pg.__cardTap = {key, btn, point};
       return;
     }
-    return timing ? timed("Карточка · обработка целиком", toggleCardImpl, key, btn) : toggleCardImpl(key, btn);
+    return timing ? timed("Карточка · обработка целиком", toggleCardImpl, key, btn, point) : toggleCardImpl(key, btn, point);
   }
-  function toggleCardImpl(key, btn) {
+  function toggleCardImpl(key, btn, point) {
     const tapTime = swipeTrace && performance.now();
     perfAct("карточка");
 
@@ -6490,7 +6524,6 @@ window.__appStart = () => {
     const body = alternateBody(row, it, isTeacher, expanded);
     body.style.transition = "";
     cardStates.set(row, {sign:cardSign(it, !expanded), body:btn});
-    const fresh = row;
     const slot = row.parentElement;
     const list = slot.closest(".tl");
     if (!list) { render(); return; }
@@ -6552,9 +6585,15 @@ window.__appStart = () => {
     if (timing) recordTime("Карточка · геометрия до замены", beforeRead);
     const afterRead = timing && performance.now();
     if (entering) list.classList.remove("enter");
-    oldBody.replaceWith(body);
+    // Стекло, контур, обе версии текста и окно обрезки масштабируются вместе.
+    // Время и шкала сохраняют свои размеры в соседних колонках сетки.
+    const stage = document.createElement("div");
+    stage.dataset.fx = "bubble";
+    stage.style.cssText = "display:grid;grid-template-columns:minmax(0,1fr);min-width:0;position:relative;isolation:isolate;transform-origin:0 0";
+    stage.appendChild(body);
+    oldBody.replaceWith(stage);
     if (it.st === "live") queueFrame("card-now-" + it.i, () => {
-      if (fresh.isConnected) placeNowLabels(true, [fresh]);
+      if (row.isConnected) placeNowLabels(true, [row]);
     });
     const brR = body.getBoundingClientRect(), h1 = brR.height;
     const d = h1 - h0;   // > 0 — раскрываем, < 0 — сворачиваем
@@ -6564,7 +6603,7 @@ window.__appStart = () => {
     const bcs = getComputedStyle(body);
     const radius = bcs.borderTopLeftRadius, shadowStr = bcs.boxShadow || "", shapeStr = bcs.getPropertyValue("corner-shape");
     const bwPx = parseFloat(bcs.borderTopWidth) || 0;
-    const frR = fresh.getBoundingClientRect();
+    const frR = stage.getBoundingClientRect();
     const margins = { marginTop: bcs.marginTop, marginBottom: bcs.marginBottom,
       marginLeft: bcs.marginLeft, marginRight: bcs.marginRight };
     const shift = rb.height - frR.height;
@@ -6584,12 +6623,8 @@ window.__appStart = () => {
     const roomAt = roomRect && d > .5 ? Math.max(0, Math.min(.98, (roomRect.bottom - roomLift - brR.top - h0) / d)) : 0;
     if (timing) recordTime("Карточка · замена и новая геометрия", afterRead);
 
-    // Всё движение — сдвигами и масками, которые телефон считает на видеокарте:
-    // страница под карточкой не перерисовывается каждый кадр, поэтому без рывков
-    // Без пружины: карточка и пары ниже приезжают на место и сразу останавливаются. Пружина с перелётом
-    // давала «докат» — содержимое проскакивало на несколько точек и возвращалось, это выглядело как дёрганье.
-    // Единая длительность для контура, шкалы и смещения соседних пар.
-    const ease = "cubic-bezier(.40, .08, .55, 1)", dur = CARD_DURATION, opt = { duration: dur, easing: ease };
+    const dur = cardDuration(expanded), opt = {duration:dur, easing:cardEase(false)};
+    const pressFrames = cardPressFrames(point, brR, brR.top-frR.top, h0, zoom, expanded);
     watchFrames("раскрытие карточки", dur);
     // Свечение и контур карточки в «Стекле» — тени (внешняя и внутренняя «кромка» 1px). Маска раскрытия срезала бы
     // и то и другое: свечение пропадало, а у края, где режет маска, карточка теряла контур. Поэтому на время анимации
@@ -6599,14 +6634,12 @@ window.__appStart = () => {
     const motionPage = row.closest("[data-cur]");
     if (d >= 0) fitPager();
     else motionPage.__folding = (motionPage.__folding || 0) + 1;
-    // Короткие эффекты ждут конца общей шкалы, поэтому reverse не перескакивает к концу.
+    // Единая шкала для маски, текста, кромки, линии времени и следующих пар.
     const cardWork = timing, fxStart = cardWork && performance.now();
     const effects = [], targets = cardWork ? new Set() : null;
     function play(el, frames, options) {
       if (frames.length) targets?.add(el);
-      const delay = options.delay || 0;
-      const duration = Math.min(options.duration, dur - delay);
-      const opts = {...options, duration, fill:"both", endDelay:dur - delay - duration};
+      const opts = {...options, fill:"both"};
       // Готовим позу без автоматического запуска. Все эффекты получат один play.
       let a;
       try {
@@ -6639,7 +6672,6 @@ window.__appStart = () => {
         return e; };
       // сдвиг слоя так, чтобы его низ совпадал с текущим низом карточки (слой высотой hh, нижний край — при hMax)
       const move = (el) => H0 !== H1 && play(el, [{ transform: `translate3d(0, ${H0 - hMax}px, 0)` }, { transform: `translate3d(0, ${H1 - hMax}px, 0)` }], opt);
-      fresh.style.isolation = "isolate";
       // свечение: без окна-обрезки (на iPhone такое окно рисовалось тёмным квадратом рядом с карточкой).
       // Слой высотой с меньшую карточку и низом по краю карточки — выше её верха он не поднимается никогда.
       let g = null;
@@ -6667,9 +6699,8 @@ window.__appStart = () => {
         const capH = iMax - topH + R + 4;
         const cap = box({ left: "0", top: `${iMax - topH - capH}px`, width: "100%", height: `${capH}px`, borderRadius: rIn, boxShadow: sh });
         win.appendChild(cap); edge.append(topWin, win); move(cap);
-        fresh.appendChild(edge);
+        stage.appendChild(edge);
       }
-      const settled = [];
       if (expanded && d >= 0) {
         // Перед снятием маски переводим кромку и тень на точный размер карточки.
         // Иначе в последнем кадре короткая тень окна заменяется полной одним скачком.
@@ -6681,24 +6712,15 @@ window.__appStart = () => {
             border: above ? `${bwPx}px solid transparent` : "0",
             boxShadow: shadow.join(", ") });
           layer.dataset.fx = above ? "edge-end" : "glow-end";
-          fresh.appendChild(layer);
-          settled.push(layer);
+          stage.appendChild(layer);
           play(old, [{opacity:1}, {offset:.87,opacity:1}, {offset:.99,opacity:0}, {opacity:0}], opt);
           play(layer, [{opacity:0}, {offset:.87,opacity:0}, {offset:.99,opacity:1}, {opacity:1}], opt);
         };
         mix(g, outer, false);
         mix(edge, ring, true);
       }
-      return { g, edge, inner, settled };
+      return { g, inner };
     })();
-    const glowDone = () => {
-      if (!glowFx) return;
-      glowFx.g?.remove();
-      glowFx.edge?.remove();
-      for (const layer of glowFx.settled) layer.remove();
-      fresh.style.isolation = "";
-    };
-
     // 1) пары ниже съезжают со старого места на новое
     // Сдвигаем только группы, которые видны сейчас или въедут в окно.
     if (Math.abs(shift) > 0.5) for (const [el, top0] of after) {
@@ -6748,11 +6770,10 @@ window.__appStart = () => {
     ghost.removeAttribute("data-act");
     ghost.setAttribute("aria-hidden", "true");
     Object.assign(ghost.style, {
-      position: "absolute", top: `${ob.top - rb.top + (ob.height-h0)/2}px`,
-      left: `${ob.left - rb.left + (ob.width-unscaledWidth)/2}px`, width: `${unscaledWidth}px`,
+      position: "absolute", top: `${ob.top - frR.top + (ob.height-h0)/2}px`,
+      left: `${ob.left - frR.left + (ob.width-unscaledWidth)/2}px`, width: `${unscaledWidth}px`,
       height: `${h0}px`, margin: "0", pointerEvents: "none",
     });
-    fresh.style.position = "relative";
     const morph = n0 !== n1;
     // Фон карточки возвращаем без плавного перехода (иначе после сворачивания он ещё 0,2 с «проявляется»)
     // «Окно» карточки: показывает её только до текущего нижнего края. Сделано двумя встречными сдвигами
@@ -6761,7 +6782,10 @@ window.__appStart = () => {
     // С маской содержимое отставало от кромки и «вылезало» за неё, при сворачивании это выглядело как дёрганье.
     const reveal = (el, from, to, full, wrapStyle) => {
       const w = document.createElement("div");
-      if (el !== body) w.setAttribute("aria-hidden", "true");
+      if (el !== body) {
+        w.setAttribute("aria-hidden", "true");
+        w.style.pointerEvents = "none";
+      }
       w.dataset.fx = "win";
       Object.assign(w.style, { overflow: "hidden", borderRadius: `0 0 ${radius} ${radius}`, willChange: "transform", minWidth: "0" }, wrapStyle);
       if (shapeStr) w.style.setProperty("corner-shape", shapeStr);
@@ -6787,9 +6811,9 @@ window.__appStart = () => {
       const a1 = play(w, from === to ? [] : [kf(from), kf(to)], o);
       if (from !== to) play(el, [ki(from), ki(to)], o);
       else w.style.willChange = "auto";
-      return { w, el, clock: a1 };
+      return { clock: a1 };
     };
-    let win = null;
+    let win = null, press = null;
     let reversed = false;
     const cleanup = () => {
       if (row.__motion !== motion) return;
@@ -6799,16 +6823,17 @@ window.__appStart = () => {
       delete row.__motion;
       if (d < 0) motionPage.__folding--;
       restoreTrack?.();
-      win.w.replaceWith(win.el);
-      ghost.remove();
-      fresh.style.position = ""; glowDone();
+      press?.cancel();
+      const resting = reversed ? ghost : body;
+      stage.replaceWith(resting);
+      // Вторая версия остаётся в кэше без временной обёртки и слоёв.
+      (reversed ? body : ghost).remove();
       for (const a of effects) a.cancel();
       ghost.inert = false;
       ghost.removeAttribute("aria-hidden");
       ghost.dataset.act = "open";
       for (const el of [body, ghost, face, oldFace, title, oldTitle]) if (el) el.style.cssText = "";
       // Возврат штатного контура не должен запускать ещё один CSS-переход.
-      const resting = reversed ? ghost : body;
       if (resting.classList.contains("cc")) {
         resting.style.transition = "none";
         requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -6816,7 +6841,6 @@ window.__appStart = () => {
         }));
       }
       if (reversed) {
-        body.replaceWith(ghost);
         cardStates.set(row, {sign:cardSign(it, expanded), body});
       }
       if (row.isConnected) {
@@ -6829,11 +6853,9 @@ window.__appStart = () => {
     };
     if (d >= 0) {
       Object.assign(ghost.style, { background: "transparent", borderColor: "transparent", boxShadow: "none", zIndex: "2" });
-      fresh.appendChild(ghost);
+      stage.appendChild(ghost);
       if (glowFx) Object.assign(body.style, { boxShadow: glowFx.inner });
       win = reveal(body, h0, h1, h1, { position: "relative", zIndex: "1" });
-      // старая карточка убирается, как только её текст погас (раньше конца движения);
-      // а свечение и стиль самой карточки возвращаем только когда окно доехало до конца
     } else {
       if (glowFx) ghost.style.boxShadow = glowFx.inner;
       // у раскрытой и свёрнутой карточки разное скругление (22 и 18): у «призрака» сразу берём конечное —
@@ -6841,10 +6863,19 @@ window.__appStart = () => {
       ghost.style.borderRadius = radius;
       const gs = { top: ghost.style.top, left: ghost.style.left, width: ghost.style.width };
       Object.assign(ghost.style, { position: "relative", top: "0", left: "0", zIndex: "" });
-      fresh.insertBefore(ghost, fresh.firstChild);
+      stage.insertBefore(ghost, stage.firstChild);
       // transition: none — иначе фон карточки гаснет плавно и на миг закрывает старый текст тёмной плашкой
       Object.assign(body.style, { position: "relative", zIndex: "1", background: "transparent", borderColor: "transparent", boxShadow: "none", transition: "none" });
       win = reveal(ghost, h0, h1, h0, { position: "absolute", top: gs.top, left: gs.left, width: gs.width, height: `${h0}px`, zIndex: "0" });
+      // Повторный тап принимаем и на ещё видимой нижней части сворачиваемой
+      // карточки. Область уменьшается вместе с ней, не закрывая следующую пару.
+      const hit = document.createElement("div");
+      hit.dataset.act = "open";
+      hit.dataset.key = key;
+      hit.setAttribute("aria-hidden", "true");
+      Object.assign(hit.style, gs, {position:"absolute", height:`${h0}px`, transformOrigin:"top", zIndex:"0"});
+      stage.appendChild(hit);
+      play(hit, [{transform:"none"},{transform:`scaleY(${h1/h0})`}], opt);
     }
     if (face && oldFace && t1) {
       (d >= 0 ? body : ghost).style.overflow = "hidden";
@@ -6859,7 +6890,7 @@ window.__appStart = () => {
         // оставляем заголовок видимым и закрываем только лишние строки.
         const along = (el, keys) => play(el, expanded ? keys :
           keys.reverse().map(k => ({...k, offset:1-k.offset})), opt);
-        const arrival = .60;
+        const arrival = .92;
         const pose = (offset,p) => {
           const k = {offset,transform:p ? `translate(${dx*p}px,${dy*p}px) scale(${1+(ratio-1)*p})` : "none"};
           if (cut > .5) k.clipPath = `inset(0 0 ${cut*p}px 0)`;
@@ -6869,25 +6900,29 @@ window.__appStart = () => {
         if (morph) {
           // На границе движения сохраняем исходный перенос и многоточие.
           // Суммарная непрозрачность двух вариантов всегда равна единице.
-          along(full,[{...pose(0,1),opacity:0},{...pose(.105,.82),opacity:1},
-            {...pose(.40,.23),opacity:1},{...pose(arrival,0),opacity:1},{...pose(1,0),opacity:1}]);
+          along(full,[{...pose(0,1),opacity:0},{...pose(.18,.79),opacity:1},
+            {...pose(.60,.28),opacity:1},{...pose(arrival,0),opacity:1},{...pose(1,0),opacity:1}]);
         } else {
           small.style.visibility = "hidden";
-          along(full,[pose(0,1),pose(.40,.23),pose(arrival,0),pose(1,0)]);
+          along(full,[pose(0,1),pose(.60,.28),pose(arrival,0),pose(1,0)]);
         }
         // У компактной карточки заголовок начинается в левом верхнем углу.
         smallFace.style.transformOrigin = "0 0";
         const line = (offset, opacity) => ({offset, opacity,
           transform:`translate(${-dx*offset}px,${-dy*offset}px) scale(${1+(1/ratio-1)*offset})`});
         along(smallFace,morph
-          ? [line(0,1),{...line(.18,0),offset:.105},line(1,0)]
+          ? [line(0,1),{...line(.21,0),offset:.18},line(1,0)]
           : [line(0,1),line(.19,1),line(.435,0),line(1,0)]);
         for (const child of fullFace.children) {
           if (child === full || child === room) continue;
-          const start = child === header && dy < 0
-            ? Math.max(.30, Math.min(arrival, arrival * (headerEnd + 2 - smallBox.top) / -dy))
-            : .30;
-          along(child,[{offset:0,opacity:0},{offset:start,opacity:0},{offset:start+.20,opacity:1},{offset:1,opacity:1}]);
+          const isHeader = child === header;
+          const start = isHeader && dy < 0
+            ? Math.max(.32, Math.min(.74, arrival * (headerEnd + 2 - smallBox.top) / -dy))
+            : .35;
+          const from = {opacity:0,transform:isHeader ? "translateY(3px)" : "translateY(-6px)"};
+          const to = {opacity:1,transform:"none"};
+          along(child,[{offset:0,...from},{offset:start,...from},
+            {offset:isHeader ? start+.25 : .91,...to},{offset:1,...to}]);
         }
       } else {
         // Разные предметы или ещё не измеренный текст.
@@ -6900,8 +6935,8 @@ window.__appStart = () => {
       }
     }
     if (swipeTrace) {
-      swipeTrace.cards.push(effects.length);
-      if (targets) swipeTrace.targets.push(targets.size);
+      swipeTrace.cards.push(effects.length+1);
+      if (targets) swipeTrace.targets.push(targets.size+1);
     }
     const motion = row.__motion = {
       reverse(nextTrace) {
@@ -6909,10 +6944,17 @@ window.__appStart = () => {
         traceCard = nextTrace;
         if (traceCard) traceCard.start = traceCard.tap;
         reversed = !reversed;
-        const t = Math.min(dur, Math.max(0, win.clock.currentTime || 0));
+        const clock = win.clock;
+        let t = Math.min(dur, Math.max(0, clock.currentTime || 0));
         if ((reversed && t < 1) || (!reversed && t >= dur)) { cleanup(); return; }
+        const pos = clock.effect?.getComputedTiming?.().progress;
+        const retime = Number.isFinite(pos) && effects.every(a => a.effect?.updateTiming);
+        const easing = cardEase(reversed);
+        if (retime) t = dur * cardTimeAt(pos, reversed);
+        const rate = dur / cardDuration(reversed ? !expanded : expanded);
         for (const a of effects) {
-          a.playbackRate = reversed ? -1 : 1;
+          if (retime) a.effect.updateTiming({easing});
+          a.playbackRate = reversed ? -rate : rate;
           a.currentTime = t;
           a.play();
         }
@@ -6923,6 +6965,8 @@ window.__appStart = () => {
     // Отдаём всю группу браузеру в обработчике касания, не пропуская кадр через rAF.
     if (traceCard) traceCard.start = performance.now();
     for (const a of effects) a.play();
+    // Отпускание пальца происходит один раз, даже если пользователь передумал.
+    press = stage.animate(pressFrames, {duration:expanded ? 320 : 245});
     if (cardWork) recordTime("Карточка · создание эффектов", fxStart);
   }
   // ---------------- листание дней ----------------
