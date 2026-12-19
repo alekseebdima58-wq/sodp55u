@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="b335c30169ed">
+<meta name="app-ver" content="c81d095998e5">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -1948,9 +1948,11 @@ html.d3[data-theme="light"] .hero .hstreak { background: radial-gradient(ellipse
 
 /* лента: время крупнее, карточки подкрашены цветом типа пары */
 html.d3 .time .st { font-size: 17px; font-weight: 800; letter-spacing: -.01em; }
-html.d3.glass .row:not(.past) :is(.card, .cc) { background: linear-gradient(160deg, rgba(var(--k-rgb), .16), rgba(255, 255, 255, .05) 62%); }
-html.d3.glass[data-theme="light"] .row:not(.past) :is(.card, .cc) { background: linear-gradient(160deg, rgba(var(--k-rgb), .12), rgba(255, 255, 255, .78) 62%); }
-html.d3.glass .row.live :is(.card, .cc) { background: linear-gradient(160deg, rgba(var(--k-rgb), .36), rgba(255, 255, 255, .06)); }
+/* При сворачивании окно показывает верх большого фона. Фиксируем длину
+   градиента от верхнего левого угла для обеих высот, включая текущую пару. */
+html.d3.glass .row:not(.past) :is(.card, .cc) { background: linear-gradient(160deg, rgba(var(--k-rgb), .16), rgba(255, 255, 255, .05) 105px); }
+html.d3.glass[data-theme="light"] .row:not(.past) :is(.card, .cc) { background: linear-gradient(160deg, rgba(var(--k-rgb), .12), rgba(255, 255, 255, .78) 105px); }
+html.d3.glass .row.live :is(.card, .cc) { background: linear-gradient(160deg, rgba(var(--k-rgb), .36), rgba(255, 255, 255, .06) 170px); }
 
 /* нижняя панель: выбранная вкладка — цветом */
 html.d3.glass .tab.on { color: var(--accent); }
