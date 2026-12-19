@@ -68,12 +68,22 @@
         saved.nodes.every((n,i) => n === root.childNodes[i]))) {
       root.innerHTML = markup;
     }
-    if (reuse && markup.length < 180000 && !root.querySelector("form, input, dialog, textarea, select, [contenteditable]")) {
+    if (reuse && markup.length < 180000 && !root.querySelector("form, input, dialog, textarea, select, [contenteditable], [data-folding]")) {
       sectionViews.set(key, {markup, nodes:[...root.childNodes]});
       if (sectionViews.size > 2) sectionViews.delete(sectionViews.keys().next().value);
     }
   }
-  let pollTimer = 0;
+  let pollTimer = 0, lastVerified = 0;
+  // Переходы между разделами не запускают новый запрос к одной и той же копии.
+  // Ручное обновление, повтор после ошибки и опрос ожидающих данных остаются отдельными.
+  function loadOnMount() {
+    if (lastVerified && data && !loadError && !["expired","pending","error"].includes(data.status) &&
+        Date.now() - lastVerified < 15000) {
+      schedulePoll();
+      return;
+    }
+    load();
+  }
   let root, request, refreshRequest, page = "home", pageArg = "", searchText = "";
   let connection = readConnection();
   let data = null, dataTag = "";   // снимок кабинета и его ETag с сервера
@@ -128,6 +138,9 @@
   const accountScope = (value) => value ? `${value.url}|${value.key.split(".")[0]}` : "";
   const scopedKey = (key, value = connection) => `${key}:${accountScope(value)}`;
   function replaceConnection(value) {
+    lastVerified = 0;
+    examsCache = controlsCache = kindsCache = null;
+    clearTimeout(pendingDraw);
     sectionViews.clear();
     homeCache = null;
     homeDirty = true;
@@ -412,7 +425,7 @@
   }
   function remember(snapshot, etag = "") {
     const changed = data !== snapshot;
-    if (changed) { homeCache = null; sectionViews.clear(); }
+    if (changed) { examsCache = controlsCache = kindsCache = homeCache = null; sectionViews.clear(); }
     data = snapshot;
     dataTag = etag;
     schedulePoll();
@@ -423,6 +436,8 @@
     catch (e) { /* не влезла — остаётся прошлая копия со своей датой обновления */ }
   }
   function forget() {
+    examsCache = controlsCache = kindsCache = null;
+    lastVerified = 0;
     sectionViews.clear();
     homeCache = null;
     data = null;
@@ -607,12 +622,26 @@
     sessionEvents().forEach((e) => add(e.subject));
     return [...names].sort((a, b) => a[1].localeCompare(b[1], "ru"));
   }
-  let subjectsCache = null, subjectsFor = null;
-  const subjectList = () => { if (subjectsFor !== data) { subjectsCache = allSubjects(); subjectsFor = data; } return subjectsCache; };
-  // адрес дисциплины — «s» и номер из названия; только цифры — адрес прежней версии (номер в списке)
-  const subjectId = (key) => `s${shortId(key)}`;
-  const findSubject = (arg) => { const list = subjectList(); return list.find(([k]) => subjectId(k) === arg) || (/^\d+$/.test(arg) ? list[+arg] : null); };
-  const knownSubject = (name) => subjectList().some(([k]) => k === subjectKey(name));
+  // Один индекс для всех экранов снимка. Сохраняем старые числовые ссылки.
+  const subjectsBySnapshot = new WeakMap();
+  const subjectId = key => `s${shortId(key)}`;
+  function subjectIndex() {
+    if (data && subjectsBySnapshot.has(data)) return subjectsBySnapshot.get(data);
+    const list = allSubjects(), ids = new Map(), keys = new Set();
+    for (const entry of list) {
+      const id = subjectId(entry[0]);
+      keys.add(entry[0]);
+      if (!ids.has(id)) ids.set(id, entry);
+    }
+    const result = {list, ids, keys};
+    if (data) subjectsBySnapshot.set(data, result);
+    return result;
+  }
+  const findSubject = arg => {
+    const {list, ids} = subjectIndex();
+    return ids.get(arg) || (/^\d+$/.test(arg) ? list[+arg] : null);
+  };
+  const knownSubject = name => subjectIndex().keys.has(subjectKey(name));
   // строка, по нажатию на которую открывается карточка дисциплины
   const subjectAttrs = (name) => (knownSubject(name) ? ` role="button" tabindex="0" data-cab="open" data-page="subject" data-arg="${subjectId(subjectKey(name))}"` : "");
   const tapChev = (name) => (knownSubject(name) ? `<span class="chev cab-tchev">${icons.chev}</span>` : "");
@@ -717,7 +746,14 @@
 
   // Дисциплины семестра траектории. Строка с сервера — [название, «Зачёт · 72 ч. / 2 з.е»]. Старый сервер
   // склеивал весь семестр в одну строку («Предмет · Зачёт 72 ч. / 2 з.е · Предмет 2 · …») — разбираем и её.
+  const trajectoryCache = new WeakMap(), plans = new WeakMap(), groups = new WeakMap(), orders = new WeakMap();
   function trajectoryItems(rows) {
+    if (trajectoryCache.has(rows)) return trajectoryCache.get(rows);
+    const parsed = parseTrajectory(rows);
+    trajectoryCache.set(rows, parsed);
+    return parsed;
+  }
+  function parseTrajectory(rows) {
     const tokens = rows.filter((r) => r[0] !== "Статус семестра").flatMap((r) => [r[0], ...String(r[1] || "").split(" · ")]).map((t) => t.trim()).filter(Boolean);
     const items = [];
     for (const t of tokens) {
@@ -766,7 +802,7 @@
   function trajectoryHTML() {
     const list = sections("trajectory") || [];
     if (!list.length) return empty(icons.empty, "Траектория пуста", "");
-    const now = trajectoryNow();
+    const now = trajectoryNow(), hasCurrent = list.some(s => semesterPhase(s.title) === "now");
     return `<div class="cab-tl">${list.map((s, index) => {
       const phase = semesterPhase(s.title);
       const status = PHASE_TEXT[phase] || "";
@@ -774,7 +810,7 @@
       const done = phase === "done";
       const items = trajectoryItems(s.rows).map((d) => ({ ...d, kinds: kindsIn(index + 1, d.subject, d.kinds) })).sort((a, b) => kindRank(a.kinds[0] || "") - kindRank(b.kinds[0] || "") || a.subject.localeCompare(b.subject, "ru"));
       // по умолчанию раскрыт текущий семестр (или последний); остальные — по нажатию
-      const open = openSteps.has(index) || (!closedSteps.has(index) && (current || (!list.some((x) => semesterPhase(x.title) === "now") && now && s.title === now.title)));
+      const open = openSteps.has(index) || (!closedSteps.has(index) && (current || (!hasCurrent && now && s.title === now.title)));
       const summary = controlSummary(items);
       return `<section class="cab-step ${current ? "k-prac now" : done ? "k-lec done" : "cab-neutral future"}${open ? " open" : ""}">
         <div class="cab-rail" aria-hidden="true"><span class="pt">${done ? icons.check : ""}</span></div>
@@ -793,7 +829,8 @@
   // Без кабинета приложение берёт общий список группы (SESSION в index.html). Коды — как там: exam, zo, z, kr.
   let controlsCache = null;
   function sessionControls() {
-    if (controlsCache?.data === data) return controlsCache.value;
+    const day = +today();
+    if (controlsCache?.data === data && controlsCache.day === day) return controlsCache.value;
     let value = null;
     const list = sections("trajectory") || [];
     const i = list.findIndex((s) => semesterPhase(s.title) === "now");
@@ -809,7 +846,7 @@
       // зимний семестр — до конца января, летний — до конца июля (как в semesterPhase)
       if (map.size) value = { until: /зим|осен/i.test(m[3]) ? `${m[2]}-01-31` : `${m[2]}-07-31`, map };
     }
-    controlsCache = { data, value };
+    controlsCache = { data, day, value };
     return value;
   }
 
@@ -831,7 +868,9 @@
     return [...out];
   };
   function planItems() {
-    const list = sections("plan") || [];
+    const list = sections("plan");
+    if (!list) return new Map();
+    if (plans.has(list)) return plans.get(list);
     const bySem = new Map();
     for (const s of list) for (const r of s.rows) {
       const row = { index: r[col(s, "Индекс")] || "", subject: r[col(s, "Дисциплина")] || "", hours: r[col(s, "Часы")], period: r[col(s, "Период")], control: r[col(s, "Вид контроля")] || "" };
@@ -848,7 +887,9 @@
         bySem.get(n).push({ ...row, kinds: kindsBySem.get(n) || (kindsBySem.size ? [] : kindsOf(row.control)) });
       }
     }
-    return new Map([...bySem].sort((a, b) => (a[0] || 99) - (b[0] || 99)));
+    const result = new Map([...bySem].sort((a, b) => (a[0] || 99) - (b[0] || 99)));
+    plans.set(list, result);
+    return result;
   }
   function planHTML() {
     const bySem = planItems();
@@ -864,8 +905,18 @@
       return t ? { ...d, kinds, semHours: t.hours, chosen: true } : { ...d, kinds };
     });
     // Дисциплины по выбору: блок «…ДВ.15» и варианты «…ДВ.15.1», «…ДВ.15.2» — вместе, вариантами
-    const children = (parent) => items.filter((d) => d.index.startsWith(parent.index + ".") && d.index !== parent.index);
-    const isChild = (d) => items.some((p) => p !== d && /ДВ\.\d+$/.test(p.index) && d.index.startsWith(p.index + "."));
+    const byParent = new Map(), nested = new Set();
+    for (const item of items) {
+      for (let dot = item.index.indexOf("."); dot >= 0; dot = item.index.indexOf(".", dot+1)) {
+        const prefix = item.index.slice(0, dot);
+        if (!byParent.has(prefix)) byParent.set(prefix, []);
+        byParent.get(prefix).push(item);
+      }
+    }
+    for (const item of items) if (/ДВ\.\d+$/.test(item.index))
+      for (const option of byParent.get(item.index) || []) nested.add(option);
+    const children = parent => byParent.get(parent.index) || [];
+    const isChild = d => nested.has(d);
     const top = items.filter((d) => !isChild(d))
       .sort((a, b) => kindRank(a.kinds[0] || (children(a)[0]?.kinds[0]) || "") - kindRank(b.kinds[0] || (children(b)[0]?.kinds[0]) || "") || a.subject.localeCompare(b.subject, "ru"));
     const row = (d, sub) => `<div class="item cab-plain cab-tap${sub ? " cab-option" : ""}"${subjectAttrs(d.subject)}><span class="body"><span class="nm cab-wrap">${esc(d.subject)}</span>
@@ -886,8 +937,11 @@
   // служебные столбцы сервера: кто староста и кто вы — не показываем полями, а отмечаем
   const MARKS = new Set(["Староста", "Это вы"]);
   function people() {
+    const source = sections("group");
+    if (!source) return [];
+    if (groups.has(source)) return groups.get(source);
     const counts = new Map();
-    return (sections("group") || []).flatMap((s) => {
+    const result = source.flatMap((s) => {
       const name = Math.max(0, col(s, "ФИО"));
       const flag = (r, c) => col(s, c) >= 0 && /^да$/i.test(String(r[col(s, c)] || ""));
       return s.rows.filter((r) => r[name]).map((r) => ({
@@ -900,6 +954,8 @@
       counts.set(p.name, nth + 1);
       return { ...p, id: `p${shortId(nth ? `${p.name}#${nth}` : p.name)}` };
     });
+    groups.set(source, result);
+    return result;
   }
   const findPerson = (arg) => { const list = people(); return list.find((p) => p.id === arg) || (/^\d+$/.test(arg) ? list[+arg] : null); };
   function groupHTML() {
@@ -944,8 +1000,13 @@
   function ordersRows() {
     // id — из содержания приказа: раскрытый приказ остаётся раскрытым, даже если после обновления сверху добавился новый
     const seen = new Map();
-    return (sections("orders") || []).flatMap((s) => s.rows.map((r) => ({ date: r[col(s, "Дата")], number: r[col(s, "Номер приказа")], title: r[col(s, "Название")], text: r[col(s, "Содержание")] })))
+    const source = sections("orders");
+    if (!source) return [];
+    if (orders.has(source)) return orders.get(source);
+    const result = source.flatMap((s) => s.rows.map((r) => ({ date: r[col(s, "Дата")], number: r[col(s, "Номер приказа")], title: r[col(s, "Название")], text: r[col(s, "Содержание")] })))
       .map((r) => { const base = shortId([r.date, r.number, r.title, r.text].join("|")), n = seen.get(base) || 0; seen.set(base, n + 1); return { ...r, id: n ? `${base}-${n}` : base }; });
+    orders.set(source, result);
+    return result;
   }
   // Приказ: нажатие раскрывает полный текст и кнопку «Скопировать»
   function ordersHTML() {
@@ -1102,7 +1163,8 @@
   function drawWhenIdle() {
     homeDirty = true;
     if (!root?.isConnected) return;
-    if (!app().interacting?.()) { draw(); return; }
+    if (document.hidden) return;
+    if (!app().interacting?.() && !root.querySelector("[data-folding]")) { draw(); return; }
     clearTimeout(pendingDraw);
     pendingDraw = setTimeout(drawWhenIdle, 120);
   }
@@ -1202,6 +1264,7 @@
     try {
       const next = await getSnapshot(thisConnection, controller.signal, data ? dataTag : "");
       if (connection !== thisConnection || request !== controller) return;
+      lastVerified = Date.now();
       const hadError = loadError;
       loadError = "";
       if (!next.notModified && JSON.stringify(data) !== JSON.stringify(next.snapshot)) {
@@ -1223,7 +1286,7 @@
       if (redraw) draw(); else setStatus();
     } finally {
       clearTimeout(timer);
-      if (request === controller) request = null;
+      if (request === controller) { request = null; schedulePoll(); }
     }
   }
 
@@ -1439,9 +1502,16 @@
     return chips.indexOf(chip) >= on ? 1 : -1;
   }
   function slideAfterChips(dir) {
-    if (reduced()) return;
+    if (reduced() || !root.animate) return;
     const strip = root.querySelector(".cab-chips");
+    // Читаем геометрию один раз до запуска анимаций. Дальние блоки за экраном не требуют слоёв.
+    const visible = [];
     for (let el = strip?.nextElementSibling; el; el = el.nextElementSibling) {
+      const r = el.getBoundingClientRect();
+      if (r.top > innerHeight + 120) break;
+      if (r.bottom >= -120) visible.push(el);
+    }
+    for (const el of visible) {
       el.animate([{ opacity: 0, transform: `translateX(${dir * 28}px)` }, { opacity: 1, transform: "none" }],
         { duration: 280, easing: FOLD_EASE });
     }
@@ -1474,12 +1544,14 @@
       draw();
       load();
     } else if (act === "gradesem") {
+      if (el.getAttribute("aria-pressed") === "true") return;
       haptic("light");
       const dir = chipDirection(el);
       gradesSem = el.dataset.arg;
       draw();
       slideAfterChips(dir);
     } else if (act === "plansem") {
+      if (el.getAttribute("aria-pressed") === "true") return;
       haptic("light");
       const dir = chipDirection(el);
       planSem = +el.dataset.arg;
@@ -1557,7 +1629,7 @@
           !loadError && !reauthenticating && data.status !== "expired" && !root.querySelector("form, input, dialog")) {
         container.replaceChildren(root);
         setStatus();
-        load();
+        loadOnMount();
         return;
       }
       page = next;
@@ -1581,7 +1653,7 @@
         container.replaceChildren(root);
       }
       draw();
-      load();
+      loadOnMount();
     },
   };
   addEventListener("storage", (event) => {
@@ -1603,10 +1675,14 @@
     if (document.hidden || !connection || !root?.isConnected) return;
     pollTimer = setTimeout(() => {
       if (!document.hidden && root?.isConnected) load();
-    }, data?.status === "pending" ? 4000 : 60000);
+    }, data?.status === "pending" ? 4000 :
+      !request && lastVerified && !loadError ? Math.max(1000, Math.min(60000, 60000 - (Date.now() - lastVerified))) : 60000);
   }
   document.addEventListener("visibilitychange", () => {
     schedulePoll();
-    if (!document.hidden) load();
+    if (!document.hidden) {
+      if (homeDirty && root?.isConnected) drawWhenIdle();
+      load();
+    }
   });
 })();

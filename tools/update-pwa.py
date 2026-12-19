@@ -18,7 +18,8 @@ API = f"https://storage.yandexcloud.net/{BUCKET}/"
 REPO = "https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/"
 MIME = {"cabinet.js": "application/javascript; charset=utf-8", "index.html": "text/html; charset=utf-8", "sw.js": "application/javascript",
         "version.json": "application/json"}
-VERSION = "f0bed13c72f2"
+VERSION = "fd629db87668"
+UNIFIED_FIX = "f0bed13c72f2"
 UNIFIED = "c2fc0ba65534"
 MOTION = "0b30b73f80db"
 PRESS = "302b2526d146"
@@ -91,11 +92,18 @@ UNIFIED_HASH = {
     "version.json": "0ebe3fdf81d91f86c4af813ad7485c8a42bb4e1cde3f887b3ffeaae12c9708ad",
     "cabinet.js": "b9931a7e7ec7b7e3827a973e7bcf35b5b04d3178c8e29208d1164ed9c2e437a6"
 }
-HASH = {
+UNIFIED_FIX_HASH = {
     "index.html": "f0bed13c72f218ea63efd48504c9a9edb826a888e46bcf0cb0a467c593358c70",
     "sw.js": "927d7f1733e28aca5792a885005bb58623cbed25d2a3998e7ac575e6aff60753",
     "version.json": "9ee975679cc18602d7593f74596babd5f02b00d06f1cc86d7128889a027a9c88",
     "cabinet.js": "b9931a7e7ec7b7e3827a973e7bcf35b5b04d3178c8e29208d1164ed9c2e437a6"
+}
+
+HASH = {
+    "cabinet.js": "126e2106a16bdf798c3c494f3c91a20b7129ac744176ff4ebc681dcf988786f9",
+    "index.html": "b91b752bdf6dda57962536d91dd6fd0f19378062ccce1707749879f5427ccc15",
+    "sw.js": "a6b212b83ea996bb400f7ed5e5410b73cfef442119b5c1c3910caeb0940043d5",
+    "version.json": "4be1d3cbe910a5555e1d38f143140945fe270d766ad744f9c097b5e1bfac9c6c"
 }
 
 def digest(data):
@@ -178,13 +186,17 @@ def install(rev):
         (new/n).write_bytes(data)
         shutil.copy2(web/n, local/n)
         (cloud/n).write_bytes(website(n))
+    if (json.loads((new/"version.json").read_bytes()).get("v") != VERSION
+            or f'<meta name="app-ver" content="{VERSION}">' not in (new/"index.html").read_text("utf-8")
+            or not re.search(r'const CACHE = "shell-v[0-9]+-' + re.escape(VERSION) + r'"', (new/"sw.js").read_text("utf-8"))):
+        raise RuntimeError("Разные версии страницы, кэша и version.json")
     for folder in (local, cloud):
         version = json.loads((folder/"version.json").read_bytes())["v"]
         print(folder.name, version, flush=True)
-        if version not in (LEGACY_VERSION, PREVIOUS, INTERMEDIATE, LAST_VERSION, PRIOR, CARDS, TABS, PRESS, MOTION, UNIFIED, VERSION):
+        if version not in (LEGACY_VERSION, PREVIOUS, INTERMEDIATE, LAST_VERSION, PRIOR, CARDS, TABS, PRESS, MOTION, UNIFIED, UNIFIED_FIX, VERSION):
             raise RuntimeError("Другая версия, установка остановлена")
         for n in MIME:
-            if digest((folder/n).read_bytes()) not in (OLD[n], LEGACY[n], INTERMEDIATE_HASH[n], LAST_HASH[n], PRIOR_HASH[n], CARDS_HASH[n], TABS_HASH[n], PRESS_HASH[n], MOTION_HASH[n], UNIFIED_HASH[n], HASH[n]):
+            if digest((folder/n).read_bytes()) not in (OLD[n], LEGACY[n], INTERMEDIATE_HASH[n], LAST_HASH[n], PRIOR_HASH[n], CARDS_HASH[n], TABS_HASH[n], PRESS_HASH[n], MOTION_HASH[n], UNIFIED_HASH[n], UNIFIED_FIX_HASH[n], HASH[n]):
                 raise RuntimeError(f"Файл отличается от известных сборок: {folder.name}/{n}")
     done = []
     try:

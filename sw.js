@@ -1,7 +1,7 @@
 // Service worker расписания: приложение открывается с главного экрана даже без сети.
-// Страницу отдаём сразу из сохранённой копии и тихо обновляем её из сети. Иконки и шрифты — из кэша
-// с тихим обновлением. Расписание (data/*.json) не трогаем: офлайн-копию держит сама страница.
-const CACHE = "shell-v102-f0bed13c72f2";
+// HTML и файлы кабинета меняются вместе при установке сборки. Значки и шрифты
+// берём из кэша. Офлайн-копией расписания (data/*.json) управляет сама страница.
+const CACHE = "shell-v103-fd629db87668";
 const core = new Set(["./", "cabinet.css", "cabinet.js"]);
 let cacheTask;
 function shellCache() {
@@ -28,7 +28,14 @@ self.addEventListener("install", (event) => {
     const cache = await shellCache();
     if (!cache) throw new Error("Нет доступа к кэшу приложения");
     // Старая версия продолжает работать при сбое загрузки обязательных файлов.
-    await Promise.all([...core].map(path => cache.add(new Request(new URL(path, appURL), {cache:"reload"}))));
+    const requests = [...core].map(path => new Request(new URL(path, appURL), {cache:"reload"}));
+    const files = await Promise.all(requests.map(request => fetch(request)));
+    const build = CACHE.split("-").pop();
+    if (files.some(r => !r.ok || r.redirected || r.status === 206) ||
+        files.slice(1).some(r => /text\/html/i.test(r.headers.get("content-type") || "")) ||
+        !(await files[0].clone().text()).includes(`name="app-ver" content="${build}"`))
+      throw new Error("Сборка ещё не полностью доступна");
+    await Promise.all(files.map((file,i) => cache.put(requests[i], file)));
     const optional = SHELL.filter(path => !core.has(path));
     async function worker() {
       while (optional.length) {
@@ -57,7 +64,8 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== appURL.origin || req.headers.has("Authorization")) return;
   const page = req.mode === "navigate";
   if (page ? url.pathname !== appURL.pathname && url.pathname !== appIndex : !shellPaths.has(url.pathname)) return;
-  const key = page ? appURL.href : req;
+  // Одна запись для значка или шрифта независимо от параметров ссылки.
+  const key = page ? appURL.href : /[.](woff2|png)$/i.test(url.pathname) ? url.origin + url.pathname : req;
   // Регистрируем время жизни задачи синхронно. Ответ при промахе не ждёт записи на диск.
   const task = resolveShell(req, key, page);
   event.respondWith(task.then(t => t.response));
@@ -69,8 +77,9 @@ async function resolveShell(req, key, page) {
   const cache = await shellCache();
   const hit = cache && await cache.match(key).catch(() => null);
   const url = new URL(req.url);
-  // Шрифты и значки загружаются заново при установке каждой версии.
-  if (hit && !page && /[.](woff2|png)$/i.test(url.pathname))
+  // HTML и кабинет обновляются согласованно при установке sw.js.
+  // Во время обычного запуска повторные запросы этих файлов не нужны.
+  if (hit && (page || core.has(url.pathname.slice(appURL.pathname.length)) || /[.](woff2|png)$/i.test(url.pathname)))
     return { response: hit };
   if (hit && refreshing.has(req.url)) return { response: hit, saved: refreshing.get(req.url) };
   const network = fetch(req, { cache: "no-cache" });

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="0d4295cf0be7">
+<meta name="app-ver" content="fd629db87668">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -457,6 +457,9 @@ h1 { margin: 6px 0 0;  font-weight: 700; letter-spacing: -.02em; line-height: 1.
 .ncard.open .nhead .chev svg { transform: rotate(-90deg); }
 .nfold { overflow: hidden; }   /* содержимое выезжает сверху — не заезжает на шапку */
 .nfold[hidden] { display: none; }
+/* Форма сохраняет собственную раскладку, контур и тень остаются у .ncard. */
+.ncard[data-folding] .nin { contain: layout; }
+.ncard[data-folding] { overflow-anchor: none; }
 .nfold .srow:first-child { border-top: 1px solid var(--sep); }
 .nfold .nstatus { margin: 0; padding: 4px 16px 14px; }
 .nfold .selrow + .srow, .nfold .srow + .srow { border-top: 1px solid var(--sep); }
@@ -485,7 +488,7 @@ html.ptr-hold #app { will-change: transform; }
 .under *, .under *::before, .under *::after { animation: none !important; transition: none !important; }
 .under-dim { position: fixed; inset: 0; z-index: 2; pointer-events: none; background: rgba(0, 0, 0, .14); }
 html[data-theme="dark"] .under-dim { background: rgba(0, 0, 0, .42); }
-html.nav-anim #app, html.nav-anim .tabs { pointer-events: none; }   /* пока экран едет — нажатия не ловим */
+html.nav-anim #app, html.swiping .tabs, html.swiping .navbar { pointer-events: none; }   /* пока экран едет — нажатия не ловим */
 /* Экран — отдельный слой видеокарты только во время перехода и жестов (в покое — 30–36 МБ, и каждое
    нажатие пересобирало его: склейка кадра 25–40 мс). Слой заводится заранее: при касании у края (жест «назад»)
    и за два кадра до начала движения (navRun). */
@@ -2153,6 +2156,7 @@ window.__appStart = () => {
     }
   }
   let lastMarkup = "", tabFade = null, cabinetRevision = 0;
+  let scheduleExpiry = 0;
   function saveTab() {
     if (stack.length) return;
     tabNodes.delete(view);
@@ -2164,6 +2168,8 @@ window.__appStart = () => {
       tabNodes.set(view, { nodes:[...app.childNodes], pg, bar, data:c.data, index, changes,
         revision:cabinetRevision, stale:staleHTML(), owner:roomOwner(), offline:!!c.data._offline, width:innerWidth, sig:liveSig,
         opened:[...opened], day:curIndex(pg), savedAt:Date.now() });
+      clearTimeout(scheduleExpiry);
+      scheduleExpiry = setTimeout(() => tabNodes.delete("schedule"), 60001);
     } else if ((view === "teachers" && app.querySelector("#tlists")) ||
                (view === "settings" && !app.querySelector("[data-folding]") && app.querySelector("#ncard") &&
                 !app.querySelector("input[type=password], [role=alert], .nstatus:not(:empty)"))) {
@@ -2180,6 +2186,7 @@ window.__appStart = () => {
     } else app.innerHTML = html;
   }
   function restoreSchedule(data, p) {
+    clearTimeout(scheduleExpiry);
     const saved = tabNodes.get("schedule");
     tabNodes.delete("schedule");
     const miss = reason => { countRestore(false, reason); return false; };
@@ -2880,14 +2887,19 @@ window.__appStart = () => {
   // экран преподавателя тогда открывается сразу готовым, без мелькания заготовки
   let prefetched = false;
   function prefetchTeachers() {
-    if (prefetched || !index || !Array.isArray(index.teachers) || navigator.onLine === false) return;
+    if (prefetched || document.hidden || !index || !Array.isArray(index.teachers) || navigator.onLine === false) return;
     const c = navigator.connection;
     if (c && (c.saveData || /2g/.test(c.effectiveType || ""))) return;
     prefetched = true;
+    const sourceIndex = index;
     const ids = roster.map((t) => t.id).filter((id) => /^t\d{1,3}$/.test(id) && !mem[id]);
     let i = 0;
     const next = () => {
-      if (i >= ids.length || document.hidden) { if (i < ids.length) prefetched = false; return; }
+      if (index !== sourceIndex) return;
+      if (i >= ids.length || document.hidden || navigator.onLine === false) {
+        if (i < ids.length) prefetched = false;
+        return;
+      }
       if (scrolling || pagerTouch || navBusy || pgAnim || busyFrames() || performance.now() - lastMotion < 420) {
         setTimeout(next, 300);
         return;
@@ -2977,6 +2989,7 @@ window.__appStart = () => {
           && rows.every(r => Array.isArray(r) && r.length === 2 && r.every(x => typeof x === "string"))));
       } catch { termHistory = new Map(); }
     }
+    searchWordCache.clear();
     const people = Array.isArray(index.teachers) ? index.teachers : [];
     // Справочник бота общий для всей группы, работает и на новом устройстве.
     const shared = index.teacherDirectory === 1;
@@ -3085,6 +3098,7 @@ window.__appStart = () => {
   // Основу не трогаем до завершения перехода. Поверх проявляем уже декодированное изображение.
   let bdBase = "", bdRequest = 0, bdFade = null;
   const bdLayers = new Set();
+  let pendingFade = null;
   function commitBackdrop(url) {
     if (!url || url === bdBase) return;
     bdBase = url;
@@ -3102,6 +3116,8 @@ window.__appStart = () => {
     }
   }
   function clearBackdropFades() {
+    if (pendingFade?.key === bdKey) bdUrl = pendingFade.url;
+    pendingFade = null;
     bdFade = null;
     commitBackdrop(bdUrl);
     dropBackdropLayers(bdLayers);
@@ -3112,11 +3128,16 @@ window.__appStart = () => {
     commitBackdrop(bdUrl);
     // Подложка должна успеть отрисоваться до удаления непрозрачного верхнего слоя.
     const done = [...bdLayers];
-    requestAnimationFrame(() => requestAnimationFrame(() => dropBackdropLayers(done)));
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      dropBackdropLayers(done);
+      if (pendingFade && !bdFade && pendingFade.key === bdKey) showBackdrop(bdKey, pendingFade.url);
+    }));
   }
   async function showBackdrop(key, url) {
+    if (key !== bdKey) return;
+    pendingFade = null;
     const request = ++bdRequest;
-    if (key !== bdKey || url === bdUrl) return;
+    if (url === bdUrl) return;
     if (diagnosticOff.has("background")) { bdKey = ""; return; }
     if (!bdUrl || document.hidden || navRM() || !document.body.animate) {
       bdUrl = url;
@@ -3130,6 +3151,8 @@ window.__appStart = () => {
       catch { clearBackdropFades(); }
       return;
     }
+    // При быстрой смене тем держим максимум три перехода и последнюю цель.
+    if (bdLayers.size >= 3) { pendingFade = {key, url}; return; }
     const image = new Image();
     image.src = url;
     try { await image.decode(); } catch {}
@@ -3227,6 +3250,7 @@ window.__appStart = () => {
       if (!palette) {
         palette = timing ? timed("Фон · чтение цветов", readBackdropPalette) : readBackdropPalette();
         if (!palette) { bdKey = ""; return; }
+        if (backdropPalettes.size >= 12) backdropPalettes.delete(backdropPalettes.keys().next().value);
         backdropPalettes.set(paletteKey, palette);
       }
       const {A,B,C,BG,op} = palette;
@@ -3249,6 +3273,7 @@ window.__appStart = () => {
       const x = cv.getContext("2d");
       x.fillStyle = `rgb(${BG[0]},${BG[1]},${BG[2]})`; x.fillRect(0, 0, cw, ch);
       x.globalAlpha = op; x.drawImage(off, 0, 0);
+      off.width = off.height = 0;
       const apply = (url) => {
         pendingBackgrounds.delete(key);
         if (!url) { if (key === bdKey) bdKey = ""; return; }
@@ -3322,12 +3347,13 @@ window.__appStart = () => {
     });
     const tab = view === "teacher" ? "teachers" : view === "notif" ? "schedule" : view === "stats" ? "settings" : view;
     const i = tabIndex.get(tab) ?? -1;
+    // При быстром переключении снять текущую форму до изменения классов подписей.
+    syncLens(i);
     if (i !== activeTabIndex) {
       tabs[activeTabIndex]?.classList.remove("on");
       tabs[i]?.classList.add("on");
       activeTabIndex = i;
     }
-    syncLens(i);
   }
   // Системная «назад» (Android, жест браузера): пока открыт вложенный экран или окно, в истории
   // браузера лежит одна запись-заглушка. «Назад» снимает её — а мы закрываем окно или возвращаем экран,
@@ -3508,11 +3534,17 @@ window.__appStart = () => {
   // Одинаковая кривая для обеих сторон перехода. Умеренный старт и мягкая остановка.
   const NAV_EASE = "cubic-bezier(.27,.38,.28,1)";
   // При возврате в кабинет плавно передаём изображение от снимка к живому стеклу.
+  let fadingSnapshot = null;
   function releaseSnapshot(layer, returning) {
-    const remove = () => { layer.firstChild?.remove(); layer.remove(); };
+    const remove = () => {
+      if (fadingSnapshot === layer) fadingSnapshot = null;
+      layer.firstChild?.remove(); layer.remove();
+    };
     if (!returning || !layer.querySelector(".cab-hero") || !layer.animate || navRM() || document.hidden) {
       remove(); return;
     }
+    fadingSnapshot?.remove();
+    fadingSnapshot = layer;
     layer.style.zIndex = "4";
     const fade = layer.animate([{opacity:1},{opacity:0}], {duration:125, easing:"ease-out", fill:"forwards"});
     fade.finished.then(remove, remove);
@@ -3525,6 +3557,7 @@ window.__appStart = () => {
     if (strip?.__scrollX) strip.scrollLeft = strip.__scrollX;
   }
   function navLayers(entry) {
+    fadingSnapshot?.remove();
     perfAct("переход");
     const w = app.getBoundingClientRect().width || innerWidth;
     ROOT.classList.add("swiping", "nav-anim");
@@ -3572,9 +3605,27 @@ window.__appStart = () => {
     });
   }
 
+  // Свайп и кнопка используют одну блокировку. Из внешних событий
+  // (например, push) после перехода выполняем только последнее.
+  let pendingNav = null, returningNow = false;
+  function endNavigation() {
+    navBusy = returningNow = false;
+    const next = pendingNav, backFirst = backQueued;
+    pendingNav = null;
+    backQueued = false;
+    if (next) go(...next);
+    else if (backFirst && stack.length) goBack();
+  }
   function go(v, t, push) {
+    if (navBusy) {
+      if (!returningNow && v === view && (!t || t === target)) return;
+      pendingNav = [v,t,push];
+      backQueued = false;
+      return;
+    }
     backQueued = false;
     const anim = push && navReady && !navBusy && !navRM() && !document.hidden;
+    fadingSnapshot?.remove();
     tabFade?.cancel();
     // Снимок нужен для движения, а живые узлы — для возврата после него.
     const entry = push ? { view, target, y: window.scrollY, snap: snapshot() } : null;
@@ -3590,7 +3641,7 @@ window.__appStart = () => {
     const tabEnd = lensStart + lensDuration;
     noteMotion();
     if (v === "schedule") setTimeout(showInstallBar, 600); else hideInstallBar(false);   // плашка — только на расписании
-    if (!anim) {
+    if (!anim || !entry?.snap) {
       const ready = render(), token = renderToken;
       const y = !push && !focusTarget ? tabScroll.get(v) || 0 : 0;
       Promise.resolve(ready).then(() => {
@@ -3609,28 +3660,30 @@ window.__appStart = () => {
     navBusy = true;
     const L = navLayers(stack[stack.length - 1]);
     L.set(1);
-    const r = render();
+    let r;
+    try { r = render(); }
+    catch (error) { L.clear(); endNavigation(); throw error; }
     window.scrollTo(0, 0);
     Promise.race([Promise.resolve(r).catch(() => {}), new Promise((res) => setTimeout(res, 450))])
       .then(() => navRun(L, 1, 0, 425, () => {
-        L.clear(); navBusy = false;
-        // «назад» нажали, пока экран ещё выезжал (или грузился) — возвращаемся тем же плавным сдвигом, когда он доехал.
-        // Раньше прошлый экран появлялся сразу, посреди выезда, и его карточки прыгали
-        if (backQueued) { backQueued = false; requestAnimationFrame(() => goBack()); }
+        L.clear(); endNavigation();
       }));
   }
   // «Назад» кнопкой (в приложении или в Telegram): тот же сдвиг, что и у жеста
   function goBack() {
     const prev = stack[stack.length - 1];
-    if (navBusy && prev && prev.snap && !navRM() && !document.hidden) { backQueued = true; return; }
-    if (!prev || !prev.snap || navBusy || navRM() || document.hidden) return back();
-    navBusy = true;
+    if (navBusy) {
+      if (!returningNow && prev) { backQueued = true; pendingNav = null; }
+      return;
+    }
+    if (!prev || !prev.snap || navRM() || document.hidden) return back();
+    navBusy = returningNow = true;
     haptic("light");
     const L = navLayers(prev);
     L.set(0);
     navRun(L, 0, 1, 375, () => {
       // настоящий прошлый экран рисуем, пока его закрывает снимок, и только потом убираем снимок
-      Promise.resolve(back(true)).catch(() => {}).then(() => requestAnimationFrame(() => { L.clear(true); navBusy = false; }));
+      Promise.resolve().then(() => back(true)).catch(() => {}).then(() => requestAnimationFrame(() => { L.clear(true); endNavigation(); }));
     });
   }
   function back(instant) {
@@ -3644,7 +3697,10 @@ window.__appStart = () => {
     syncBack();
     syncTabs();
     // возвращаемся туда же, где были на прошлом экране
-    return Promise.resolve(render()).then(() => { if (prev.y) window.scrollTo(0, prev.y); });
+    const ready = render(), token = renderToken;
+    return Promise.resolve(ready).then(() => {
+      if (token === renderToken) window.scrollTo({top:prev.y || 0, behavior:"instant"});
+    });
   }
 
   function pickDefault(data) {
@@ -4055,6 +4111,7 @@ window.__appStart = () => {
     return measureScreen ? measureScreen(drawScreen) : drawScreen();
   }
   function drawScreen() {
+    ncOpenW = null;
     const token = ++renderToken;
     if (view !== "schedule" && view !== "teacher" && pagerGeo) {
       resetPagerMotion();
@@ -4076,7 +4133,7 @@ window.__appStart = () => {
   window.sodp = {
     foldPanel, foldOptions, reverseFold,
     get measureCabinet() { return timing ? fn => timed("Кабинет · разметка и список", fn) : null; },
-    interacting: () => !document.hidden && (busyFrames() || navBusy || performance.now() - lastMotion < 200),
+    interacting: () => motionActive() || busyFrames(),
     go: (v, t, push) => go(v, t, push), back: () => goBack(), haptic, hue, initials, fmtAgo, inTG, toast: (text) => toast(text),
     // Уведомления о кабинете идут через бота: метка из личного ключа (сам ключ кабинету не передаём) и канал бота
     notifyLabel: async () => (nkey && window.crypto && crypto.subtle ? hmacRaw(Uint8Array.from(nkey.match(/../g).map((h) => parseInt(h, 16))), utf8("cabinet")) : ""),
@@ -4720,7 +4777,7 @@ window.__appStart = () => {
     end(d, info) {
       if (!info.claimed) return;
       ncClickBlock = Date.now();
-      if (info.cancelled) { ncSet(d.w, d.x < -NC_STAY ? -NC_OPEN : 0, true, d.width); if (d.x < -NC_STAY) ncOpenW = d.w; return; }
+      if (info.cancelled) { ncSet(d.w, d.x < -NC_STAY ? -NC_OPEN : 0, true, d.width); ncOpenW = d.x < -NC_STAY ? d.w : null; return; }
       // решаем по месту, где отпустили. Взведено (дотянул больше чем на треть) — удаляем, даже если палец
       // при отпускании чуть дёрнулся назад. Передумать — отвести палец назад до отпускания.
       const vx = info.vx, back = vx > 1.2;
@@ -4836,7 +4893,11 @@ window.__appStart = () => {
     noteMotion();
     const active = folds.get(root);
     if (active) { active.to(open); return; }
-    const settle = show => { body.hidden = !show; head.style.transformOrigin = ""; };
+    const settle = show => {
+      body.hidden = !show;
+      head.style.transformOrigin = "";
+      if (arrow) arrow.style.transition = "";
+    };
     if (navRM() || !root.animate) { settle(open); return; }
     folds.get(body.querySelector("#nminrow"))?.finish();
     body.hidden = false;
@@ -4885,7 +4946,11 @@ window.__appStart = () => {
     if (navRM() || !el.animate) { settle(open); return; }
     settle(true);
     el.style.overflow = "hidden";
-    const full = el.offsetHeight, min = head ? head.offsetHeight : 0;
+    const full = el.offsetHeight;
+    // У summary могут быть собственные отступы, а у details — рамка.
+    const css = head && getComputedStyle(el);
+    const min = head ? head.offsetHeight + ["paddingTop","paddingBottom","borderTopWidth","borderBottomWidth"]
+      .reduce((n,k) => n + (parseFloat(css[k]) || 0), 0) : 0;
     const small = {height:min+"px"}, large = {height:full+"px"};
     if (!head) {
       Object.assign(small,{opacity:0,paddingBottom:"0px"});
@@ -5547,9 +5612,25 @@ window.__appStart = () => {
     const pr = v.play();
     if (pr && pr.then) pr.then(() => box && box.classList.remove("tap")).catch(() => box && box.classList.add("tap"));   // автозапуск запрещён (режим энергосбережения) — покажем ▶
   }
+  const watchedVideos = new Set();
+  function pruneVideos() {
+    for (const v of watchedVideos) {
+      if (v.isConnected) continue;
+      vio?.unobserve(v);
+      v.removeEventListener("timeupdate", onVideoTime);
+      v.pause();
+      if (v.hasAttribute("src")) { v.removeAttribute("src"); v.load(); }
+      delete v.dataset.hooked;
+      watchedVideos.delete(v);
+    }
+  }
+  function onVideoTime(e) { syncSteps(e.currentTarget); }
+  onAppDom(records => {
+    if (watchedVideos.size && records.some(r => r.removedNodes.length)) pruneVideos();
+  });
   const vio = "IntersectionObserver" in window ? new IntersectionObserver((list) => {
     for (const e of list) {
-      if (e.isIntersecting && e.intersectionRatio >= 0.35) playVid(e.target);
+      if (e.target.isConnected && e.isIntersecting && e.intersectionRatio >= 0.35) playVid(e.target);
       else if (!e.target.paused) e.target.pause();
     }
   }, { threshold: [0, 0.35] }) : null;
@@ -5562,9 +5643,11 @@ window.__appStart = () => {
     lis.forEach((li, i) => li.classList.toggle("on", i === cur));
   }
   function hookVideos(root) {
+    pruneVideos();
     for (const v of root.querySelectorAll ? root.querySelectorAll("video[data-src]:not([data-hooked])") : []) {
       v.dataset.hooked = "1";
-      v.addEventListener("timeupdate", () => syncSteps(v));
+      watchedVideos.add(v);
+      v.addEventListener("timeupdate", onVideoTime);
       if (vio) vio.observe(v); else playVid(v);
     }
   }
@@ -5743,6 +5826,7 @@ window.__appStart = () => {
       if (focus) { document.removeEventListener("keydown", focus.keyboard, true); sheetFocus.delete(wrap); sheetsOpen = Math.max(0, sheetsOpen - 1); setTimeout(syncHistory, 0); }
       const restoreFocus = wrap.contains(document.activeElement);
       wrap.remove();
+      pruneVideos();
       if (restoreFocus && focus) {
         const opener = focus.opener !== document.body && focus.opener?.isConnected ? focus.opener : document.querySelector(".tab.on");
         opener?.focus({ preventScroll: true });
@@ -5864,8 +5948,10 @@ window.__appStart = () => {
       row.classList.toggle("en-off", hide);
     }
     if (!animate && updates.length) {
-      void updates[0][0].offsetWidth;
-      for (const [row] of updates) row.classList.remove("quiet");
+      // Дать браузеру нарисовать метки без принудительной второй раскладки.
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        for (const [row] of updates) row.classList.remove("quiet");
+      }));
     }
   }
 
@@ -5920,6 +6006,9 @@ window.__appStart = () => {
     const id = view === "teacher" ? target : "g";
     const data = mem[id];
     if (!data || !pos[id] || !data.weeks[pos[id].w]) return;
+    // В другом дне после проверки полуночи нечего пересчитывать по таймеру.
+    if (!restoredModel && addDays(data.weeks[pos[id].w].monday, pos[id].d) !== samaraNow().date &&
+        liveSig.split("|", 2)[1] === samaraNow().date) return;
     const m = restoredModel?.sig ? restoredModel : dayModel(data, pos[id].w, pos[id].d, view === "teacher");
     const pg = pagerEl(), page = currentPage(pg);
     if (m.sig !== liveSig) {
@@ -6116,7 +6205,7 @@ window.__appStart = () => {
   function syncBar() {
     const bar = barEl && barEl.parentNode === app ? barEl : app.querySelector(":scope > div.sbar");
     // на других вкладках шапки недели нет — затемнение под часами снимаем, иначе оставалась чёрная полоса сверху
-    if (!bar || !bar.isConnected) { barEl = null; if (veil) veil.classList.remove("dim"); return; }
+    if (!bar || !bar.isConnected) { barSmall = false; barEl = null; if (veil) veil.classList.remove("dim"); return; }
     const y = window.scrollY;
     if (!barSmall && y > 56) barSmall = true;
     else if (barSmall && y < 8) barSmall = false;
@@ -6179,7 +6268,7 @@ window.__appStart = () => {
   // появляются или меняются карточки сессии. Перерисовываем, только если расписание на экране и ничего не едет.
   let cabinetPaintTimer = 0;
   function motionActive() {
-    return scrolling || pagerTouch || navBusy || pgAnim || ROOT.classList.contains("swiping") ||
+    return scrolling || pagerTouch || navBusy || pgAnim || Gesture.busy() || ROOT.classList.contains("swiping") ||
       performance.now() - lastMotion < 420;
   }
   function applyCabinetChange() {
@@ -6199,7 +6288,7 @@ window.__appStart = () => {
     const el = ev.target.closest("[data-act]");
     if (!el || !app.contains(el)) return;
     const act = el.dataset.act;
-    if (navBusy && (act === "teacher" || act === "notif" || act === "back" || act === "exam")) return;   // экран ещё едет — второй тап не считаем
+    if (navBusy) return;   // экран ещё едет — второй тап не считаем
     const id = view === "teacher" ? target : "g";
 
     if (act === "day") {
@@ -6418,8 +6507,8 @@ window.__appStart = () => {
     const data = mem.g;
     if (!data || !data.weeks || !data.weeks.length) return;
     const def = pickDefault(data), p = pos.g;
-    window.scrollTo({ top: 0, behavior: "smooth" });
-    if (p && p.w === def.w && p.d === def.d) return;   // уже сегодня — просто наверх
+    window.scrollTo({ top: 0, behavior: REDUCED ? "auto" : "smooth" });
+    if (!pgAnim && p && p.w === def.w && p.d === def.d) return;   // уже сегодня — просто наверх
     if (!p) { pos.g = def; render(); return; }
     moveTo(def);   // рядом — плавная прокрутка ленты, далеко — сдвиг страницы
   }
@@ -6475,7 +6564,7 @@ window.__appStart = () => {
       }
       // тихая проверка после быстрого запуска: всё то же самое — экран не трогаем совсем
       const same = (a, b) => { try { return JSON.stringify(a) === JSON.stringify(b); } catch (e) { return false; } };
-      if (quiet && same(g, mem.g) && same(i, index) && same(ch, changes)) {
+      if ((quiet || !force) && loadedDate === samaraNow().date && same(g, mem.g) && same(i, index) && same(ch, changes)) {
         if (rosterSource !== rawGroup || rosterIndex !== index || rosterRev !== cabinetRevision ||
             rosterDay !== samaraNow().date || !same(schedule, rawGroup)) updateRoster(schedule);
         meta = mt; loadedAt = Date.now(); loadedDate = samaraNow().date;
@@ -6490,6 +6579,10 @@ window.__appStart = () => {
       }
       for (const k of Object.keys(mem)) delete mem[k];
       index = i; meta = mt; changes = ch; mem.g = g;
+      prefetched = false;
+      tabNodes.delete("schedule");
+      tabNodes.delete("teachers");
+      setTimeout(prefetchTeachers, 800);
       updateRoster(schedule);
       loadedAt = Date.now(); loadedDate = samaraNow().date;
       opened.clear();
@@ -6508,7 +6601,7 @@ window.__appStart = () => {
   // Меняем только эту карточку и плавно тянем её высоту — остальной экран не перерисовываем
   // У строки две версии содержимого. Время и шкала не заменяются при нажатии.
   const cardStates = new WeakMap(), cardMetrics = new WeakMap();
-  const cardSign = (it, expanded) => [expanded, it.key, it.statusText, it.room, it.room0, it.col, roomOwner()].join("|");
+  const cardSign = (it, expanded) => [expanded, it.key, it.st, it.statusText, it.room, it.room0, it.col, it.subject, it.extra, it.teacher?.id, it.ctl?.text, roomOwner()].join("|");
   function alternateBody(row, it, teacher, expanded) {
     return timing ? timed("Карточка · подготовка содержимого", alternateBodyImpl, row, it, teacher, expanded) : alternateBodyImpl(row, it, teacher, expanded);
   }
@@ -7114,9 +7207,9 @@ window.__appStart = () => {
   }) : null;
   function pagerW(pg) {
     let w = pagerWidths.get(pg);
-    if (w === undefined) {
+    if (!w) {
       w = pg.clientWidth;
-      pagerWidths.set(pg, w);
+      if (w > 0) pagerWidths.set(pg, w);
       if (pagerSizes) pagerSizes.observe(pg);
     }
     return w || 1;
@@ -7319,11 +7412,15 @@ window.__appStart = () => {
       if (pg?.__timeline) unlinkPill(pg, pg.scrollLeft / pagerW(pg));
       preparePagerLayers(pg);
       pagerTouch = false;
+      caught = tapGoal = fingerAt = null;
+      if (pg) { pg.__cardTap = null; clearPass(pg); }
       swipeTrace?.cancel();
       return;
     }
     const pg = pagerEl();
-    if (pg) pagerFillLater(pg);
+    if (pg && scrolling) armSettle(pg, 0);
+    else if (pg) pagerFillLater(pg);
+    if (!prefetched) prefetchTeachers();
   });
   function pagerFillLater(pg) {
     clearTimeout(fillTimer);
@@ -7427,7 +7524,14 @@ window.__appStart = () => {
     const up = (e) => {
       if (e.touches && e.touches.length) return;
       const k = caught;
-      if (!k || fingerMoved || pg !== pagerEl()) return;
+      if (pg !== pagerEl()) return;
+      if (e.type === "touchcancel") {
+        caught = tapGoal = fingerAt = pg.__cardTap = null;
+        clearPass(pg);
+        if (scrolling) armSettle(pg, SNAP_WAIT);
+        return;
+      }
+      if (!k || fingerMoved) return;
       caught = null;
       tapGoal = k.t;
       requestAnimationFrame(() => {
@@ -7437,6 +7541,7 @@ window.__appStart = () => {
       });
     };
     pg.addEventListener("touchend", up, { passive: true });
+    pg.addEventListener("touchcancel", up, { passive: true });
     pg.addEventListener("touchmove", (e) => {
       const t = e.touches && e.touches[0];
       if (!caught || !t || !fingerAt) return;
@@ -7987,7 +8092,8 @@ window.__appStart = () => {
       syncLens(activeTabIndex);
     }
     bar.addEventListener("pointerdown", e => {
-      if (navBusy || !e.isPrimary || e.button !== 0 || navRM()) return;
+      if (!e.isPrimary) { restore(); return; }
+      if (navBusy || e.button !== 0 || navRM()) return;
       const button = e.target.closest?.("button[data-tab]");
       const i = button && tabIndex.get(button.dataset.tab);
       if (i == null || button.disabled) return;
@@ -8000,10 +8106,13 @@ window.__appStart = () => {
     }, {capture:true, passive:true});
     window.addEventListener("pointerup", e => {
       if (pointer !== e.pointerId) return;
-      // При отпускании вне кнопки click может не прийти.
+      // Отпускание за пределами панели не должно оставлять ложную подсветку.
+      if (!bar.contains(e.target)) { restore(); return; }
       fallback = setTimeout(restore, 100);
     }, {capture:true, passive:true});
+    // Клик по пустому месту или по отключённой кнопке не меняет вкладку.
     bar.addEventListener("click", restore);
+    window.addEventListener("pagehide", restore);
     window.addEventListener("blur", restore);
     document.addEventListener("visibilitychange", restore);
   }
@@ -8484,7 +8593,14 @@ window.__appStart = () => {
     loadAdminStats().then((st) => {
       // по кнопке «Открыть статистику» из бота: экран открывается поверх «Настроек», «Назад» ведёт туда
       if (st && QS.get("open") === "stats" && view === "schedule" && !navBusy) { go("settings"); go("stats", null, true); }
-      else if (st && view === "settings") render();
+      else if (st && view === "settings") {
+        const refresh = () => {
+          if (view !== "settings") return;
+          if (motionActive() || app.querySelector("[data-folding]")) { setTimeout(refresh, 150); return; }
+          render();
+        };
+        refresh();
+      }
     });
     setTimeout(() => { navReady = true; }, 0);
     setTimeout(prefetchTeachers, 3000);
@@ -8552,6 +8668,30 @@ window.__appStart = () => {
     versionRequest = readAppVersion(force).finally(() => { versionRequest = null; });
     return versionRequest;
   }
+  async function readyForVersion(version) {
+    const sw = navigator.serviceWorker;
+    if (!sw?.controller) return true;
+    const reg = await sw.getRegistration();
+    if (!reg) return false;
+    const installed = async () => {
+      if (!window.caches) return false;
+      const name = (await caches.keys()).find(k => k.startsWith("shell-") && k.endsWith("-" + version));
+      if (!name || reg.installing || reg.waiting || reg.active?.state !== "activated") return false;
+      const cache = await caches.open(name);
+      const required = await Promise.all(["./","cabinet.js","cabinet.css"].map(path => cache.match(path)));
+      return required.every(r => r?.ok) &&
+        (await required[0].text()).includes(`name="app-ver" content="${version}"`);
+    };
+    if (await installed()) return true;
+    await reg.update();
+    // Не удаляем рабочую копию при обрыве связи или медленной установке.
+    for (let attempt=0; attempt<24; attempt++) {
+      if (document.hidden) return false;
+      if (await installed()) return true;
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+    return false;
+  }
   async function readAppVersion(force) {
     if (!APP_VER || linkBusy || (!force && Date.now() - verCheckedAt < 2 * 60e3)) return false;
     verCheckedAt = Date.now();
@@ -8563,20 +8703,18 @@ window.__appStart = () => {
         const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store", signal: ctrl?.signal });
         j = r.ok ? await r.json() : null;
       } finally { clearTimeout(timer); }
-      if (!j || !j.v || j.v === APP_VER) return false;
-      let tried = "";
-      try { tried = sessionStorage.getItem("verTried") || ""; sessionStorage.setItem("verTried", j.v); } catch (e) { /* без хранилища */ }
-      if (tried === j.v) return false;
-      try { sessionStorage.setItem("verView", JSON.stringify({ view, target })); } catch (e) { /* без хранилища */ }
-      // сохранённая страница устарела — убираем её, чтобы перезагрузка взяла новую из сети
+      if (!/^[a-f0-9]{12}$/i.test(j?.v || "") || j.v === APP_VER) return false;
+      try { if (sessionStorage.getItem("verTried") === j.v) return false; } catch {}
+      if (!await readyForVersion(j.v)) { verCheckedAt = 0; return false; }
+      // Перезагрузка не прерывает жест, раскрытие и ввод в форме.
+      while (!document.hidden && motionActive()) await new Promise(resolve => setTimeout(resolve, 180));
+      if (document.hidden || linkBusy || sheetsOpen || document.querySelector("dialog[open], input:focus, textarea:focus, input[type=password]")) {
+        verCheckedAt = 0; return false;
+      }
       try {
-        if (window.caches) for (const k of await caches.keys()) {
-          if (!k.startsWith("shell-")) continue;
-          const c = await caches.open(k);
-          await Promise.all(["./", "index.html", "cabinet.js", "cabinet.css", "telegram-web-app.js"].map(
-            (path) => c.delete(path, { ignoreSearch: true })));
-        }
-      } catch (e) { /* без кэша — просто перезагрузка */ }
+        sessionStorage.setItem("verTried", j.v);
+        sessionStorage.setItem("verView", JSON.stringify({ view, target }));
+      } catch {}
       location.reload();
       return true;
     } catch (e) { return false; }
@@ -8699,6 +8837,7 @@ window.__appStart = () => {
     let swipeWidth = 1;
     const unlockPager = () => { if (lockedPager) { lockedPager.style.overflowX = ""; lockedPager = null; } };
     function begin() {
+      fadingSnapshot?.remove();
       perfAct("свайп назад");
       ROOT.classList.add("swiping");
       const e = stack[stack.length - 1];
@@ -8729,8 +8868,8 @@ window.__appStart = () => {
       // общая физика доезда (fling): экран продолжает движение со скоростью пальца и мягко встаёт
       const f = fling((to - p0) * w, vx, { full: w, tMin: 140, tMax: 330 });
       const finish = () => {
-        if (!goBack) { cleanup(); animating = false; return; }
-        Promise.resolve(back(true)).catch(() => {}).then(() => requestAnimationFrame(() => { cleanup(true); animating = false; }));
+        if (!goBack) { cleanup(); animating = false; endNavigation(); return; }
+        Promise.resolve().then(() => back(true)).catch(() => {}).then(() => requestAnimationFrame(() => { cleanup(true); animating = false; endNavigation(); }));
       };
       if (REDUCED || !app.animate || Math.abs(p0 - to) < .001) {
         setP(to); finish(); return;
@@ -8744,7 +8883,7 @@ window.__appStart = () => {
       name: "назад от края",
       prio: 10,
       start(p) {
-        if (animating || !stack.length || p.x > 24 || document.querySelector(".isheet")
+        if (navBusy || animating || !stack[stack.length-1]?.snap || p.x > 24 || document.querySelector(".isheet")
           || ROOT.classList.contains("ptr-busy") || ROOT.classList.contains("nav-anim")) return null;
         dx = 0; mode = 0; vx = 0;
         return { sx: p.x, pg: p.target.closest?.("[data-pager]") };
@@ -8758,6 +8897,7 @@ window.__appStart = () => {
         swipeWidth = app.getBoundingClientRect().width || innerWidth || 1;
         if (st.pg) { lockedPager = st.pg; st.pg.style.overflowX = "hidden"; }
         mode = 1;
+        navBusy = returningNow = true;
         if (!under) { begin(); setP(0); }
       },
       move(st, p) { dx = p.x - st.sx; setP(Math.min(1, Math.max(0, dx) / swipeWidth)); },
@@ -8886,11 +9026,11 @@ window.__appStart = () => {
         box.prepend(el);
         let anim = null;
         const phase = lightPhase.get(h.dataset.k)?.get(spec.cls);
-        if (canAnim && Number.isFinite(phase)) {
+        if (canAnim && (Number.isFinite(phase) || h.classList.contains("cab-hero"))) {
           try {
             anim = el.animate(frames(spec), { duration:LOOP * 1000, iterations:Infinity, easing:"linear" });
             anim.pause();
-            anim.currentTime = phase;
+            anim.currentTime = Number.isFinite(phase) ? phase : (performance.now() - t0) % (LOOP * 1000);
           } catch { anim?.cancel(); anim = null; }
         }
         state.layers.push({ el, spec, anim });
