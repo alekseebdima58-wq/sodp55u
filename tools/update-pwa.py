@@ -1,5 +1,6 @@
 """Install the four changed PWA files from a pinned GitHub revision. Run from the bot directory."""
 from pathlib import Path
+import base64
 import fcntl
 import hashlib
 import json
@@ -18,7 +19,8 @@ API = f"https://storage.yandexcloud.net/{BUCKET}/"
 REPO = "https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/"
 MIME = {"cabinet.js": "application/javascript; charset=utf-8", "index.html": "text/html; charset=utf-8", "sw.js": "application/javascript",
         "version.json": "application/json"}
-VERSION = "fd629db87668"
+VERSION = "6426f514d11c"
+AUDIT = "fd629db87668"
 UNIFIED_FIX = "f0bed13c72f2"
 UNIFIED = "c2fc0ba65534"
 MOTION = "0b30b73f80db"
@@ -99,11 +101,18 @@ UNIFIED_FIX_HASH = {
     "cabinet.js": "b9931a7e7ec7b7e3827a973e7bcf35b5b04d3178c8e29208d1164ed9c2e437a6"
 }
 
-HASH = {
+AUDIT_HASH = {
     "cabinet.js": "126e2106a16bdf798c3c494f3c91a20b7129ac744176ff4ebc681dcf988786f9",
     "index.html": "b91b752bdf6dda57962536d91dd6fd0f19378062ccce1707749879f5427ccc15",
     "sw.js": "a6b212b83ea996bb400f7ed5e5410b73cfef442119b5c1c3910caeb0940043d5",
     "version.json": "4be1d3cbe910a5555e1d38f143140945fe270d766ad744f9c097b5e1bfac9c6c"
+}
+
+HASH = {
+    "cabinet.js": "a8dc9f68b2b730371dbff0f6303511286a9a23e7d0d153495bf4561ca2b5c9b1",
+    "index.html": "a83fd3476af8af572132fc7cb85c5b5a588ea3f6cc380d843bfd909cc7219a04",
+    "sw.js": "cd30311c0fd793f18d0ee41340829ae1aa5e48d376f56d3cec9aed245f487ce2",
+    "version.json": "9a410ae552ee97dda458b4762996ba16ad203126084cfb7bdfea18d35370a1bb"
 }
 
 def digest(data):
@@ -190,13 +199,18 @@ def install(rev):
             or f'<meta name="app-ver" content="{VERSION}">' not in (new/"index.html").read_text("utf-8")
             or not re.search(r'const CACHE = "shell-v[0-9]+-' + re.escape(VERSION) + r'"', (new/"sw.js").read_text("utf-8"))):
         raise RuntimeError("Разные версии страницы, кэша и version.json")
+    cabinet = HASH["cabinet.js"]
+    integrity = base64.b64encode(bytes.fromhex(cabinet)).decode("ascii")
+    if (f'const cabinetHash = "{cabinet}"' not in (new/"sw.js").read_text("utf-8")
+            or f'<script src="cabinet.js?v={cabinet[:12]}" integrity="sha256-{integrity}">' not in (new/"index.html").read_text("utf-8")):
+        raise RuntimeError("Страница и кэш ожидают другую версию кабинета")
     for folder in (local, cloud):
         version = json.loads((folder/"version.json").read_bytes())["v"]
         print(folder.name, version, flush=True)
-        if version not in (LEGACY_VERSION, PREVIOUS, INTERMEDIATE, LAST_VERSION, PRIOR, CARDS, TABS, PRESS, MOTION, UNIFIED, UNIFIED_FIX, VERSION):
+        if version not in (LEGACY_VERSION, PREVIOUS, INTERMEDIATE, LAST_VERSION, PRIOR, CARDS, TABS, PRESS, MOTION, UNIFIED, UNIFIED_FIX, AUDIT, VERSION):
             raise RuntimeError("Другая версия, установка остановлена")
         for n in MIME:
-            if digest((folder/n).read_bytes()) not in (OLD[n], LEGACY[n], INTERMEDIATE_HASH[n], LAST_HASH[n], PRIOR_HASH[n], CARDS_HASH[n], TABS_HASH[n], PRESS_HASH[n], MOTION_HASH[n], UNIFIED_HASH[n], UNIFIED_FIX_HASH[n], HASH[n]):
+            if digest((folder/n).read_bytes()) not in (OLD[n], LEGACY[n], INTERMEDIATE_HASH[n], LAST_HASH[n], PRIOR_HASH[n], CARDS_HASH[n], TABS_HASH[n], PRESS_HASH[n], MOTION_HASH[n], UNIFIED_HASH[n], UNIFIED_FIX_HASH[n], AUDIT_HASH[n], HASH[n]):
                 raise RuntimeError(f"Файл отличается от известных сборок: {folder.name}/{n}")
     done = []
     try:

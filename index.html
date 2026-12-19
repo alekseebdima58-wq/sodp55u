@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="fd629db87668">
+<meta name="app-ver" content="6426f514d11c">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -71,7 +71,7 @@
 <!-- Шрифты лежат рядом (fonts/); если скачать их не удалось, fonts.css подтягивает Google Fonts -->
 <!-- не задерживает первый кадр: правила шрифтов подключаются, как только загрузятся (текст и так рисуется с подменой) -->
 <link rel="preload" href="cabinet.css" as="style">
-<link rel="preload" href="cabinet.js" as="script">
+<link rel="preload" href="cabinet.js?v=a8dc9f68b2b7" as="script" integrity="sha256-qNyfaLK3MDcdv/D2MDURKGqaI+fQ0VNJW/RWHKK1ybE=">
 <link rel="stylesheet" href="fonts/fonts.css" media="print" onload="this.media='all'" onerror="this.media='all'">
 <noscript><link rel="stylesheet" href="fonts/fonts.css"></noscript>
 <script>
@@ -458,7 +458,8 @@ h1 { margin: 6px 0 0;  font-weight: 700; letter-spacing: -.02em; line-height: 1.
 .nfold { overflow: hidden; }   /* содержимое выезжает сверху — не заезжает на шапку */
 .nfold[hidden] { display: none; }
 /* Форма сохраняет собственную раскладку, контур и тень остаются у .ncard. */
-.ncard[data-folding] .nin { contain: layout; }
+.ncard[data-folding] .nin { contain: layout style; }
+.ncard[data-folding] .nfold { contain: layout style; }
 .ncard[data-folding] { overflow-anchor: none; }
 .nfold .srow:first-child { border-top: 1px solid var(--sep); }
 .nfold .nstatus { margin: 0; padding: 4px 16px 14px; }
@@ -501,8 +502,7 @@ html.swiping #app { will-change: transform; }
   background: var(--bg); box-shadow: -1px 0 0 rgba(255, 255, 255, .04), -14px 0 32px rgba(0, 0, 0, .28); }
 html[data-theme="light"] #appbg { box-shadow: -14px 0 30px rgba(0, 0, 0, .14); }
 html.swiping #appbg { display: block; will-change: transform, opacity; }
-/* снимок прошлого экрана под уезжающим — без размытия «стекла» и свечения: он затемнён и едет, разницы не видно,
-   а рисовать его в первом кадре перехода телефону в разы легче */
+/* В подложке нет повторного размытия. Блики карточки сохраняют положение и яркость. */
 .under *, .under *::before, .under *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 /* уехавший вбок экран не расширяет страницу (иначе телефон «отъезжает» и прыгает нижняя панель).
    Всегда, а не только во время жеста — смена overflow у <html> перекладывала и перерисовывала всю страницу */
@@ -1465,6 +1465,11 @@ html[data-theme="light"] .seg3 .thumb { background: #FFFFFF; box-shadow: 0 1px 3
 .search { border-radius: 26px; }
 /* --- знакомство: на весь экран, листается по страницам --- */
 html.onb-open, html.onb-open body { overflow: hidden; }
+/* Возвращаем стекло до начала закрытия полноэкранной подсказки. */
+html.onb-covered :is(.tabs, .navbar, .ibar, #app .btn.icon-btn, #app .wbtn),
+html.onb-covered #app .sbar::before {
+  -webkit-backdrop-filter:none !important; backdrop-filter:none !important;
+}
 .onb {
   position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column;
   padding: calc(max(env(safe-area-inset-top, 0px), var(--safe-top, 0px)) + 12px) 0 calc(max(env(safe-area-inset-bottom), var(--safe-bottom, 0px)) + 18px);
@@ -1895,7 +1900,7 @@ html.android.glass .sbar::before { -webkit-backdrop-filter: blur(14px) saturate(
 body .cabinet .list > .item { contain: layout style; }
 html.glass.nb-on .navbar .btn.icon-btn[data-act="back"],
 html.glass .sbar .btn.icon-btn[data-act="back"] { -webkit-backdrop-filter:none; backdrop-filter:none; }
-html.glass .sbar:not(.stuck):not(.vsmall)::before { -webkit-backdrop-filter:none; backdrop-filter:none; }
+html.glass .sbar:not(.stuck):not(.bar-fading)::before { -webkit-backdrop-filter:none; backdrop-filter:none; }
 html:not(.nb-on) .navbar:not(.nb-fading) { -webkit-backdrop-filter:none; backdrop-filter:none; }
 .page:not([data-cur]) .row .dot::after { animation-play-state: paused; }
 html.glass .sbar .whead :is(.wbtn, .icon-btn.bell) { -webkit-backdrop-filter: none; backdrop-filter: none; }
@@ -1972,7 +1977,7 @@ html.d3.glass[data-theme="dark"] .tab.on { color: #FFFFFF; }
 html.d3 .hero > .hlights { position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: inherit; pointer-events: none; will-change: transform; }
 /* вариант «static» — свет нарисован прямо в карточке, без своего слоя */
 html.d3[data-lv="static"] .hero .hglow, html.d3[data-lv="static"] .hero .hstreak { will-change: auto; }
-.under :is(.days .pill, .days-on, .days-on-in, .hero .hglow, .hero .hstreak, .hero .hlights) { will-change: auto !important; }
+.under :is(.days .pill, .days-on, .days-on-in, .hero:not(.cab-hero) .hglow, .hero:not(.cab-hero) .hstreak, .hero:not(.cab-hero) .hlights) { will-change: auto !important; }
 /* ================= Доработки: нижняя панель, заголовки, сессия в расписании, две колонки ================= */
 
 /* Размер подписей — в cabinet.css (.tabs .tab): там он задан с учётом нижней панели целиком */
@@ -2092,7 +2097,7 @@ html.d3[data-lv="static"] .hero .hglow, html.d3[data-lv="static"] .hero .hstreak
   </div>
 </nav>
 
-<script src="cabinet.js"></script>
+<script src="cabinet.js?v=a8dc9f68b2b7" integrity="sha256-qNyfaLK3MDcdv/D2MDURKGqaI+fQ0VNJW/RWHKK1ybE="></script>
 <script>
 window.__appStart = () => {
   "use strict";
@@ -3388,16 +3393,50 @@ window.__appStart = () => {
     try { stack.length ? tg.BackButton.show() : tg.BackButton.hide(); } catch (e) { /* старый клиент */ }
   }
   // Снимок экрана, с которого уходим вглубь: его показываем под пальцем при свайпе назад (как в iOS)
+  // У длинного списка копируем только видимые строки и небольшой запас.
+  // Вне окна сохраняем высоту, без отдельной пустой копии каждой строки.
+  function snapshotRows(source, limit) {
+    const list = source.cloneNode(false), rect = source.getBoundingClientRect();
+    list.style.height = rect.height + "px";
+    if (rect.bottom < -120 || rect.top > limit) return list;
+    const rows = source.children;
+    let start = 0, end = rows.length;
+    if (rect.top < -120 && !source.querySelector("[hidden]")) {
+      while (start < end) {
+        const mid = (start + end) >>> 1, r = rows[mid].getBoundingClientRect();
+        if (!r.height) { start = 0; break; }
+        if (r.bottom < -120) start = mid+1;
+        else end = mid;
+      }
+    }
+    for (let i=start; i<rows.length; ++i) {
+      const row = rows[i], r = row.getBoundingClientRect();
+      if (!r.height || r.bottom < -120) continue;
+      if (r.top > limit) break;
+      if (!list.childElementCount) {
+        const gap = r.top - rect.top - source.clientTop;
+        if (gap > 0) {
+          const spacer = document.createElement("div");
+          spacer.style.height = gap + "px";
+          list.appendChild(spacer);
+        }
+      }
+      list.appendChild(row.cloneNode(true));
+    }
+    return list;
+  }
   function snapshot() {
     try {
       // Плывущий свет на видимых карточках («Сейчас», «Успеваемость») копируем застывшим в текущем положении:
       // раньше его из снимка убирали, и при возврате назад карточка без света сменялась карточкой со светом — рывок
       const current = app.querySelector(":scope > [data-pager] > [data-cur]");
       // Считываем свет без записи в исходный экран между замерами.
-      const lights = new Map();
+      const lights = new Map(), heroRects = new Map();
+      const fadeOpacity = tabFade?.playState === "running" ? getComputedStyle(app).opacity : null;
       for (const el of (current || app).querySelectorAll(".hglow, .hstreak")) {
         const hero = el.closest(".hero");
-        const r = hero.getBoundingClientRect();
+        const r = heroRects.get(hero) || hero.getBoundingClientRect();
+        heroRects.set(hero, r);
         if (r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth) continue;
         const cs = getComputedStyle(el);
         const key = (hero.dataset.k || "") + "/" + el.className;
@@ -3431,16 +3470,7 @@ window.__appStart = () => {
           const copy = ch.cloneNode(false);
           for (const child of ch.children) {
             if (!child.matches(".list")) { copy.appendChild(child.cloneNode(true)); continue; }
-            const list = child.cloneNode(false);
-            for (const row of child.children) {
-              const r = row.getBoundingClientRect();
-              if (r.bottom < -100 || r.top > innerHeight + 100) {
-                const shell = row.cloneNode(false);
-                shell.style.height = r.height + "px";
-                list.appendChild(shell);
-              } else list.appendChild(row.cloneNode(true));
-            }
-            copy.appendChild(list);
+            copy.appendChild(snapshotRows(child, innerHeight + 100));
           }
           c.appendChild(copy);
         } else if (ch.nodeType === 1 && ch.matches(".nlist")) {
@@ -3467,18 +3497,7 @@ window.__appStart = () => {
             if (rect && child.matches(".list") && child.childElementCount > 6 &&
                 (rect.bottom > limit || rect.top < -120)) {
               // Вместо копирования длинной зачётки оставляем только видимые строки.
-              const list = child.cloneNode(false);
-              list.style.height = rect.height + "px";
-              for (const row of child.children) {
-                const r = row.getBoundingClientRect();
-                if (r.top > limit) break;
-                if (r.bottom < -120 && r.height) {
-                  const shell = row.cloneNode(false);
-                  shell.style.height = r.height + "px";
-                  list.appendChild(shell);
-                } else list.appendChild(row.cloneNode(true));
-              }
-              copy.appendChild(list);
+              copy.appendChild(snapshotRows(child, limit));
             } else {
               const clone = child.cloneNode(true);
               if (rect && child.matches(".cab-chips")) clone.__scrollX = child.scrollLeft;
@@ -3491,6 +3510,7 @@ window.__appStart = () => {
       c.removeAttribute("id");
       c.classList.add("snap");
       c.removeAttribute("style");
+      if (fadeOpacity && +fadeOpacity < 1) c.__entryOpacity = fadeOpacity;
       c.querySelectorAll("[id]").forEach((e) => e.removeAttribute("id"));
       c.querySelectorAll("video").forEach(e => e.remove());
       for (const el of c.querySelectorAll(".hglow, .hstreak")) {
@@ -3512,9 +3532,7 @@ window.__appStart = () => {
   const navDPR = Math.max(1, Math.round(window.devicePixelRatio || 1));
   const navSnap = (v) => Math.round(v * navDPR) / navDPR;
   let navBusy = false, navReady = false, backQueued = false;   // navReady — первый экран уже показан (при запуске без выезда)
-  // Анимации «через видеокарту». Запоминаем, где элементы сейчас, сразу ставим конечное положение
-  // и отдаём движение браузеру: он ведёт его в отдельном потоке с частотой экрана. Такое движение
-  // не урезают до 30 кадров ни встроенный браузер Telegram, ни режим энергосбережения, ни занятый скрипт.
+  // Передаём браузеру только изменения transform и opacity. Частота зависит от устройства.
   function gpuMove(els, apply, dur, easing, delay) {
     const read = (el) => ({ t: el.style.transform || "none", o: el.style.opacity === "" ? "1" : el.style.opacity });
     els = els.filter(Boolean);
@@ -3570,6 +3588,12 @@ window.__appStart = () => {
     dim.className = "under-dim";
     document.body.append(under, dim);
     restoreSnapshotScroll(under, entry);
+    // Быстрый вход до конца проявления вкладки продолжает её текущую яркость.
+    const screen = entry?.snap;
+    if (screen?.__entryOpacity && screen.animate) {
+      screen.animate([{opacity:screen.__entryOpacity},{opacity:1}], {duration:160, easing:"ease-out"});
+      delete screen.__entryOpacity;
+    }
     const set = (p) => {   // 0 — новый экран на месте, 1 — уехал вправо целиком
       set.p = p;
       app.style.transform = appBg.style.transform = p > 0.0005 ? `translate3d(${navSnap(p * w)}px,0,0)` : "";
@@ -3583,7 +3607,7 @@ window.__appStart = () => {
     };
     return { set, clear, els: [app, appBg, under, dim] };
   }
-  // Движение запускаем только после двух кадров: в первом браузер рисует снимок прошлого экрана и заводит слои
+  // Для тяжёлых экранов оставляем два кадра. В первом браузер рисует снимок и заводит слои
   // для видеокарты — на iPhone это 40–70 мс. Если часы анимации уже идут, экран в этом кадре «прыгает» на ~70 точек,
   // а потом будто притормаживает (на записи: 0 → 70 → 75 → 102…). Так движение начинается ровно с места.
   const twoFrames = () => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
@@ -3591,10 +3615,13 @@ window.__appStart = () => {
     // Новый экран, который выедет справа, сначала ставим на место почти прозрачным (1% поверх снимка —
     // глазу не видно). Пока он за краем экрана, телефон его не рисует и рисует уже в первых кадрах выезда —
     // на записи с iPhone старт перехода «полз, а потом прыгал». Так все его слои готовы до начала движения.
-    const warm = from === 1 && !navRM();
+    const cabinet = !!app.querySelector(":scope > .cabinet");
+    // При входе в кабинет лёгкая разметка уже готова. Не накладываем её
+    // на подсветку «Успеваемости» даже на один кадр перед выездом.
+    const warm = from === 1 && !navRM() && !cabinet;
     L.set(from);   // прошлый экран (снимок) — на месте и без затемнения
     if (warm) { app.style.transform = appBg.style.transform = ""; app.style.opacity = appBg.style.opacity = "0.01"; }
-    twoFrames().then(() => {
+    (!warm ? new Promise(resolve => requestAnimationFrame(resolve)) : twoFrames()).then(() => {
       if (warm) { L.set(from); app.style.opacity = appBg.style.opacity = ""; }
       watchFrames("переход между экранами", dur);
       const anims = gpuMove(L.els, () => L.set(to), dur, NAV_EASE);
@@ -3626,9 +3653,10 @@ window.__appStart = () => {
     backQueued = false;
     const anim = push && navReady && !navBusy && !navRM() && !document.hidden;
     fadingSnapshot?.remove();
-    tabFade?.cancel();
     // Снимок нужен для движения, а живые узлы — для возврата после него.
     const entry = push ? { view, target, y: window.scrollY, snap: snapshot() } : null;
+    tabFade?.cancel();
+    tabFade = null;
     saveTab();
     if (push) stack.push(entry);
     else stack = [];
@@ -3655,8 +3683,7 @@ window.__appStart = () => {
       });
       return;
     }
-    // новый экран рисуем за правым краем, пока на месте виден снимок прошлого; данные ждём
-    // не дольше 0,45 с — чтобы выезжал уже готовый экран, а не заготовка
+    // Готовую разметку показываем сразу. Медленная сеть не задерживает начало движения.
     navBusy = true;
     const L = navLayers(stack[stack.length - 1]);
     L.set(1);
@@ -3664,10 +3691,19 @@ window.__appStart = () => {
     try { r = render(); }
     catch (error) { L.clear(); endNavigation(); throw error; }
     window.scrollTo(0, 0);
-    Promise.race([Promise.resolve(r).catch(() => {}), new Promise((res) => setTimeout(res, 450))])
-      .then(() => navRun(L, 1, 0, 425, () => {
-        L.clear(); endNavigation();
-      }));
+    const start = () => navRun(L, 1, 0, 425, () => {
+      L.clear(); endNavigation();
+    });
+    if (!r?.then) { Promise.resolve().then(start); return; }
+    let started = false;
+    const once = () => {
+      if (started) return;
+      started = true;
+      clearTimeout(timer);
+      start();
+    };
+    const timer = setTimeout(once, 100);
+    Promise.resolve(r).then(once, once);
   }
   // «Назад» кнопкой (в приложении или в Telegram): тот же сдвиг, что и у жеста
   function goBack() {
@@ -4830,7 +4866,7 @@ window.__appStart = () => {
       ${sw("morning", "Утренняя сводка", "Пары на день в 8:00")}
       ${sw("evening", "Пары на завтра", "Вечером в 20:00")}
       ${sw("changes", "Изменения в расписании", "Отмена, замена, другая аудитория")}
-      ${pushRowsHTML()}
+      <div data-push-rows>${pushRowsHTML()}</div>
       <p class="nstatus" id="nstatus" aria-live="polite">${status}</p>`;
   }
   function nLinkHTML() {
@@ -4858,6 +4894,10 @@ window.__appStart = () => {
   // У каждого блока своя шкала. Повторный тап меняет направление без
   // подмены содержимого и без принудительного перехода в конечный кадр.
   const folds = new WeakMap();
+  // При сворачивании не оставляем частичную высоту у уже раскрытой формы.
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) for (const el of app.querySelectorAll("[data-folding]")) folds.get(el)?.finish();
+  });
   function startFold(root, open, parts, settle, pulse) {
     const opts = foldOptions(open);
     const effects = parts.map(([el, frames, add]) => el.animate(open ? frames : frames.slice().reverse(),
@@ -4895,6 +4935,7 @@ window.__appStart = () => {
     if (active) { active.to(open); return; }
     const settle = show => {
       body.hidden = !show;
+      if (!rail && body.firstElementChild) body.firstElementChild.style.height = "";
       head.style.transformOrigin = "";
       if (arrow) arrow.style.transition = "";
     };
@@ -4902,12 +4943,15 @@ window.__appStart = () => {
     folds.get(body.querySelector("#nminrow"))?.finish();
     body.hidden = false;
     const inner = body.firstElementChild;
+    const box = head.getBoundingClientRect();
     const height = body.getBoundingClientRect().height;
     if (!height) { settle(open); return; }
     const parts = [[inner,[{opacity:0,transform:"translateY(-6px)"},{opacity:1,transform:"none"}]]];
     if (!rail) {
       // Уведомления: рамка, скругление и тень остаются на самой .list.
       // Высота меняется внутри неё, поэтому соседям не нужен второй сдвиг.
+      // Форма остаётся одного размера, движется только нижняя граница окна.
+      inner.style.height = height + "px";
       parts.unshift([body,[{height:"0px"},{height:height+"px"}]]);
     } else {
       const shift = height + (parseFloat(getComputedStyle(body).marginBottom) || 0);
@@ -4923,7 +4967,6 @@ window.__appStart = () => {
     if (arrow) parts.push([arrow,rail
       ? [{transform:"rotate(0deg)"},{transform:"rotate(90deg)"}]
       : [{transform:"rotate(90deg)"},{transform:"rotate(-90deg)"}]]);
-    const box = head.getBoundingClientRect();
     const point = event?.detail ? {x:event.clientX,y:event.clientY} : null;
     const frames = cardPressFrames(point, box, 0, box.height, 1, open);
     head.style.transformOrigin = "0 0";
@@ -5183,7 +5226,7 @@ window.__appStart = () => {
     if (!pushSupported() || !canEditNotify()) return "";
     const row = (act, on, ic, cls, title, sub) => `<div class="srow sicrow"><span class="sic ${cls}" aria-hidden="true">${ic}</span>
       <div class="body"><span class="nm">${title}</span>${sub ? `<span class="sub">${sub}</span>` : ""}</div>
-      <button class="sw" role="switch" data-act="${act}" aria-checked="${on}" aria-label="${title}"><span class="tr"><span class="kn"></span></span></button></div>`;
+      <button class="sw" role="switch" data-act="${act}" aria-checked="${on}" aria-label="${title}"${pushBusy ? " disabled" : ""}><span class="tr"><span class="kn"></span></span></button></div>`;
     const denied = Notification.permission === "denied";
     const phone = svg('<rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M11 18.5h2"/>', 18);
     const plane = svg('<path d="M21.5 4.5 2.8 11.6c-.9.4-.9 1.6 0 1.9l4.6 1.5 1.8 5.4c.3.8 1.3 1 1.9.4l2.6-2.5 4.7 3.5c.7.5 1.7.1 1.9-.7L23 5.9c.2-1-.6-1.8-1.5-1.4Z"/><path d="m7.4 15 10.1-7.6"/>', 18);
@@ -5191,70 +5234,105 @@ window.__appStart = () => {
       ${row("npush", pushOn() && !denied, phone, "sic-green", IOS || ANDROID ? "На телефон" : "На это устройство", denied ? "Запрещено в настройках телефона" : "")}
       ${pushOn() && !denied ? row("ntg", pushTg(), plane, "sic-tg", "В Telegram", "") : ""}`;
   }
-  async function pushSend(sub, on) {
+  let pushBusy = false, pushRevision = 0, pushDraw = 0;
+  function paintPush(message, kind) {
+    clearTimeout(pushDraw);
+    if (view !== "settings") return;
+    const rows = app.querySelector("[data-push-rows]");
+    if (!rows) return;
+    const flush = () => {
+      if (view !== "settings" || !rows.isConnected || !app.contains(rows)) return;
+      if (navBusy || rows.closest("[data-folding]")) {
+        pushDraw = setTimeout(flush, 80);
+        return;
+      }
+      const focus = rows.contains(document.activeElement) && document.activeElement.dataset.act;
+      rows.innerHTML = pushRowsHTML();
+      if (focus) rows.querySelector('[data-act="' + focus + '"]')?.focus({preventScroll:true});
+      if (message) setNStatus(message, kind);
+    };
+    flush();
+  }
+  async function pushSend(sub, on, telegram = pushTg()) {
     const j = sub.toJSON();
     const kb = Uint8Array.from(nkey.match(/../g).map((h) => parseInt(h, 16)));
     const nonce = hex(crypto.getRandomValues(new Uint8Array(8)));
     const c = await streamXor(await sha(cat(kb, utf8(nonce))),
-      utf8(JSON.stringify({ e: j.endpoint, p: j.keys.p256dh, a: j.keys.auth, on: on ? 1 : 0, tg: pushTg() ? 1 : 0 })));
+      utf8(JSON.stringify({ e: j.endpoint, p: j.keys.p256dh, a: j.keys.auth, on: on ? 1 : 0, tg: telegram ? 1 : 0 })));
     const t = Date.now();
     const h = await hmacRaw(kb, cat(utf8(`push|${t}|${nonce}|`), c));
     const body = JSON.stringify({ q: "push", n: nonce, t, c: b64u(c), h });
-    try { await fetch(index.relay, { method: "POST", body }); }
-    catch (e) { await fetch(index.relay, { method: "POST", body, mode: "no-cors" }); }
+    // Без читаемого ответа нельзя подтвердить доставку запроса.
+    const ctrl = new AbortController();
+    const timeout = setTimeout(() => ctrl.abort(), 12000);
+    let response;
+    try { response = await fetch(index.relay, {method:"POST", body, signal:ctrl.signal}); }
+    finally { clearTimeout(timeout); }
+    if (response.type === "opaque" || !response.ok) throw new Error("unconfirmed");
   }
   async function pushToggle(el) {
+    if (pushBusy || view !== "settings") return;
+    const telegram = el.dataset.act === "ntg";
     const want = el.getAttribute("aria-checked") !== "true";
-    // Разрешение спрашиваем прямо в нажатии — иначе iPhone не покажет запрос
-    const perm = want ? Notification.requestPermission() : null;
-    el.disabled = true;
-    setNStatus(want ? "Включаю…" : "Выключаю…");
+    const key = nkey;
+    pushBusy = true;
+    ++pushRevision;
+    clearTimeout(pushDraw);
+    let status, kind = "err";
     try {
-      const reg = await navigator.serviceWorker.ready;
+      // Запрос разрешения должен начаться в самом обработчике касания iPhone.
+      const permission = !telegram && want ? Notification.requestPermission() : null;
+      for (const button of app.querySelectorAll("[data-push-rows] button")) button.disabled = true;
+      setNStatus(telegram ? "Сохраняю…" : want ? "Включаю…" : "Выключаю…");
+      if (permission && (await permission) !== "granted") throw new Error("denied");
+      let timer, reg;
+      try {
+        reg = await Promise.race([navigator.serviceWorker.ready, new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("worker")), 12000);
+        })]);
+      } finally { clearTimeout(timer); }
       let sub = await reg.pushManager.getSubscription();
-      if (want) {
-        if ((await perm) !== "granted") throw new Error("denied");
-        if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64u(index.vapid) });
-        await pushSend(sub, true);
-        store.set("pushOn", "1");
-        haptic("medium");
-        toast("Готово — сейчас придёт проверочное уведомление");
-      } else {
-        if (sub) { await pushSend(sub, false); await sub.unsubscribe().catch(() => {}); }
-        store.set("pushOn", "0");
+      if (telegram && (!sub || !pushOn())) {
+        if (key === nkey) store.set("pushOn", "0");
+        throw new Error("missing");
       }
-      renderSettings();
-      setNStatus(want ? "Уведомления будут приходить сюда" : "Сюда больше не присылаем", "ok");
+      if (!telegram && want && !sub)
+        sub = await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:unb64u(index.vapid)});
+      if (key !== nkey) return;
+      if (sub) await pushSend(sub, telegram || want, telegram ? want : pushTg());
+      if (key !== nkey) return;
+      if (!telegram && !want && sub) await sub.unsubscribe().catch(() => {});
+      if (key !== nkey) return;
+      store.set(telegram ? "pushTg" : "pushOn", want ? "1" : "0");
+      status = telegram ? (want ? "Дублирование в Telegram включено" : "Дублирование в Telegram выключено")
+        : (want ? "Запрос отправлен. Проверьте тестовое уведомление" : "Запрос на отключение отправлен");
+      kind = "ok";
+      if (!telegram && want && view === "settings") haptic("medium");
     } catch (e) {
-      el.disabled = false;
-      renderSettings();
-      setNStatus(e && e.message === "denied" ? "Уведомления запрещены. Разрешите их: Настройки iPhone → Уведомления → Расписание" : "Не получилось — нет связи. Попробуйте ещё раз", "err");
+      status = e?.message === "denied" ? "Разрешите уведомления в настройках iPhone для приложения «Расписание»"
+        : e?.message === "missing" ? "Сначала включите уведомления на телефоне"
+        : "Нет подтверждения от сервера. Попробуйте ещё раз";
+    } finally {
+      pushBusy = false;
+      paintPush(key === nkey ? status : "", kind);
     }
-  }
-  async function pushTgToggle(el) {
-    const want = el.getAttribute("aria-checked") !== "true";
-    store.set("pushTg", want ? "1" : "0");
-    el.setAttribute("aria-checked", String(want));
-    setNStatus("Сохраняю…");
-    try {
-      const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
-      if (sub) await pushSend(sub, true);
-      setNStatus(want ? "Будет приходить и сюда, и в Telegram" : "В Telegram больше не дублируем", "ok");
-    } catch (e) { setNStatus("Не получилось — нет связи", "err"); }
   }
   // Подписка могла пропасть (удалили разрешение, переустановили ярлык) — сверяемся при открытии настроек
   async function pushVerify() {
-    if (!pushSupported() || !pushOn()) return;
+    if (pushBusy || !pushSupported() || !pushOn()) return;
+    const revision = pushRevision;
     try {
       const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
-      if (!sub || Notification.permission !== "granted") { store.set("pushOn", "0"); if (view === "settings") renderSettings(); }
+      if (revision !== pushRevision || pushBusy) return;
+      if (!sub || Notification.permission !== "granted") { store.set("pushOn", "0"); paintPush(); }
     } catch (e) { /* не страшно */ }
   }
 
   // Подписываем настройки личным ключом и кладём в канал — бот заберёт их за пару секунд
   let saveTimer = null;
   function setNStatus(html, kind) {
-    const el = document.getElementById("nstatus");
+    if (view !== "settings") return;
+    const el = app.querySelector("#nstatus");
     if (!el) return;
     el.className = "nstatus" + (kind ? " " + kind : "");
     el.innerHTML = html;
@@ -5277,20 +5355,13 @@ window.__appStart = () => {
     try {
       const h = await hmacHex(nkey, `${code}|${t}|${nonce}`);
       const body = JSON.stringify({ s: code, t, n: nonce, h });
-      let r;
-      try {
-        r = await fetch(index.relay, { method: "POST", body });
-      } catch (netErr) {
-        // Если канал не отдаёт CORS-заголовок, ответ прочитать нельзя, но сообщение всё равно доходит.
-        // Повтор с тем же телом бот отбросит как дубликат.
-        r = await fetch(index.relay, { method: "POST", body, mode: "no-cors" });
-      }
-      if (r.type !== "opaque" && !r.ok) throw new Error(String(r.status));
+      const r = await fetch(index.relay, {method:"POST", body});
+      if (r.type === "opaque" || !r.ok) throw new Error(String(r.status));
       store.set("nlocal", JSON.stringify({ code, min: nstate.min, t, u: TG_USER }));
       setNStatus("Сохранено ✓", "ok");
       if (tg && tg.HapticFeedback && tgAtLeast("6.1")) { try { tg.HapticFeedback.notificationOccurred("success"); } catch (e) { /* старый клиент */ } }
     } catch (e) {
-      setNStatus(`Не удалось сохранить — нет связи. <button class="flink" data-act="notify-settings">Изменить в чате</button>`, "err");
+      setNStatus(`Сервер не подтвердил сохранение. <button class="flink" data-act="notify-settings">Изменить в чате</button>`, "err");
     }
   }
   // ---------------- экраны «Расписание» и «Преподаватели» ----------------
@@ -5464,10 +5535,10 @@ window.__appStart = () => {
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
     installEvt = e;
-    if (view === "settings") renderSettings();
+    if (view === "settings") queueSettings();
     showInstallBar();
   });
-  window.addEventListener("appinstalled", () => { installEvt = null; store.set("installDone", "1"); hideInstallBar(true); if (view === "settings") renderSettings(); });
+  window.addEventListener("appinstalled", () => { installEvt = null; store.set("installDone", "1"); hideInstallBar(true); if (view === "settings") queueSettings(); });
   // Установка в Настройках — один блок-«мастер»: ① иконка → ② установка (видео + шаги в такт)
   function installWizardHTML() {
     if (store.get("installDone") === "1") {
@@ -5606,6 +5677,7 @@ window.__appStart = () => {
   }
   function playVid(v, byUser) {
     const box = v.closest(".vframe");
+    if (document.hidden || !v.isConnected) return;
     if (!byUser && saveData() && !v.dataset.started) { if (box) box.classList.add("tap"); return; }
     if (!v.getAttribute("src")) v.src = v.dataset.src;
     v.dataset.started = "1";
@@ -5634,6 +5706,15 @@ window.__appStart = () => {
       else if (!e.target.paused) e.target.pause();
     }
   }, { threshold: [0, 0.35] }) : null;
+  function updateVideoVisibility() {
+    for (const v of watchedVideos) {
+      if (document.hidden) v.pause();
+      else if (vio) { vio.unobserve(v); vio.observe(v); }
+      else if (v.isConnected) playVid(v);
+    }
+  }
+  document.addEventListener("visibilitychange", updateVideoVisibility);
+  window.addEventListener("pageshow", e => { if (e.persisted) updateVideoVisibility(); });
   function syncSteps(v) {
     const box = v.closest("[data-ivid]");
     if (!box) return;
@@ -5684,7 +5765,7 @@ window.__appStart = () => {
     installEvt = null;
     try { e.prompt(); await e.userChoice; } catch (err) { /* окно уже показывалось */ }
     hideInstallBar(false);
-    if (view === "settings") renderSettings();
+    if (view === "settings") queueSettings();
   }
   // Ненавязчивая плашка над нижней панелью — только в обычном браузере и пока её не закрыли
   // Сколько раз открывали приложение: плашку «Установи» показываем с третьего раза — когда уже ясно, что пользуются
@@ -5844,11 +5925,31 @@ window.__appStart = () => {
   }
   function closeInstallSheet() { const w = document.querySelector(".install-wrap:not(.closing)"); if (w) dismiss(w, w.querySelector(".isheet"), true); }
 
-  function renderSettings() {
+  let settingsTimer = 0, settingsPending = false;
+  function queueSettings() {
+    clearTimeout(settingsTimer);
+    settingsPending = view === "settings";
+    if (!settingsPending || document.hidden) return;
+    settingsTimer = setTimeout(() => {
+      if (view !== "settings" || document.hidden) return;
+      if (pushBusy || motionActive() || app.querySelector("[data-folding], select:focus, input:focus")) {
+        queueSettings();
+        return;
+      }
+      renderSettings(true);
+    }, 140);
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && settingsPending) queueSettings();
+  });
+  function renderSettings(background = false) {
+    settingsPending = false;
+    clearTimeout(settingsTimer);
+    if (view !== "settings") return;
     const pref = themePref();
     const opts = [["auto", inTG ? "Как в Telegram" : "Как в системе"], ["light", "Светлая"], ["dark", "Тёмная"]];
     const upd = meta && meta.updated ? fmtUpdated(meta.updated) : "";
-    mountList(`<div class="top"><div><div class="eyebrow">${esc((index && index.group) || "СОДП-55у")}</div><h1>Настройки</h1></div></div>
+    const markup = `<div class="top"><div><div class="eyebrow">${esc((index && index.group) || "СОДП-55у")}</div><h1>Настройки</h1></div></div>
       <h2 class="sec">Оформление</h2>
       <div class="list pad"><span class="lbl15">Тема</span>
         <div class="seg3" data-pref="${pref}" role="group" aria-label="Тема"><span class="thumb" aria-hidden="true"></span>${opts.map(([v, l]) =>
@@ -5870,7 +5971,12 @@ window.__appStart = () => {
         <span class="chev" aria-hidden="true">${I.chev}</span></button></div>
       <p class="foot${dataAgeH() >= 24 ? " old" : ""}">@sodp55u_bot · <button class="flink" data-act="site">Открыть на сайте</button><br>
         ${upd ? (dataAgeH() >= 24 ? `⚠ Расписание не обновлялось с ${esc(upd)}` : `Расписание обновлено ${esc(fmtAgo(meta.updated))}`) : ""}
-        <br><span class="ver">${APP_LABEL} · ${esc(((document.querySelector('meta[name="app-ver"]') || {}).content || "").slice(0, 6))}</span></p>`);
+        <br><span class="ver">${APP_LABEL} · ${esc(((document.querySelector('meta[name="app-ver"]') || {}).content || "").slice(0, 6))}</span></p>`;
+    if (background && markup === lastMarkup && app.querySelector("#ncard")) return;
+    const card = background && app.querySelector("#ncard");
+    mountList(markup);
+    // Внешние изменения не сбрасывают статус отправки и положение переключателей.
+    if (card) app.querySelector("#ncard")?.replaceWith(card);
 
     // Видео есть только в мастере установки. Изменения расписания его не затрагивают.
     if (!STANDALONE) hookVideos(app);
@@ -6233,6 +6339,11 @@ window.__appStart = () => {
     // Полоса под часами темнеет вместе со стеклом шапки — иначе по верхнему краю шапки шла граница
     // (сверху — яркий фон, ниже — затемнённое стекло)
     if (fresh || bar.__stuck !== stuck) {
+      // Снимаем размытие только после полного затухания, включая компактную шапку.
+      clearTimeout(bar.__glassTimer);
+      const fading = !stuck && !!bar.__stuck && !REDUCED;
+      bar.classList.toggle("bar-fading", fading);
+      if (fading) bar.__glassTimer = setTimeout(() => bar.classList.remove("bar-fading"), 230);
       bar.__stuck = stuck;
       bar.classList.toggle("stuck", stuck);
       if (veil) veil.classList.toggle("dim", stuck);
@@ -6362,7 +6473,7 @@ window.__appStart = () => {
       pushToggle(el);
     } else if (act === "ntg") {
       haptic("select");
-      pushTgToggle(el);
+      pushToggle(el);
     } else if (act === "nlink-reopen") {
       if (linkStartArg) openLinkChat(linkStartArg);
     } else if (act === "nlink-cancel") {
@@ -6559,7 +6670,7 @@ window.__appStart = () => {
       const g = visibleSchedule(schedule);
       if (g._offline) {
         if (quiet) { if (mem.g) mem.g._offline = true; if (view === "schedule") render(); return false; }   // показываем «нет сети» на сохранённом
-        if (force) { render(); toast(lastNetError ? `Не отвечает — ${lastNetError}` : "Нет сети"); }
+        if (force) { if (view === "settings") queueSettings(); else render(); toast(lastNetError ? `Не отвечает — ${lastNetError}` : "Нет сети"); }
         return false;
       }
       // тихая проверка после быстрого запуска: всё то же самое — экран не трогаем совсем
@@ -6586,7 +6697,8 @@ window.__appStart = () => {
       updateRoster(schedule);
       loadedAt = Date.now(); loadedDate = samaraNow().date;
       opened.clear();
-      if (view !== "teachers") render();   // в списке преподавателей не сбиваем поиск
+      if (view === "settings") queueSettings();
+      else if (view !== "teachers") render();   // в списке преподавателей не сбиваем поиск
       if (view === "cabinet") window.studentCabinet.scheduleChanged?.();
       syncBadge();
       return true;
@@ -8314,6 +8426,10 @@ window.__appStart = () => {
       <button class="onb-next" type="button">Далее</button>`;
     document.body.appendChild(wrap);
     ROOT.classList.add("onb-open");
+    wrap.addEventListener("transitionend", event => {
+      if (event.target === wrap && event.propertyName === "transform" && !closed)
+        ROOT.classList.add("onb-covered");
+    });
     const pages = wrap.querySelector(".onb-pages"), dots = [...wrap.querySelectorAll(".onb-dots i")], next = wrap.querySelector(".onb-next");
     const n = pages.children.length;
     let cur = 0, raf = 0, painted = -1;
@@ -8336,7 +8452,7 @@ window.__appStart = () => {
       closed = true;
       store.set("onb", "1");
       wrap.classList.add("out");
-      ROOT.classList.remove("onb-open");
+      ROOT.classList.remove("onb-open", "onb-covered");
       setTimeout(() => { wrap.remove(); after && after(); }, REDUCED ? 0 : 320);
     };
     next.addEventListener("click", () => {
@@ -8485,10 +8601,10 @@ window.__appStart = () => {
       tg.onEvent("fullscreenChanged", () => {
         applyInsets();
         store.set("fullscreen", tg.isFullscreen ? "1" : "0");
-        if (view === "settings") renderSettings();
+        if (view === "settings") queueSettings();
       });
       tg.onEvent("fullscreenFailed", (e) => {
-        if (e && e.error === "UNSUPPORTED") { fsFailed = true; if (view === "settings") renderSettings(); }
+        if (e && e.error === "UNSUPPORTED") { fsFailed = true; if (view === "settings") queueSettings(); }
       });
     } catch (e) { /* старый клиент */ }
     applyInsets();
@@ -8593,14 +8709,7 @@ window.__appStart = () => {
     loadAdminStats().then((st) => {
       // по кнопке «Открыть статистику» из бота: экран открывается поверх «Настроек», «Назад» ведёт туда
       if (st && QS.get("open") === "stats" && view === "schedule" && !navBusy) { go("settings"); go("stats", null, true); }
-      else if (st && view === "settings") {
-        const refresh = () => {
-          if (view !== "settings") return;
-          if (motionActive() || app.querySelector("[data-folding]")) { setTimeout(refresh, 150); return; }
-          render();
-        };
-        refresh();
-      }
+      else if (st && view === "settings") queueSettings();
     });
     setTimeout(() => { navReady = true; }, 0);
     setTimeout(prefetchTeachers, 3000);
@@ -8679,8 +8788,13 @@ window.__appStart = () => {
       if (!name || reg.installing || reg.waiting || reg.active?.state !== "activated") return false;
       const cache = await caches.open(name);
       const required = await Promise.all(["./","cabinet.js","cabinet.css"].map(path => cache.match(path)));
-      return required.every(r => r?.ok) &&
-        (await required[0].text()).includes(`name="app-ver" content="${version}"`);
+      if (!required.every(r => r?.ok)) return false;
+      const html = await required[0].text();
+      if (!html.includes(`name="app-ver" content="${version}"`)) return false;
+      const integrity = /<script src="cabinet[.]js[^"]*" integrity="sha256-([^"]+)"/.exec(html);
+      if (!integrity) return false;
+      const bytes = await crypto.subtle.digest("SHA-256", await required[1].arrayBuffer());
+      return btoa(String.fromCharCode(...new Uint8Array(bytes))) === integrity[1];
     };
     if (await installed()) return true;
     await reg.update();
@@ -8693,7 +8807,7 @@ window.__appStart = () => {
     return false;
   }
   async function readAppVersion(force) {
-    if (!APP_VER || linkBusy || (!force && Date.now() - verCheckedAt < 2 * 60e3)) return false;
+    if (!APP_VER || linkBusy || pushBusy || (!force && Date.now() - verCheckedAt < 2 * 60e3)) return false;
     verCheckedAt = Date.now();
     try {
       const ctrl = typeof AbortController === "function" ? new AbortController() : null;
@@ -8708,7 +8822,7 @@ window.__appStart = () => {
       if (!await readyForVersion(j.v)) { verCheckedAt = 0; return false; }
       // Перезагрузка не прерывает жест, раскрытие и ввод в форме.
       while (!document.hidden && motionActive()) await new Promise(resolve => setTimeout(resolve, 180));
-      if (document.hidden || linkBusy || sheetsOpen || document.querySelector("dialog[open], input:focus, textarea:focus, input[type=password]")) {
+      if (document.hidden || linkBusy || pushBusy || sheetsOpen || document.querySelector("dialog[open], input:focus, textarea:focus, input[type=password]")) {
         verCheckedAt = 0; return false;
       }
       try {
@@ -8979,8 +9093,9 @@ window.__appStart = () => {
     const tracked = new Map();
     // Храним только время двух бликов, без ссылок на страницы и данные студента.
     const lightPhase = new Map();
+    let suspended = false;
     function sync(state) {
-      const run = state.visible && !document.hidden && !diagnosticOff.has("aurora");
+      const run = state.visible && !suspended && !document.hidden && !diagnosticOff.has("aurora");
       if (run && !state.running && busyFrames() && !state.resume && !state.layers[0]?.anim) {
         state.resume = setTimeout(() => { state.resume = 0; sync(state); }, 180);
         return;
@@ -8992,7 +9107,7 @@ window.__appStart = () => {
         try {
           if (!run) {
             layer.anim?.pause();
-            layer.el.style.willChange = "auto";
+            if (!state.cabinet) layer.el.style.willChange = "auto";
             continue;
           }
           layer.el.style.willChange = "";
@@ -9016,13 +9131,13 @@ window.__appStart = () => {
       if (tracked.has(h) || !app.contains(h)) return;
       let box = h;
       if (LV === "wrap") { box = document.createElement("i"); box.className = "hlights"; box.setAttribute("aria-hidden", "true"); h.prepend(box); }
-      const state = { running:false, visible:!io, layers:[] };
+      const state = { running:false, visible:!io, cabinet:h.classList.contains("cab-hero"), layers:[] };
       tracked.set(h, state);
       h.dataset.io = "1";
       for (const spec of LIGHTS) {
         const el = document.createElement("i");
         el.className = spec.cls; el.setAttribute("aria-hidden","true");
-        if (io) el.style.willChange = "auto";
+        if (io && !state.cabinet) el.style.willChange = "auto";
         box.prepend(el);
         let anim = null;
         const phase = lightPhase.get(h.dataset.k)?.get(spec.cls);
@@ -9064,6 +9179,12 @@ window.__appStart = () => {
     if (canAnim) {
       refreshLights = () => { for (const state of tracked.values()) sync(state); };
       document.addEventListener("visibilitychange", refreshLights);
+      window.addEventListener("pagehide", () => { suspended = true; refreshLights(); });
+      window.addEventListener("pageshow", () => {
+        suspended = false;
+        refreshLights();
+        if (io) for (const h of tracked.keys()) { io.unobserve(h); io.observe(h); }
+      });
     }
   }
   // ---------------- пассивные касания: где жестам можно отменять прокрутку (см. 05-gestures.js) ----------------

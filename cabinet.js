@@ -1193,7 +1193,7 @@
       newHero.replaceWith(oldHero);
       if (homeCache && page === "home") homeCache.nodes = [...root.childNodes];
     }
-    else if (newHero && keepY !== null && newHero.classList.contains("cab-session-hero") === oldHero.classList.contains("cab-session-hero")) tweenHero(oldHero, newHero);
+    else if (newHero && newHero !== oldHero && keepY !== null && newHero.classList.contains("cab-session-hero") === oldHero.classList.contains("cab-session-hero")) tweenHero(oldHero, newHero);
     // После всех замен считываем геометрию одним проходом, до записи scrollLeft.
     const chip = root.querySelector(".cab-chip.on"), strip = chip?.parentElement;
     const resetY = keepY !== null && Math.abs(window.scrollY - keepY) > 1;
@@ -1227,9 +1227,24 @@
       homeCache = null;
       const ready = data && !loadError && !reauthenticating && !["expired", "pending", "error"].includes(data.status);
       // Сохраняем один готовый экран. Сравнение учитывает и дату, и изменения расписания.
-      if (ready && saved?.markup === markup && saved.nodes.every(n => !n.isConnected))
+      if (ready && saved?.markup === markup && saved.nodes.every(n => !n.isConnected)) {
         root.replaceChildren(...saved.nodes);
-      else root.innerHTML = markup;
+      } else if (!(ready && saved?.markup === markup && saved.nodes.length === root.childNodes.length &&
+          saved.nodes.every((node, i) => node === root.childNodes[i]))) {
+        const hero = ready && root.querySelector(":scope > .cab-hero:not(.cab-session-hero)");
+        if (hero) {
+          // При обновлении статуса или списка не вынимаем подсветку из документа.
+          const fragment = document.createElement("template");
+          fragment.innerHTML = markup;
+          const next = fragment.content.querySelector(".cab-hero");
+          if (next && next.parentNode === fragment.content && next.dataset.k === hero.dataset.k) {
+            while (hero.previousSibling) hero.previousSibling.remove();
+            while (hero.nextSibling) hero.nextSibling.remove();
+            while (next.previousSibling) hero.before(next.parentNode.firstChild);
+            while (next.nextSibling) hero.after(next.parentNode.lastChild);
+          } else root.replaceChildren(fragment.content);
+        } else root.innerHTML = markup;
+      }
       if (ready && !root.querySelector("form, input, dialog")) homeCache = { markup, nodes: [...root.childNodes] };
     } else paintSection(current, markup);
     if (current === "home" && reauthenticating && data?.status === "expired") {
@@ -1682,7 +1697,8 @@
     schedulePoll();
     if (!document.hidden) {
       if (homeDirty && root?.isConnected) drawWhenIdle();
-      load();
+      // После краткого переключения приложений используем уже проверенные данные.
+      if (root?.isConnected) loadOnMount();
     }
   });
 })();

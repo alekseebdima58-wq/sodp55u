@@ -1,7 +1,16 @@
 // Service worker расписания: приложение открывается с главного экрана даже без сети.
 // HTML и файлы кабинета меняются вместе при установке сборки. Значки и шрифты
 // берём из кэша. Офлайн-копией расписания (data/*.json) управляет сама страница.
-const CACHE = "shell-v103-fd629db87668";
+const CACHE = "shell-v104-6426f514d11c";
+const cabinetHash = "a8dc9f68b2b730371dbff0f6303511286a9a23e7d0d153495bf4561ca2b5c9b1";
+async function checkCabinet(response) {
+  if (!response.ok || response.redirected || response.status === 206) throw new Error("Кабинет недоступен");
+  const buffer = await response.clone().arrayBuffer();
+  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", buffer));
+  const hash = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+  if (hash !== cabinetHash) throw new Error("Файл кабинета от другой сборки");
+  return response;
+}
 const core = new Set(["./", "cabinet.css", "cabinet.js"]);
 let cacheTask;
 function shellCache() {
@@ -35,6 +44,7 @@ self.addEventListener("install", (event) => {
         files.slice(1).some(r => /text\/html/i.test(r.headers.get("content-type") || "")) ||
         !(await files[0].clone().text()).includes(`name="app-ver" content="${build}"`))
       throw new Error("Сборка ещё не полностью доступна");
+    await checkCabinet(files[2]);
     await Promise.all(files.map((file,i) => cache.put(requests[i], file)));
     const optional = SHELL.filter(path => !core.has(path));
     async function worker() {
@@ -65,7 +75,9 @@ self.addEventListener("fetch", (event) => {
   const page = req.mode === "navigate";
   if (page ? url.pathname !== appURL.pathname && url.pathname !== appIndex : !shellPaths.has(url.pathname)) return;
   // Одна запись для значка или шрифта независимо от параметров ссылки.
-  const key = page ? appURL.href : /[.](woff2|png)$/i.test(url.pathname) ? url.origin + url.pathname : req;
+  const cabinet = url.pathname === appURL.pathname + "cabinet.js";
+  if (cabinet && url.search && url.searchParams.get("v") !== cabinetHash.slice(0,12)) return;
+  const key = page ? appURL.href : (cabinet || /[.](woff2|png)$/i.test(url.pathname)) ? url.origin + url.pathname : req;
   // Регистрируем время жизни задачи синхронно. Ответ при промахе не ждёт записи на диск.
   const task = resolveShell(req, key, page);
   event.respondWith(task.then(t => t.response));
@@ -82,7 +94,15 @@ async function resolveShell(req, key, page) {
   if (hit && (page || core.has(url.pathname.slice(appURL.pathname.length)) || /[.](woff2|png)$/i.test(url.pathname)))
     return { response: hit };
   if (hit && refreshing.has(req.url)) return { response: hit, saved: refreshing.get(req.url) };
-  const network = fetch(req, { cache: "no-cache" });
+  const network = fetch(req, { cache: "no-cache" }).then(response => {
+    if (url.pathname === appURL.pathname + "cabinet.js") return checkCabinet(response);
+    if (page && response.ok) return response.clone().text().then(html => {
+      if (!html.includes(`name="app-ver" content="${CACHE.split("-").pop()}"`))
+        throw new Error("Страница от другой сборки");
+      return response;
+    });
+    return response;
+  });
   const saved = network.then(response => {
     if (!cache || !response.ok || response.status === 206 || response.redirected) return;
     if (page && !response.headers.get("content-type")?.includes("text/html")) return;
