@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="c0f9f0731a76">
+<meta name="app-ver" content="446fb52a48e5">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -71,7 +71,7 @@
 <!-- Шрифты лежат рядом (fonts/); если скачать их не удалось, fonts.css подтягивает Google Fonts -->
 <!-- не задерживает первый кадр: правила шрифтов подключаются, как только загрузятся (текст и так рисуется с подменой) -->
 <link rel="preload" href="cabinet.css" as="style">
-<link rel="preload" href="cabinet.js?v=a8dc9f68b2b7" as="script" integrity="sha256-qNyfaLK3MDcdv/D2MDURKGqaI+fQ0VNJW/RWHKK1ybE=">
+<link rel="preload" href="cabinet.js?v=ddc3198a1d89" as="script" integrity="sha256-3cMZih2Ju3m/uC1O0gYQwN9Kf0r03NGSNL37de1BE+4=">
 <link rel="stylesheet" href="fonts/fonts.css" media="print" onload="this.media='all'" onerror="this.media='all'">
 <noscript><link rel="stylesheet" href="fonts/fonts.css"></noscript>
 <script>
@@ -2108,7 +2108,7 @@ html.d3[data-lv="static"] .hero .hglow, html.d3[data-lv="static"] .hero .hstreak
   </div>
 </nav>
 
-<script src="cabinet.js?v=a8dc9f68b2b7" integrity="sha256-qNyfaLK3MDcdv/D2MDURKGqaI+fQ0VNJW/RWHKK1ybE="></script>
+<script src="cabinet.js?v=ddc3198a1d89" integrity="sha256-3cMZih2Ju3m/uC1O0gYQwN9Kf0r03NGSNL37de1BE+4="></script>
 <script>
 window.__appStart = () => {
   "use strict";
@@ -2216,15 +2216,7 @@ window.__appStart = () => {
     const model = dayModel(data, p.w, p.d, false);
     if (model.sig !== saved.sig) { opened.clear(); return miss("смена пары"); }
     // После чтения уведомлений меняется только состояние колокольчика.
-    const bell = saved.bar?.querySelector(".bell");
-    if (bell) {
-      const badge = bell.querySelector(".badge"), unseen = hasUnseen();
-      if (!!badge !== unseen) {
-        if (badge) badge.remove();
-        else bell.insertAdjacentHTML("beforeend", '<span class="badge"></span>');
-        bell.setAttribute("aria-label", "Изменения в расписании" + (unseen ? ", есть новые" : ""));
-      }
-    }
+    syncBell(saved.bar?.querySelector(".bell"));
     if (saved.bar?.classList.contains("pinned")) {
       saved.nodes = saved.nodes.filter(n => n !== saved.bar.__sp);
       pinBar(saved.bar, false);
@@ -2684,10 +2676,15 @@ window.__appStart = () => {
     return samaraValue;
   }
 
+  const lessonTimes = new Map();
   function toSec(hhmm) {
-    if (!hhmm || !/^\d{1,2}:\d{2}$/.test(hhmm)) return null;
+    if (!hhmm) return null;
+    if (lessonTimes.has(hhmm)) return lessonTimes.get(hhmm);
+    if (!/^\d{1,2}:\d{2}$/.test(hhmm)) return null;
     const [h, m] = hhmm.split(":").map(Number);
-    return h * 3600 + m * 60;
+    const seconds = h * 3600 + m * 60;
+    if (lessonTimes.size < 256) lessonTimes.set(hhmm,seconds);
+    return seconds;
   }
   function plural(n, a, b, c) {
     const m10 = n % 10, m100 = n % 100;
@@ -2824,6 +2821,13 @@ window.__appStart = () => {
   async function readJSONSource(path) {
     const key = "cache:" + path;
     const valid = /^data\/(?:g|t\d+)\.json$/.test(path) ? validSchedule : null;
+    // Вне сети не обходим зеркала по очереди ради уже сохранённой копии.
+    if (navigator.onLine === false) {
+      const cached = saved(path);
+      if (cached && typeof cached === "object" && !Array.isArray(cached) && (!valid || valid(cached)))
+        return { ...cached, _offline:true };
+      throw new Error("Нет сети");
+    }
     const srcs = [{ base: "", name: "сайт" }, ...MIRRORS.map((u) => ({ base: u, name: new URL(u).hostname.replace(/\..*$/, "") }))];
     const i = srcs.findIndex((x) => x.base === preferSrc);
     if (i > 0) srcs.unshift(srcs.splice(i, 1)[0]);
@@ -2931,17 +2935,30 @@ window.__appStart = () => {
   const localTeacherId = name => "local-" + encodeURIComponent(normTeacher(name));
   let roster = [], rosterSubjects = new Map(), rosterNames = new Map(), rawGroup = null;
   let historyKey = "", termHistory = null, rosterDay = "", termFloor = "";
+  const teacherLookups = new WeakMap();
   function resolveTeacher(name, people) {
     const key = normTeacher(name);
     if (!key) return null;
-    const exact = people.find(t => normTeacher(t.name) === key);
-    if (exact) return exact;
+    let table = teacherLookups.get(people);
+    if (!table) {
+      table = {names:new Map(), rows:[]};
+      for (const person of people) {
+        const full = normTeacher(person.name);
+        if (!table.names.has(full)) table.names.set(full,person);
+        table.rows.push({person, words:full.split(" ")});
+      }
+      teacherLookups.set(people,table);
+    }
+    if (table.names.has(key)) return table.names.get(key);
     const parts = key.split(" ");
-    const matches = people.filter(t => {
-      const words = normTeacher(t.name).split(" ");
-      return parts.every((x,i) => x === words[i] || (i > 0 && x.length === 1 && words[i]?.startsWith(x)));
-    });
-    return matches.length === 1 ? matches[0] : null;
+    let result = null;
+    for (const {person,words} of table.rows) {
+      if (!parts.every((x,i) => x === words[i] || (i > 0 && x.length === 1 && words[i]?.startsWith(x)))) continue;
+      if (result) { result = null; break; }
+      result = person;
+    }
+    table.names.set(key,result);
+    return result;
   }
   function namesIn(extra, people) {
     const names = [];
@@ -3767,10 +3784,19 @@ window.__appStart = () => {
     return day ? day.lessons : [];
   }
   // ---------------- модель дня ----------------
+  // Время до пары и статус меняются. Вид занятия и подписи аудиторий
+  // одинаковы при подготовке соседнего дня, показе и повторном нажатии.
+  const lessonLabels = new WeakMap();
   function lessonItem(lessons, i, date, now, st, afterPast, isTeacher) {
     const l = lessons[i], n = lessons.length;
     const s = toSec(l.start), e = toSec(l.end);
-    const k = kindOf(l.type);
+    let labels = lessonLabels.get(l);
+    if (!labels || labels.raw !== l.room || labels.original !== l.room0 || labels.type !== l.type) {
+      labels = {raw:l.room, original:l.room0, type:l.type, kind:kindOf(l.type),
+        room:roomText(l.room), room0:l.room0 ? roomText(l.room0) : ""};
+      lessonLabels.set(l,labels);
+    }
+    const k = labels.kind;
     const key = `${date}|${i}`;
     // Свёрнуты все пары, кроме идущей и следующей — в любой день одинаково (раскрываются нажатием)
     const compact = st !== "live" && st !== "next" && !opened.has(key);
@@ -3784,7 +3810,7 @@ window.__appStart = () => {
     return {
       type: "lesson", i, key, st, k, compact, p, statusText,
       start: l.start || "", end: l.end || "", time: l.time || "",
-      subject: l.subject || "Занятие", room: roomText(l.room), room0: l.room0 ? roomText(l.room0) : "", extra: (l.extra || "").trim(), teacher,
+      subject: l.subject || "Занятие", room: labels.room, room0: labels.room0, extra: (l.extra || "").trim(), teacher,
       first: i === 0, last: i === n - 1, afterPast,
       showNow: st === "live", nowLabel: now.label,
       ctl: controlOf(l.subject, date, isTeacher, l.extra),
@@ -4214,8 +4240,16 @@ window.__appStart = () => {
     for (const [id, d] of Object.entries(nHidden)) if (d < cutoff) delete nHidden[id];
     store.set("nHidden", JSON.stringify(nHidden));
   }
+  // Оценки приходят в UTC, расписание — с +04:00. Сравниваем моменты времени,
+  // сохраняя исходные строки для идентификаторов уже удалённых уведомлений.
+  const postedTime = ts => Date.parse(ts) || 0;
+  function samaraStamp(ts) {
+    const ms = postedTime(ts);
+    return ms ? new Date(ms + 4*3600000).toISOString().slice(0,16) : "";
+  }
   function feedItems() {
-    return feedItemsAll().filter((c) => !nHidden[nItemId(c)]).sort((a, b) => String(a.ts) < String(b.ts) ? -1 : String(a.ts) > String(b.ts) ? 1 : 0).reverse();
+    return feedItemsAll().filter(c => !nHidden[nItemId(c)]).map(c => ({...c, timeMs:postedTime(c.ts)}))
+      .sort((a,b) => a.timeMs - b.timeMs).reverse();
   }
   function feedItemsAll() {
     const out = changeItems().map((c) => Object.assign({ src: "change" }, c));
@@ -4226,11 +4260,15 @@ window.__appStart = () => {
     // вчера вечером — «пары на завтра» (то есть на сегодня)
     const tl = dayLessons(today);
     if (tl.length) out.push({ src: "app", kind: "evening", date: today, ts: isoAt(yesterday, EVENING_SEC), lessons: tl });
-    const ls = tl;
-    if (ls.length && now.sec >= MORNING_SEC) out.push({ src: "app", kind: "morning", date: today, ts: isoAt(today, MORNING_SEC), lessons: ls });
-    for (const st of [...new Set(ls.map((l) => l.start))]) {
+    if (tl.length && now.sec >= MORNING_SEC) out.push({ src: "app", kind: "morning", date: today, ts: isoAt(today, MORNING_SEC), lessons: tl });
+    const starts = new Map();
+    for (const l of tl) {
+      if (!starts.has(l.start)) starts.set(l.start,[]);
+      starts.get(l.start).push(l);
+    }
+    for (const [st, lessons] of starts) {
       const at = hmSec(st) - lead * 60;
-      if (at >= 0 && at <= now.sec) out.push({ src: "app", kind: "remind", date: today, start: st, lead, ts: isoAt(today, at), lessons: ls.filter((l) => l.start === st) });
+      if (at >= 0 && at <= now.sec) out.push({ src: "app", kind: "remind", date: today, start: st, lead, ts: isoAt(today, at), lessons });
     }
     if (now.sec >= EVENING_SEC) {
       const tm = addDays(today, 1), tml = dayLessons(tm);
@@ -4238,9 +4276,17 @@ window.__appStart = () => {
     }
     return out;
   }
+  function syncBell(bell) {
+    if (!bell) return;
+    const badge = bell.querySelector(".badge"), unseen = hasUnseen();
+    if (!!badge === unseen) return;
+    if (badge) badge.remove();
+    else bell.insertAdjacentHTML("beforeend", '<span class="badge"></span>');
+    bell.setAttribute("aria-label", "Изменения в расписании" + (unseen ? ", есть новые" : ""));
+  }
   function hasUnseen() {
-    const seen = store.get("seenChanges") || "";
-    return feedItemsAll().some(c => String(c.ts) > seen && !nHidden[nItemId(c)]);
+    const seen = postedTime(store.get("seenChanges"));
+    return feedItemsAll().some(c => postedTime(c.ts) > seen && !nHidden[nItemId(c)]);
   }
   function openNotifySettings() {
     const bot = (index && index.bot) || "sodp55u_bot";
@@ -4264,7 +4310,7 @@ window.__appStart = () => {
     const v = CHANGE_VIEW[c.kind] || CHANGE_VIEW.type;
     const tone = NC_TONE[c.kind] || "orange";
     const when = `${SHORT[weekday(c.date)]}, ${fmtDate(c.date)}${c.start ? " · " + c.start : ""}`;
-    const ts = String(c.ts || "");
+    const ts = samaraStamp(c.ts);
     const posted = ts.slice(0, 10) === samaraNow().date ? ts.slice(11, 16) : (ts ? `${+ts.slice(8, 10)} ${MSHORT[+ts.slice(5, 7) - 1]}` : "");
     const type = c.type ? `<span class="nc-type">${esc(c.type)}</span>` : "";
     const chip = (t, cls) => `<span class="nc-chip ${cls}">${esc(t)}</span>`;
@@ -4286,7 +4332,7 @@ window.__appStart = () => {
   }
   const lRoom = (l) => (roomText(l.room) || "").split(" · ")[0];
   function postedLabel(ts) {
-    ts = String(ts || "");
+    ts = samaraStamp(ts);
     return ts.slice(0, 10) === samaraNow().date ? ts.slice(11, 16) : (ts ? `${+ts.slice(8, 10)} ${MSHORT[+ts.slice(5, 7) - 1]}` : "");
   }
   // «Новая оценка» — из личного кабинета; нажатие открывает зачётку
@@ -4389,7 +4435,15 @@ window.__appStart = () => {
       store.set("instSent", nkey);
     } catch (e) { /* не страшно — кнопка просто ещё побудет */ }
   }
-  async function loadAdminStats(fresh) {
+  let statsRequest = null;
+  function loadAdminStats(fresh) {
+    if (statsRequest?.key === nkey && (!fresh || statsRequest.fresh)) return statsRequest.task;
+    const request = {key:nkey, fresh};
+    request.task = readAdminStats(fresh).finally(() => { if (statsRequest === request) statsRequest = null; });
+    statsRequest = request;
+    return request.task;
+  }
+  async function readAdminStats(fresh) {
     if (!nkey || !window.crypto || !crypto.subtle) return null;
     const requestKey = nkey;
     const today = samaraNow().date;
@@ -4397,6 +4451,7 @@ window.__appStart = () => {
     if (!fresh && !adminStats && store.get("isAdmin") === "1") {
       try { const st = await openStats(JSON.parse(store.get("cache:data/stats.json") || "null") || {}); if (st && requestKey === nkey) adminStats = st; } catch (e) { /* нет кэша */ }
     }
+    if (navigator.onLine === false) return fresh ? null : adminStats;
     // у обычных пользователей не дёргаем сервер каждый запуск: проверяем раз в 3 дня
     if (store.get("isAdmin") !== "1" && QS.get("open") !== "stats" && store.get("adminTry") && store.get("adminTry") > addDays(today, -3)) return null;
     store.set("adminTry", today);
@@ -4404,11 +4459,11 @@ window.__appStart = () => {
       const j = await fetchJSON("data/stats.json");
       const st = j && !j._offline ? await openStats(j) : null;
       if (requestKey !== nkey) return null;
-      if (!st) return adminStats;
+      if (!st) return fresh ? null : adminStats;
       adminStats = st;
       store.set("isAdmin", "1");
       return adminStats;
-    } catch (e) { return adminStats; }
+    } catch (e) { return fresh ? null : adminStats; }
   }
   let statsRange = store.get("statsRange") === "30" ? 30 : 7, statsPick = -1;
   // «Ошибки и сбои» — что пошло не так у людей за неделю (из отчётов приложений)
@@ -4594,15 +4649,15 @@ window.__appStart = () => {
       if (token !== renderToken) return;
     }
     const items = feedItems();
-    const seen = store.get("seenChanges") || "";
+    const seen = postedTime(store.get("seenChanges"));
     const today = samaraNow().date, yesterday = addDays(today, -1);
     const groups = [["Сегодня", []], ["Вчера", []], ["Ранее", []]];
     for (const c of items) {
-      const d = String(c.ts || "").slice(0, 10);
+      const d = samaraStamp(c.ts).slice(0, 10);
       groups[d === today ? 0 : d === yesterday ? 1 : 2][1].push(c);
     }
     const backBtn = inTG ? "" : `<button class="btn icon-btn" data-act="back" aria-label="Назад">${I.left}</button>`;
-    const fresh = items.filter((c) => String(c.ts) > seen).length;
+    const fresh = items.filter(c => c.timeMs > seen).length;
     let html = `<div class="top"><div style="display:flex;align-items:center;gap:10px">${backBtn}<div><div class="eyebrow">${esc((index && index.group) || "СОДП-55у")}</div><h1>Уведомления</h1></div></div></div>`;
     if (fresh) html += `<p class="nsum"><b>${fresh} ${plural(fresh, "новое", "новых", "новых")}</b></p>`;
     const foot = `<button class="btn wide" data-act="to-settings">${I.bell}Настроить уведомления</button>`;
@@ -4615,14 +4670,14 @@ window.__appStart = () => {
       for (const [title, list] of groups) {
         if (!list.length) continue;
         html += `<div class="nsec"><h2 class="sec">${title}</h2>${clearButton}</div>
-          <div class="nlist">${list.map((c) => `<div class="ncw" data-nid="${esc(nItemId(c))}"><button class="nc-del" data-act="ndel" aria-label="Удалить уведомление" tabindex="-1"><i class="nc-cap" aria-hidden="true"></i><i class="nc-mid" aria-hidden="true"></i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 6.5h17M9 6.5v-2a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 4.5v2M5.5 6.5V19a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V6.5M10 10.5V17m4-6.5V17"/></svg></button>${(c.src === "app" ? appItemHTML : c.src === "grade" ? gradeItemHTML : changeHTML)(c, String(c.ts) > seen)}</div>`).join("")}</div>`;
+          <div class="nlist">${list.map((c) => `<div class="ncw" data-nid="${esc(nItemId(c))}"><button class="nc-del" data-act="ndel" aria-label="Удалить уведомление" tabindex="-1"><i class="nc-cap" aria-hidden="true"></i><i class="nc-mid" aria-hidden="true"></i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 6.5h17M9 6.5v-2a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 4.5v2M5.5 6.5V19a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V6.5M10 10.5V17m4-6.5V17"/></svg></button>${(c.src === "app" ? appItemHTML : c.src === "grade" ? gradeItemHTML : changeHTML)(c, c.timeMs > seen)}</div>`).join("")}</div>`;
         clearButton = "";
       }
       html += `<div class="nfoot">${foot}</div>`;
     }
     app.classList.toggle("fill", !items.length);
     app.innerHTML = html;
-    if (items.length) store.set("seenChanges", String(items[0].ts));
+    if (items.length && items[0].timeMs > seen) store.set("seenChanges", String(items[0].ts));
     syncBadge();
   }
   // ---- удаление уведомлений свайпом, как в iPhone ----
@@ -4867,7 +4922,7 @@ window.__appStart = () => {
       <span class="tr"><span class="kn"></span></span></button></div>`;
     const opts = [5, 10, 15, 30].map((m) => `<option value="${m}"${m === nstate.min ? " selected" : ""}>${m} мин</option>`).join("");
     const status = canEditNotify()
-      ? `Изменения сохраняются сами`
+      ? saveNotice?.html || `Изменения сохраняются сами`
       : canLinkNotify()
         ? `Чтобы менять здесь, <button class="flink" data-act="nlink">подключите приложение</button> — один раз`
         : `Менять можно в чате с ботом. <button class="flink" data-act="notify-settings">Настроить в чате</button>`;
@@ -4878,7 +4933,7 @@ window.__appStart = () => {
       ${sw("evening", "Пары на завтра", "Вечером в 20:00")}
       ${sw("changes", "Изменения в расписании", "Отмена, замена, другая аудитория")}
       <div data-push-rows>${pushRowsHTML()}</div>
-      <p class="nstatus" id="nstatus" aria-live="polite">${status}</p>`;
+      <p class="nstatus${saveNotice?.kind ? " "+saveNotice.kind : ""}" id="nstatus" aria-live="polite">${status}</p>`;
   }
   function nLinkHTML() {
     const can = canLinkNotify();
@@ -4892,13 +4947,16 @@ window.__appStart = () => {
           : linkBusy ? "" : `<div class="alt">или <button class="flink" data-act="notify-settings">настроить в чате с ботом</button></div>`}`
         : `<button class="btn wide" data-act="notify-settings">${I.bell}Настроить в чате с ботом</button>`}</div>`;
   }
+  function notifTitle() {
+    return pushSupported() && pushOn() && Notification.permission !== "denied" ? "Уведомления" : "Уведомления в Telegram";
+  }
   function notifSettingsHTML() {
     const sum = nSummary();
     const off = !nstate || sum === "Все выключены";
     return `<div class="nslot"><div class="list ncard${nOpen ? " open" : ""}" id="ncard">
       <button class="item nhead" data-act="nfold" aria-expanded="${nOpen}" aria-controls="nfold">
         <span class="tile t-room" aria-hidden="true">${I.bell}</span>
-        <span class="body"><span class="nm">${pushSupported() && pushOn() ? "Уведомления" : "Уведомления в Telegram"}</span><span class="sub${off ? " off" : ""}" id="nsum">${sum}</span></span>
+        <span class="body"><span class="nm">${notifTitle()}</span><span class="sub${off ? " off" : ""}" id="nsum">${sum}</span></span>
         <span class="chev" aria-hidden="true">${I.chev}</span></button>
       <div class="nfold" id="nfold"${nOpen ? "" : " hidden inert"}><div class="nin">${nstate ? nSwitchesHTML() : nLinkHTML()}</div></div></div></div>`;
   }
@@ -5024,6 +5082,12 @@ window.__appStart = () => {
       (expanded - height - 1) / 2));
     const corner = radius + "px";
     const clip = n => ({clipPath:`inset(0px 0px ${n}px 0px round ${corner})`});
+    // У короткой страницы после сворачивания меньше запас прокрутки.
+    // Включаем вынужденное смещение в ту же анимацию, чтобы в конце
+    // браузер мог ограничить scrollY без скачка видимого содержимого.
+    const doc = document.scrollingElement || document.documentElement;
+    const limit = Math.max(0, doc.scrollHeight - doc.clientHeight - height);
+    const drop = open ? 0 : Math.min(height, Math.max(0, scrollY - limit));
     const following = [];
     for (let el = slot.nextElementSibling; el; el = el.nextElementSibling) {
       const rect = el.getBoundingClientRect();
@@ -5040,14 +5104,17 @@ window.__appStart = () => {
     slot.prepend(skin);
     const fill = skin.children[1], edge = skin.children[2];
     const compactFill = Math.max(0, 1 - height / (expanded - 2*radius));
-    const shift = [{transform:`translateY(${-height}px)`},{transform:"translateY(0px)"}];
+    const shift = dy => [{transform:`translateY(${dy}px)`},{transform:"translateY(0px)"}];
     const parts = [
       [root,[clip(height),clip(0)]],
       [fill,[{transform:`scaleY(${compactFill})`},{transform:"scaleY(1)"}]],
-      [edge,shift],
+      [edge,shift(-height)],
       [inner,[{opacity:0,transform:"translateY(-6px)"},{opacity:1,transform:"none"}]],
-      ...following.map(el => [el,shift,true]),
+      ...following.map(el => [el,shift(drop-height),true]),
     ];
+    if (drop) {
+      for (let el=slot; el; el=el.previousElementSibling) parts.push([el,shift(drop),true]);
+    }
     if (arrow) parts.push([arrow,[{transform:"rotate(90deg)"},{transform:"rotate(-90deg)"}]]);
     const point = event?.detail ? {x:event.clientX,y:event.clientY} : null;
     head.style.transformOrigin = "0 0";
@@ -5204,6 +5271,9 @@ window.__appStart = () => {
       phoneTest.revoke();
       if (view === "stats") go("settings");
     }
+    clearTimeout(saveTimer);
+    saveTimer = pendingSave = saveNotice = null;
+    ++saveRevision;
     nkey = res.key;
     store.set("nkey", JSON.stringify({ k: res.key, u: TG_USER }));
     nstate = parseCode(res.n);
@@ -5330,8 +5400,10 @@ window.__appStart = () => {
       }
       const focus = rows.contains(document.activeElement) && document.activeElement.dataset.act;
       rows.innerHTML = pushRowsHTML();
+      const title = app.querySelector("#ncard .nhead .nm");
+      if (title) title.textContent = notifTitle();
       if (focus) rows.querySelector('[data-act="' + focus + '"]')?.focus({preventScroll:true});
-      if (message) setNStatus(message, kind);
+      if (message && !unsavedNotify()) setNStatus(message, kind);
     };
     flush();
   }
@@ -5365,7 +5437,7 @@ window.__appStart = () => {
       // Запрос разрешения должен начаться в самом обработчике касания iPhone.
       const permission = !telegram && want ? Notification.requestPermission() : null;
       for (const button of app.querySelectorAll("[data-push-rows] button")) button.disabled = true;
-      setNStatus(telegram ? "Сохраняю…" : want ? "Включаю…" : "Выключаю…");
+      if (!unsavedNotify()) setNStatus(telegram ? "Сохраняю…" : want ? "Включаю…" : "Выключаю…");
       if (permission && (await permission) !== "granted") throw new Error("denied");
       let timer, reg;
       try {
@@ -5396,23 +5468,46 @@ window.__appStart = () => {
         : "Нет подтверждения от сервера. Попробуйте ещё раз";
     } finally {
       pushBusy = false;
+      if (pushSupported()) pushPermission = Notification.permission;
+      if (key === nkey && status && !unsavedNotify()) saveNotice = null;
       paintPush(key === nkey ? status : "", kind);
     }
   }
   // Подписка могла пропасть (удалили разрешение, переустановили ярлык) — сверяемся при открытии настроек
+  let checkingPush = false, pushPermission = "";
   async function pushVerify() {
-    if (pushBusy || !pushSupported() || !pushOn()) return;
+    if (pushBusy || !pushSupported()) return;
+    const permission = Notification.permission, changed = permission !== pushPermission;
+    pushPermission = permission;
+    if (permission !== "granted" || !pushOn()) {
+      if (permission !== "granted" && pushOn()) store.set("pushOn","0");
+      if (changed) paintPush();
+      return;
+    }
+    if (checkingPush) return;
     const revision = pushRevision;
+    checkingPush = true;
     try {
-      const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (!reg?.pushManager) return;
+      const sub = await reg.pushManager.getSubscription();
       if (revision !== pushRevision || pushBusy) return;
-      if (!sub || Notification.permission !== "granted") { store.set("pushOn", "0"); paintPush(); }
-    } catch (e) { /* не страшно */ }
+      if (!sub || Notification.permission !== "granted") { store.set("pushOn","0"); paintPush(); }
+      else if (changed) paintPush();
+    } catch (e) { /* повторим при следующем открытии */ }
+    finally { checkingPush = false; }
   }
 
   // Подписываем настройки личным ключом и кладём в канал — бот заберёт их за пару секунд
-  let saveTimer = null;
-  let notificationStatusTimer = 0;
+  let saveTimer = null, saveRevision = 0, savingNotify = false, pendingSave = null;
+  let notificationStatusTimer = 0, saveNotice = null;
+  function showSaveNotice(html, kind) {
+    saveNotice = {html, kind};
+    setNStatus(html,kind);
+  }
+  function unsavedNotify() {
+    return !!(saveTimer || pendingSave || savingNotify || saveNotice?.kind === "err");
+  }
   function setNStatus(html, kind) {
     clearTimeout(notificationStatusTimer);
     if (view !== "settings") return;
@@ -5434,24 +5529,47 @@ window.__appStart = () => {
     return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
   }
   function scheduleSave() {
-    setNStatus("Сохраняю…");
+    showSaveNotice("Сохраняю…");
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(saveNotify, 700);
+    pendingSave = {revision:++saveRevision, state:nstate, key:nkey, code:nCode(nstate), min:nstate.min};
+    saveTimer = setTimeout(flushNotify,700);
   }
+  function flushNotify() {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    if (pendingSave) saveNotify();
+  }
+  document.addEventListener("visibilitychange", () => { if (document.hidden && saveTimer) flushNotify(); });
+  window.addEventListener("pagehide", flushNotify);
   async function saveNotify() {
-    const code = nCode(nstate);
+    // В канал отправляем по одному запросу. Пока ждём ответ, оставляем
+    // только последнюю правку и не подменяем её статус предыдущим ответом.
+    if (savingNotify || !pendingSave) return;
+    const {revision, state, key, code, min} = pendingSave;
+    pendingSave = null;
+    if (state !== nstate || key !== nkey) return;
+    savingNotify = true;
+    const current = () => revision === saveRevision && state === nstate && key === nkey;
     const t = Date.now();
-    const nonce = [...crypto.getRandomValues(new Uint8Array(6))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const ctrl = new AbortController();
+    const timeout = setTimeout(() => ctrl.abort(), 12000);
     try {
-      const h = await hmacHex(nkey, `${code}|${t}|${nonce}`);
+      const nonce = hex(crypto.getRandomValues(new Uint8Array(6)));
+      const h = await hmacHex(key, `${code}|${t}|${nonce}`);
+      if (!current()) return;
       const body = JSON.stringify({ s: code, t, n: nonce, h });
-      const r = await fetch(index.relay, {method:"POST", body});
+      const r = await fetch(index.relay, {method:"POST", body, signal:ctrl.signal, keepalive:true});
+      if (!current()) return;
       if (r.type === "opaque" || !r.ok) throw new Error(String(r.status));
-      store.set("nlocal", JSON.stringify({ code, min: nstate.min, t, u: TG_USER }));
-      setNStatus("Сохранено ✓", "ok");
+      store.set("nlocal", JSON.stringify({ code, min, t, u: TG_USER }));
+      showSaveNotice("Сохранено ✓", "ok");
       if (tg && tg.HapticFeedback && tgAtLeast("6.1")) { try { tg.HapticFeedback.notificationOccurred("success"); } catch (e) { /* старый клиент */ } }
     } catch (e) {
-      setNStatus(`Сервер не подтвердил сохранение. <button class="flink" data-act="notify-settings">Изменить в чате</button>`, "err");
+      if (current()) showSaveNotice(`Сервер не подтвердил сохранение. <button class="flink" data-act="nretry">Повторить</button> · <button class="flink" data-act="notify-settings">Изменить в чате</button>`, "err");
+    } finally {
+      clearTimeout(timeout);
+      savingNotify = false;
+      if (pendingSave && !saveTimer) saveNotify();
     }
   }
   // ---------------- экраны «Расписание» и «Преподаватели» ----------------
@@ -5479,6 +5597,32 @@ window.__appStart = () => {
     else ROOT.style.removeProperty("--amb");
     ambientChanged = true;
     queueBackdrop();
+  }
+  function scheduleNotice(data) {
+    return data._offline || navigator.onLine === false
+      ? `<button class="offline" data-act="retry-net" title="${esc(lastNetError)}"><span>${navigator.onLine === false ? "Нет сети" : "Не удалось обновить"} — показано сохранённое</span><u>Повторить</u></button>`
+      : staleHTML();
+  }
+  // Меняем только предупреждение. Лента, прокрутка и раскрытые пары остаются на месте.
+  let noticeTimer = 0;
+  function refreshNotice() {
+    clearTimeout(noticeTimer);
+    if (view !== "schedule" && view !== "teacher") return;
+    const pg = pagerEl(), data = mem[view === "teacher" ? target : "g"];
+    if (!data || !pg) return;
+    if (motionActive() || pg.querySelector("[data-fx]")) {
+      noticeTimer = setTimeout(refreshNotice, 120);
+      return;
+    }
+    const old = app.querySelector(":scope > .offline");
+    const html = scheduleNotice(data);
+    if ((!html && !old) || old?.outerHTML === html) return;
+    const anchor = view === "teacher" ? app.querySelector(":scope > .sbar") : pg;
+    if (!anchor) return;
+    if (html) anchor.insertAdjacentHTML("beforebegin",html);
+    old?.remove();
+    syncBar();
+    queueFrame("height", () => fitPager(true,true));
   }
   async function renderSchedule(token) {
     if (!scrolling && !pagerTouch && rollDay()) opened.clear();
@@ -5532,9 +5676,7 @@ window.__appStart = () => {
     } else {
       head = groupHeadHTML(s);
     }
-    const off = data._offline
-      ? `<button class="offline" data-act="retry-net" title="${esc(lastNetError)}"><span>${navigator.onLine === false ? "Нет сети" : "Не удалось обновить"} — показано сохранённое</span><u>Повторить</u></button>`
-      : staleHTML();
+    const off = scheduleNotice(data);
     // Липкая полоса: у группы — шапка недели + дни, у преподавателя — строка недели + дни
     app.innerHTML = isTeacher
       ? head + off + `<div class="sbar">${s.bar}</div>` + s.html
@@ -6016,13 +6158,15 @@ window.__appStart = () => {
   function closeInstallSheet() { const w = document.querySelector(".install-wrap:not(.closing)"); if (w) dismiss(w, w.querySelector(".isheet"), true); }
 
   let settingsTimer = 0, settingsPending = false;
+  app.addEventListener("focusout", () => { if (settingsPending) queueSettings(); });
   function queueSettings() {
     clearTimeout(settingsTimer);
     settingsPending = view === "settings";
     if (!settingsPending || document.hidden) return;
     settingsTimer = setTimeout(() => {
       if (view !== "settings" || document.hidden) return;
-      if (pushBusy || motionActive() || app.querySelector("[data-folding], select:focus, input:focus")) {
+      if (app.querySelector("select:focus, input:focus")) return;
+      if (pushBusy || motionActive() || app.querySelector("[data-folding]")) {
         queueSettings();
         return;
       }
@@ -6031,11 +6175,13 @@ window.__appStart = () => {
   }
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden && settingsPending) queueSettings();
+    if (!document.hidden && view === "settings") pushVerify();
   });
   function renderSettings(background = false) {
     settingsPending = false;
     clearTimeout(settingsTimer);
     if (view !== "settings") return;
+    if (!background) pushVerify();
     const pref = themePref();
     const opts = [["auto", inTG ? "Как в Telegram" : "Как в системе"], ["light", "Светлая"], ["dark", "Тёмная"]];
     const upd = meta && meta.updated ? fmtUpdated(meta.updated) : "";
@@ -6574,6 +6720,8 @@ window.__appStart = () => {
     } else if (act === "nlink-cancel") {
       haptic("light");
       linkCancel();
+    } else if (act === "nretry") {
+      if (canEditNotify() && saveNotice?.kind === "err") { scheduleSave(); flushNotify(); }
     } else if (act === "ntoggle") {
       if (!canEditNotify()) return;
       const k = el.dataset.k;
@@ -6734,7 +6882,7 @@ window.__appStart = () => {
 
   // ---------------- свежие данные при возвращении ----------------
   // Если приложение долго висело свёрнутым — тихо подтягиваем то, что бот выложил за это время.
-  let loadedAt = Date.now(), loadedDate = samaraNow().date, reloading = false;
+  let loadedAt = Date.now(), loadedDate = samaraNow().date, reloading = null;
   // Принудительно: по кнопке «Повторить», при появлении сети и раз в минуту, пока показано сохранённое
   function refreshNow() { loadedAt = 0; reloadIfStale(true); }
   // WebKit may keep the old document when a reload starts while offline.  In
@@ -6742,16 +6890,32 @@ window.__appStart = () => {
   // soon as the browser reports the connection loss instead of waiting for a
   // failed fetch or a successful reload.
   window.addEventListener("offline", () => {
-    if (!mem.g || mem.g._offline) return;
-    mem.g._offline = true;
+    if (mem.g) mem.g._offline = true;
     loadedAt = 0;
-    if (view === "schedule" || view === "teacher") { const y = scrollY; render(); scrollTo(0, y); }
+    refreshNotice();
   });
-  window.addEventListener("online", () => { if (mem.g && mem.g._offline) refreshNow(); });
-  setInterval(() => { if (mem.g && mem.g._offline && !document.hidden) refreshNow(); }, 60 * 1000);
-  async function reloadIfStale(force, quiet) {
-    if (reloading || (document.hidden && !force) || Date.now() - loadedAt < 10 * 60 * 1000) return;
-    reloading = true;
+  function reconnectSchedule() {
+    if (!document.hidden && navigator.onLine !== false && (!mem.g || mem.g._offline)) {
+      loadedAt = 0;
+      reloadIfStale(true,true);
+    }
+  }
+  window.addEventListener("online", () => {
+    if (reloading) reloading.then(reconnectSchedule);
+    else reconnectSchedule();
+  });
+  setInterval(reconnectSchedule, 60000);
+  function reloadIfStale(force, quiet) {
+    if (reloading) return reloading;
+    if (navigator.onLine === false) {
+      if (force && !quiet) toast("Нет сети");
+      return Promise.resolve(false);
+    }
+    if (!force && (document.hidden || (!mem.g?._offline && Date.now() - loadedAt < 600000))) return Promise.resolve(false);
+    reloading = refreshData(force, quiet).finally(() => { reloading = null; });
+    return reloading;
+  }
+  async function refreshData(force, quiet) {
     try {
       const [i, mt, ch, schedule] = await Promise.all([
         fetchJSON("data/index.json").catch(() => index),
@@ -6760,21 +6924,40 @@ window.__appStart = () => {
         fetchJSON("data/g.json"),
       ]);
       // Тихое обновление не заменяет открытую ленту под пальцем.
-      if (quiet || !force) while (!document.hidden && motionActive())
+      while (!document.hidden && (motionActive() || app.querySelector("[data-fx], [data-folding]")))
         await new Promise(resolve => setTimeout(resolve, 120));
       const g = visibleSchedule(schedule);
-      if (g._offline) {
-        if (quiet) { if (mem.g) mem.g._offline = true; if (view === "schedule") render(); return false; }   // показываем «нет сети» на сохранённом
-        if (force) { if (view === "settings") queueSettings(); else render(); toast(lastNetError ? `Не отвечает — ${lastNetError}` : "Нет сети"); }
+      if (g._offline || navigator.onLine === false) {
+        if (mem.g) mem.g._offline = true;
+        refreshNotice();
+        if (force && !quiet) toast(lastNetError ? `Не отвечает — ${lastNetError}` : "Нет сети");
         return false;
       }
-      // тихая проверка после быстрого запуска: всё то же самое — экран не трогаем совсем
-      const same = (a, b) => { try { return JSON.stringify(a) === JSON.stringify(b); } catch (e) { return false; } };
-      if ((quiet || !force) && loadedDate === samaraNow().date && same(g, mem.g) && same(i, index) && same(ch, changes)) {
+      // Обновление метки времени и ленты изменений не сбрасывает карточки расписания.
+      const same = (a,b) => {
+        if (a === b) return true;
+        const clean = v => { if (!v?._offline) return v; const {_offline, ...data} = v; return data; };
+        return JSON.stringify(clean(a)) === JSON.stringify(clean(b));
+      };
+      const date = samaraNow().date;
+      if (mem.g && loadedDate === date && same(g,mem.g) && same(i,index) && !(view === "teacher" && (force || mem[target]?._offline))) {
+        const updated = !same(mt,meta), feedChanged = !same(ch,changes);
+        delete mem.g._offline;
+        if (index && !i?._offline) delete index._offline;
         if (rosterSource !== rawGroup || rosterIndex !== index || rosterRev !== cabinetRevision ||
-            rosterDay !== samaraNow().date || !same(schedule, rawGroup)) updateRoster(schedule);
-        meta = mt; loadedAt = Date.now(); loadedDate = samaraNow().date;
-        syncBadge();
+            rosterDay !== date || (rawGroup !== mem.g && !same(schedule,rawGroup))) updateRoster(schedule);
+        meta = mt; loadedAt = Date.now();
+        if (feedChanged) {
+          changes = ch;
+          const savedTab = tabNodes.get("schedule");
+          if (savedTab) savedTab.changes = ch;
+          if (view === "notif") render();
+          if (view === "schedule") syncBell(app.querySelector(".bell"));
+          syncBadge();
+        }
+        if (updated && view === "settings") queueSettings();
+        refreshNotice();
+        if (!prefetched) prefetchTeachers();
         return true;
       }
       const newDay = samaraNow().date !== loadedDate;
@@ -6793,15 +6976,13 @@ window.__appStart = () => {
       loadedAt = Date.now(); loadedDate = samaraNow().date;
       opened.clear();
       if (view === "settings") queueSettings();
-      else if (view !== "teachers") render();   // в списке преподавателей не сбиваем поиск
-      if (view === "cabinet") window.studentCabinet.scheduleChanged?.();
+      else if (view !== "teachers" && view !== "cabinet" && view !== "stats") render();
+      window.studentCabinet.scheduleChanged?.();
       syncBadge();
       return true;
     } catch (e) {
       /* нет сети — попробуем в следующий раз */
       return false;
-    } finally {
-      reloading = false;
     }
   }
   // ---------------- раскрытие карточки пары ----------------
@@ -8724,7 +8905,7 @@ window.__appStart = () => {
   ROOT.classList.remove("booting");   // до этого момента панель и экран скрыты — без «призраков» на первом кадре
   // Быстрый запуск: расписание, сохранённое в прошлый раз, показываем сразу — без ожидания сети.
   // Свежее тихо подтягивается следом и перерисовывает экран, только если что-то изменилось.
-  const saved = (path) => { try { const v = store.get("cache:" + path); return v ? JSON.parse(v) : null; } catch (e) { return null; } };
+  function saved(path) { try { const v = store.get("cache:" + path); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
   const sg = saved("data/g.json"), si = saved("data/index.json");
   const startData = validSchedule(sg) && si
     ? Promise.resolve().then(() => {
@@ -8735,7 +8916,7 @@ window.__appStart = () => {
       if (navigator.onLine === false) sg._offline = true;
       rawGroup = sg;
       mem.g = visibleSchedule(sg);
-      setTimeout(() => { loadedAt = 0; reloadIfStale(true, true); }, 120);
+      if (!sg._offline) setTimeout(() => { loadedAt = 0; reloadIfStale(true, true); }, 120);
     })
     : Promise.all([
       fetchJSON("data/index.json").then((j) => { index = j; }).catch(() => {}),
@@ -8852,9 +9033,9 @@ window.__appStart = () => {
   };
   // --- число на иконке: сколько изменений расписания ещё не смотрели ---
   function syncBadge() {
-    const seen = store.get("seenChanges") || "";
+    const seen = postedTime(store.get("seenChanges"));
     let n = 0;
-    for (const c of changeItems()) if (String(c.ts) > seen) n++;
+    for (const c of changeItems()) if (postedTime(c.ts) > seen && !nHidden[nItemId(c)]) n++;
     try {
       if (navigator.setAppBadge) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
       // тот же счётчик, что увеличивает service worker при push об изменениях
@@ -8902,7 +9083,7 @@ window.__appStart = () => {
     return false;
   }
   async function readAppVersion(force) {
-    if (!APP_VER || linkBusy || pushBusy || (!force && Date.now() - verCheckedAt < 2 * 60e3)) return false;
+    if (!APP_VER || navigator.onLine === false || linkBusy || pushBusy || unsavedNotify() || (!force && Date.now() - verCheckedAt < 2 * 60e3)) return false;
     verCheckedAt = Date.now();
     try {
       const ctrl = typeof AbortController === "function" ? new AbortController() : null;
@@ -8917,7 +9098,7 @@ window.__appStart = () => {
       if (!await readyForVersion(j.v)) { verCheckedAt = 0; return false; }
       // Перезагрузка не прерывает жест, раскрытие и ввод в форме.
       while (!document.hidden && (motionActive() || app.querySelector("[data-folding]"))) await new Promise(resolve => setTimeout(resolve, 180));
-      if (document.hidden || linkBusy || pushBusy || sheetsOpen || document.querySelector('dialog[open], input:focus, textarea:focus, select:focus, [contenteditable]:focus, input[type=password]')) {
+      if (document.hidden || linkBusy || pushBusy || unsavedNotify() || sheetsOpen || document.querySelector('dialog[open], input:focus, textarea:focus, select:focus, [contenteditable]:focus, input[type=password]')) {
         verCheckedAt = 0; return false;
       }
       try {
@@ -9031,7 +9212,8 @@ window.__appStart = () => {
       // в личном кабинете — свежие данные с сайта вуза (подсказки о результате кабинет показывает сам)
       const cab = view === "cabinet" && window.studentCabinet && window.studentCabinet.refresh;
       const ok = view === "stats" ? !!(await loadAdminStats(true)) : cab ? await window.studentCabinet.refresh() : await reloadIfStale(true);
-      if (view === "stats") render();
+      if (view === "stats" && ok) render();
+      else if (view === "stats" && !ok) toast("Не удалось обновить статистику");
       await new Promise((r) => setTimeout(r, Math.max(0, 700 - (Date.now() - t0))));   // крутилка не мелькает
       release(420);
       if (ok && !cab) setTimeout(() => toast(view === "stats" ? "Статистика обновлена" : "Расписание обновлено"), 200);

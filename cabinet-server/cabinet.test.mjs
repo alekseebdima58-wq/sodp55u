@@ -1489,3 +1489,197 @@ test('PWA: настройки уведомлений раскрываются б
   assert.equal(await reduced.locator('#nfold').isVisible(), true);
   assert.equal(await reduced.locator('[data-nmotion]').count(), 0);
 });
+
+test('PWA: прокрученная форма уведомлений закрывается без скачка в последнем кадре', { timeout: 35000 }, async t => {
+  const app = staticApp(resolve(indexFile));
+  const url = await address(app);
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); await new Promise(done => app.close(done)); });
+  for (const [width, height] of [[402,874], [375,667], [320,568]]) {
+    const page = await browser.newPage({ viewport:{width,height}, deviceScaleFactor:3, isMobile:true,
+      hasTouch:true, serviceWorkers:'block', reducedMotion:'no-preference' });
+    page.setDefaultTimeout(5000);
+    await page.route('**/*', r => new URL(r.request().url()).origin === url ? r.continue() : r.abort());
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'standalone', {value:true});
+      localStorage.setItem('nkey', JSON.stringify({k:'1'.repeat(32)}));
+      localStorage.setItem('nOpen','1');
+    });
+    await page.goto(url + '/?n=15.1.1.1&now=2026-12-18T08:30');
+    await page.locator('.tabs .tab[data-tab=settings]').click();
+    const card = page.locator('#ncard');
+    await card.waitFor();
+    await page.evaluate(() => document.fonts.ready.then(() => scrollTo(0, 200)));
+    const sample = await card.evaluate(el => {
+      const slot = el.parentElement;
+      const pos = () => [slot,slot.previousElementSibling,slot.nextElementSibling].map(e=>e.getBoundingClientRect().top);
+      const y = scrollY, start = pos();
+      el.querySelector('.nhead').click();
+      const first = pos();
+      const clock = el.getAnimations().find(a => a.effect.getKeyframes().some(f => 'clipPath' in f));
+      const duration = clock.effect.getTiming().duration;
+      const effects = document.getElementById('app').getAnimations({subtree:true})
+        .filter(a => a.effect.getTiming().fill === 'both' && a.effect.getTiming().duration === duration);
+      for (const a of effects) { a.pause(); a.currentTime = duration - 0.1; }
+      const last = pos();
+      for (const a of effects) a.finish();
+      return {y, start, first, last};
+    });
+    await page.waitForFunction(() => document.querySelector('#nfold').hidden);
+    const end = await card.evaluate(el => {
+      const slot=el.parentElement;
+      return [slot,slot.previousElementSibling,slot.nextElementSibling].map(e=>e.getBoundingClientRect().top);
+    });
+    assert(sample.y > 0 && end[0] > sample.start[0]+10, 'браузер должен ограничить прокрутку');
+    assert(sample.first.every((y,i)=>Math.abs(y-sample.start[i])<1), 'скачок в начале, ширина '+width);
+    assert(sample.last.every((y,i)=>Math.abs(y-end[i])<1.1), 'скачок в конце, ширина '+width);
+    assert.equal(await page.locator('[data-nmotion], .nmotion-skin').count(),0);
+    await page.close();
+  }
+});
+
+test('PWA: при медленном ответе сохраняется последний выбор напоминания', { timeout: 25000 }, async t => {
+  const app = staticApp(resolve(indexFile));
+  const url = await address(app);
+  const browser = await launchBrowser();
+  const first = Promise.withResolvers(), last = Promise.withResolvers();
+  t.after(async () => {
+    first.resolve(); last.resolve();
+    await browser.close(); await new Promise(done => app.close(done));
+  });
+  const page = await browser.newPage({ serviceWorkers:'block', reducedMotion:'reduce' });
+  page.setDefaultTimeout(5000);
+  const codes = [];
+  await page.route('**/*', async r => {
+    const req = r.request();
+    if (new URL(req.url()).origin === url) return r.continue();
+    if (req.method() !== 'POST') return r.abort();
+    const code = JSON.parse(req.postData() || '{}').s;
+    if (!code) return r.abort();
+    codes.push(code);
+    await (codes.length === 1 ? first : last).promise;
+    return r.fulfill({ status:200, headers:{'Access-Control-Allow-Origin':'*'}, body:'{}' });
+  });
+  await page.addInitScript(() => {
+    localStorage.setItem('nkey', JSON.stringify({k:'1'.repeat(32)}));
+    localStorage.setItem('nOpen','1');
+  });
+  await page.goto(url+'/?n=15.1.1.1&now=2026-12-18T08:30');
+  await page.locator('.tabs .tab[data-tab=settings]').click();
+  const select = page.locator('#nmin');
+  await select.selectOption('5');
+  await waitFor(() => codes.length === 1, 4000);
+  await select.selectOption('10');
+  await select.selectOption('30');
+  await delay(900);
+  assert.deepEqual(codes,['5.1.1.1']);
+  first.resolve();
+  await waitFor(() => codes.length === 2, 4000);
+  assert.equal(await page.locator('#nstatus').textContent(),'Сохраняю…');
+  assert.equal(await page.evaluate(() => localStorage.getItem('nlocal')),null);
+  last.resolve();
+  await page.waitForFunction(() => document.querySelector('#nstatus').classList.contains('ok'));
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('nlocal')));
+  assert.deepEqual(codes,['5.1.1.1','30.1.1.1']);
+  assert.equal(saved.code,codes[1]);
+  assert.equal(saved.min,30);
+});
+
+async function openRefreshTest(t) {
+  const app = staticApp(resolve(indexFile));
+  const url = await address(app);
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); await new Promise(done => app.close(done)); });
+  const page = await browser.newPage({ viewport:{width:402,height:874}, deviceScaleFactor:3, isMobile:true,
+    hasTouch:true, serviceWorkers:'block', reducedMotion:'reduce' });
+  page.setDefaultTimeout(5000);
+  const lesson = (start,end,subject) => ({ number:'1', time:start+'–'+end, start,end,subject,type:'Лекция',room:'101',extra:'' });
+  const state = {reads:0, saves:[], fail:true, data:{
+    '/data/index.json':{group:'Тест',teachers:[],relay:'https://relay.example/test'},
+    '/data/meta.json':{updated:'2026-12-18T07:00:00+04:00'},
+    '/data/changes.json':{items:[]},
+    '/data/g.json':{type:'group', name:'Тест',weeks:[{monday:'2026-12-14',url:'x',
+      days:[0,1,2,3,4,5].map(idx=>({idx,name:'',date:'',lessons:[
+        lesson('08:00','09:35','Первый предмет'),lesson('09:50','11:25','Второй предмет')]}))}]}
+  }};
+  await page.addInitScript(() => {
+    localStorage.nkey=JSON.stringify({k:'1'.repeat(32)});
+    localStorage.nOpen='1';
+    Object.defineProperty(navigator,'standalone',{value:true});
+  });
+  await page.route('**/*',r=>{
+    const req=r.request(), u=new URL(req.url());
+    if (u.origin===url) {
+      if (u.pathname==='/data/g.json') state.reads++;
+      if (state.data[u.pathname]) return r.fulfill({json:state.data[u.pathname]});
+      return r.continue();
+    }
+    if (u.hostname==='relay.example' && req.method()==='POST') {
+      const code=JSON.parse(req.postData() || '{}').s;
+      if (code) {
+        state.saves.push(code);
+        return r.fulfill({status:state.fail ? 503 : 200, headers:{'Access-Control-Allow-Origin':'*'},body:'{}'});
+      }
+    }
+    return r.abort();
+  });
+  await page.goto(url+'/?n=15.1.1.1&now=2026-12-18T08:30');
+  await page.locator('[data-pager]').waitFor();
+  return {page,state};
+}
+
+test('PWA: обновление расписания без изменений и потеря сети сохраняют раскрытую пару', {timeout:25000}, async t=>{
+  const {page,state}=await openRefreshTest(t);
+  await page.locator('[data-cur] .cc').first().evaluate(el=>el.click());
+  const opened=await page.locator('[data-cur] .opened').first().elementHandle();
+  const refresh=()=>page.evaluate(()=>window.sodp.refreshGroupSchedule());
+  const results=await page.evaluate(()=>Promise.all([window.sodp.refreshGroupSchedule(),window.sodp.refreshGroupSchedule()]));
+  assert.deepEqual(results,[true,true]);
+  assert.equal(state.reads,2);
+  assert(await opened.evaluate(el=>el.isConnected));
+  await page.context().setOffline(true);
+  await page.locator('button.offline').waitFor();
+  assert.equal(await refresh(),false);
+  assert.equal(state.reads,2);
+  await page.context().setOffline(false);
+  await page.locator('button.offline').waitFor({state:'detached'});
+  assert(await opened.evaluate(el=>el.isConnected));
+  state.data['/data/g.json'].weeks[0].days[4].lessons[1].subject='Новый предмет';
+  assert(await refresh());
+  await page.locator('[data-cur]').getByText('Новый предмет',{exact:true}).first().waitFor();
+});
+
+test('PWA: ошибка сохранения видна после возврата и доступна повторная отправка', {timeout:20000}, async t=>{
+  const {page,state}=await openRefreshTest(t);
+  const settings=page.locator('.tabs .tab[data-tab=settings]');
+  await settings.tap();
+  await page.locator('#nmin').selectOption('30');
+  await page.locator('.tabs .tab[data-tab=schedule]').tap();
+  await waitFor(()=>state.saves.length===1,4000);
+  await settings.tap();
+  await page.locator('#nstatus.err').waitFor();
+  assert.equal(await page.evaluate(()=>localStorage.getItem('nlocal')),null);
+  state.fail=false;
+  await page.locator('[data-act=nretry]').tap();
+  await page.locator('#nstatus.ok').waitFor();
+  assert.deepEqual(state.saves,['30.1.1.1','30.1.1.1']);
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.nlocal).min),30);
+});
+
+test('PWA: оценки в UTC и сообщения расписания сравниваются по времени Самары', {timeout:20000}, async t=>{
+  const {page}=await openRefreshTest(t);
+  await page.evaluate(()=>{
+    localStorage.seenChanges='2026-12-18T08:00:00+04:00';
+    window.studentCabinet.feedItems=()=>[
+      {subject:'Первая',result:'Отлично',ts:'2026-12-18T04:20:00.000Z'},
+      {subject:'Вторая',result:'Хорошо',ts:'2026-12-17T21:15:00.000Z'}
+    ];
+  });
+  await page.locator('[data-act=notif]').first().tap();
+  const first=page.locator('.nlist').first();
+  await first.locator('[data-act=cabgrade]').first().waitFor();
+  assert.deepEqual(await first.locator('[data-act=cabgrade] .nc-ts').allTextContents(),['08:20','01:15']);
+  assert.equal(await first.locator('.nc').first().getAttribute('data-act'),'cabgrade');
+  assert.equal(await first.locator('[data-act=cabgrade].unread').count(),1);
+  assert.equal(await page.evaluate(()=>localStorage.seenChanges),'2026-12-18T04:20:00.000Z');
+});

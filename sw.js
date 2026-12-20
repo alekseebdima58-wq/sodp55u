@@ -1,8 +1,8 @@
 // Service worker расписания: приложение открывается с главного экрана даже без сети.
 // HTML и файлы кабинета меняются вместе при установке сборки. Значки и шрифты
 // берём из кэша. Офлайн-копией расписания (data/*.json) управляет сама страница.
-const CACHE = "shell-v107-c0f9f0731a76";
-const cabinetHash = "a8dc9f68b2b730371dbff0f6303511286a9a23e7d0d153495bf4561ca2b5c9b1";
+const CACHE = "shell-v109-446fb52a48e5";
+const cabinetHash = "ddc3198a1d89bb79bfb82d4ed20610c0df4a7f4af4dcd19234bdfb75ed4113ee";
 async function checkCabinet(response) {
   if (!response.ok || response.redirected || response.status === 206) throw new Error("Кабинет недоступен");
   const buffer = await response.clone().arrayBuffer();
@@ -85,6 +85,9 @@ self.addEventListener("fetch", (event) => {
 });
 
 const refreshing = new Map();
+// После успешной проверки не запрашиваем стили и манифест заново
+// при каждом возврате. У новой сборки собственный кэш.
+const verifiedAt = new Map();
 async function resolveShell(req, key, page) {
   const cache = await shellCache();
   const hit = cache && await cache.match(key).catch(() => null);
@@ -92,6 +95,8 @@ async function resolveShell(req, key, page) {
   // HTML и кабинет обновляются согласованно при установке sw.js.
   // Во время обычного запуска повторные запросы этих файлов не нужны.
   if (hit && (page || core.has(url.pathname.slice(appURL.pathname.length)) || /[.](woff2|png)$/i.test(url.pathname)))
+    return { response: hit };
+  if (hit && (self.navigator.onLine === false || Date.now() - (verifiedAt.get(req.url) || 0) < 60000))
     return { response: hit };
   if (hit && refreshing.has(req.url)) return { response: hit, saved: refreshing.get(req.url) };
   const network = fetch(req, { cache: "no-cache" }).then(response => {
@@ -103,12 +108,13 @@ async function resolveShell(req, key, page) {
     });
     return response;
   });
-  const saved = network.then(response => {
+  const saved = network.then(async response => {
     if (!cache || !response.ok || response.status === 206 || response.redirected) return;
     if (page && !response.headers.get("content-type")?.includes("text/html")) return;
     const tag = response.headers.get("etag");
-    if (tag && hit && tag === hit.headers.get("etag")) return;
-    return cache.put(key, hit ? response : response.clone());
+    if (!(tag && hit && tag === hit.headers.get("etag")))
+      await cache.put(key, hit ? response : response.clone());
+    if (!page && !url.search) verifiedAt.set(req.url, Date.now());
   }).catch(() => {});
   if (hit) {
     refreshing.set(req.url, saved);

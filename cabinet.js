@@ -137,6 +137,15 @@
   }
   const accountScope = (value) => value ? `${value.url}|${value.key.split(".")[0]}` : "";
   const scopedKey = (key, value = connection) => `${key}:${accountScope(value)}`;
+  let dataEventQueued = false;
+  function notifySchedule() {
+    if (dataEventQueued) return;
+    dataEventQueued = true;
+    queueMicrotask(() => {
+      dataEventQueued = false;
+      window.dispatchEvent(new Event("cabinet:data"));
+    });
+  }
   function replaceConnection(value) {
     lastVerified = 0;
     examsCache = controlsCache = kindsCache = null;
@@ -155,6 +164,7 @@
     loadError = "";
     reauthenticating = false;
     if (accountChanged) {
+      notifySchedule();
       gradeEvents = savedGradeEvents();
       openSteps.clear();
       closedSteps.clear();
@@ -220,6 +230,20 @@
     const numeric = rows.map((row) => String(row.result).trim().toLowerCase())
       .map((s) => ({ отлично: 5, хорошо: 4, удовлетворительно: 3, неудовлетворительно: 2, 5: 5, 4: 4, 3: 3, 2: 2 }[s])).filter(Boolean);
     return numeric.length ? numeric.reduce((a, b) => a + b, 0) / numeric.length : null;
+  }
+  const gradeSummaries = new WeakMap();
+  function gradeSummary() {
+    const source = gradeRows();
+    if (gradeSummaries.has(source)) return gradeSummaries.get(source);
+    const rows = source.filter(r => r.result);
+    let last = null, latest = "";
+    for (const row of rows) {
+      const key = dateKey(row.date);
+      if (!last || key > latest) { last = row; latest = key; }
+    }
+    const result = {rows, last, avg:average(rows), passed:rows.filter(r => markKind(r.result) !== "bad").length};
+    gradeSummaries.set(source,result);
+    return result;
   }
   const fmtAvg = (value) => value.toFixed(1).replace(".", ",");
   // «Имя Фамилия»: сайт в профиле показывает только имя — фамилию берём из ФИО в списке группы,
@@ -318,8 +342,22 @@
   const sessionKey = (event) => [dateKey(event.date), sessionStart(event.time), subjectKey(event.subject),
     controlOf(event.kind) || subjectKey(event.kind)].join("|");
   const canViewSession = () => !!connection && !!data && data.status !== "expired";
+  // Данные кабинета и расписание группы заменяются целиком при обновлении.
+  // Дату «сегодня» в кэш не включаем, она проверяется при показе события.
+  const sessionsBySnapshot = new WeakMap();
   function sessionEvents(includeGroup = false) {
     if (!canViewSession()) return [];
+    let cache = sessionsBySnapshot.get(data);
+    if (!cache) { cache = {}; sessionsBySnapshot.set(data, cache); }
+    if (!includeGroup) return cache.personal ??= buildSession(false);
+    const group = app().groupSchedule?.();
+    if (!cache.merged || cache.group !== group) {
+      cache.merged = buildSession(true);
+      cache.group = group;
+    }
+    return cache.merged;
+  }
+  function buildSession(includeGroup) {
     const events = (sections("session") || []).flatMap((s) => s.rows.map((r) => {
       const get = (n) => r[col(s, n)] || "";
       return { date: get("Дата"), time: get("Время"), subject: get("Дисциплина"), kind: get("Вид"), room: get("Аудитория"), teacher: get("Преподаватель") };
@@ -386,8 +424,7 @@
     if (data?.unavailable?.includes(id) && !list) return "Пока не обновился";
     if (!list) return data ? "Нет данных" : "";
     if (id === "grades") {
-      const rows = gradeRows().filter((r) => r.result);
-      const last = rows.slice().sort((a, b) => dateKey(b.date).localeCompare(dateKey(a.date)))[0];
+      const {last} = gradeSummary();
       return last ? `Последняя: ${last.result.toLowerCase()} · ${last.subject}` : "Оценок пока нет";
     }
     if (id === "trajectory") { const now = trajectoryNow(); return now ? `Сейчас ${now.title}` : "Нет семестров"; }
@@ -430,7 +467,7 @@
     dataTag = etag;
     schedulePoll();
     // расписание показывает сессию из кабинета — даём ему знать, что данные обновились
-    if (changed) { try { window.dispatchEvent(new Event("cabinet:data")); } catch (e) { /* старый браузер */ } }
+    if (changed) notifySchedule();
     if (!connection || snapshot?.version !== 1 || !snapshot.sections) return;
     try { localStorage.setItem(scopedKey(snapKey), JSON.stringify({ snapshot, etag })); }
     catch (e) { /* не влезла — остаётся прошлая копия со своей датой обновления */ }
@@ -442,17 +479,19 @@
     homeCache = null;
     data = null;
     dataTag = "";
+    notifySchedule();
     try { localStorage.removeItem(scopedKey(snapKey)); } catch (e) { /* без хранилища */ }
   }
   ({ snapshot: data, etag: dataTag } = cachedSnapshot());
 
   function noteGrades() {
     if (!data || !sections("grades")) return;
-    const rows = gradeRows().filter((r) => r.result);
+    const {rows} = gradeSummary();
     const known = readJSON(scopedKey(knownKey), null);
     const ids = rows.map(gradeId);
     if (!Array.isArray(known)) { writeJSON(scopedKey(knownKey), ids); return; }
-    const fresh = rows.filter((r) => !known.includes(gradeId(r)));
+    const previous = new Set(known);
+    const fresh = rows.filter((r,i) => !previous.has(ids[i]));
     if (!fresh.length) return;
     const ts = new Date().toISOString();
     gradeEvents = gradeEvents.concat(fresh.map((r) => ({ id: gradeId(r), ts, subject: r.subject, result: r.result, form: r.form, semester: r.semester, date: shortDate(r.date) })))
@@ -487,13 +526,10 @@
   }
 
   function heroHTML() {
-    const rows = gradeRows().filter((r) => r.result);
+    const {rows, avg, passed, last} = gradeSummary();
     if (!rows.length) return "";
-    const avg = average(rows);
-    const passed = rows.filter((r) => markKind(r.result) !== "bad").length;
     const kind = avg == null ? "k-lec" : avg >= 4.5 ? "k-lec" : avg >= 3.5 ? "k-oth" : "k-prac";
     const p = avg == null ? Math.round(passed / rows.length * 100) : Math.round((avg - 2) / 3 * 100);
-    const last = rows.slice().sort((a, b) => dateKey(b.date).localeCompare(dateKey(a.date)))[0];
     const now = trajectoryNow();
     const exam = nextExam();
     const lines = [
@@ -1346,6 +1382,7 @@
     const release = () => {
       if (!active()) return;
       refreshRequest = null;
+      schedulePoll();
       setStatus();
     };
     const timer = setTimeout(() => controller.abort(), 10000);
@@ -1388,9 +1425,10 @@
           const next = reply?.snapshot;
           if (next && (next.syncedAt !== before?.syncedAt || next.status !== before?.status)) {
             release();
+            lastVerified = Date.now();
             remember(next, reply.etag);
             noteGrades();
-            draw();
+            if (next.status === "expired") draw(); else drawWhenIdle();
             if (next.status === "expired") say("Вход в кабинет вуза истёк — войдите снова");
             else if (next.status === "error") say("Сайт вуза не ответил — показаны прошлые данные");
             else say("Кабинет обновлён");
@@ -1623,7 +1661,11 @@
   window.studentCabinet = {
     teachingTerms,
     refresh,
-    scheduleChanged() { if (canViewSession() && (page === "session" || page === "home")) drawWhenIdle(); },
+    scheduleChanged() {
+      if (!canViewSession()) return;
+      homeCache = null;
+      if (page === "session" || page === "home") drawWhenIdle();
+    },
     reload: () => load(),
     // экзамены, зачёты и консультации на день («2026-12-25») — для карточек в расписании
     examsOn: (iso) => (canViewSession() ? examsByDay().get(iso) || [] : []),
@@ -1687,16 +1729,20 @@
   // Один таймер для активного кабинета. Скрытая вкладка не опрашивает сервер.
   function schedulePoll() {
     clearTimeout(pollTimer);
-    if (document.hidden || !connection || !root?.isConnected) return;
+    if (document.hidden || navigator.onLine === false || !connection || !root?.isConnected || refreshRequest) return;
     pollTimer = setTimeout(() => {
       if (!document.hidden && root?.isConnected) load();
     }, data?.status === "pending" ? 4000 :
       !request && lastVerified && !loadError ? Math.max(1000, Math.min(60000, 60000 - (Date.now() - lastVerified))) : 60000);
   }
+  window.addEventListener("offline", () => clearTimeout(pollTimer));
+  window.addEventListener("online", () => {
+    if (!document.hidden && root?.isConnected && connection) loadOnMount();
+  });
   document.addEventListener("visibilitychange", () => {
     schedulePoll();
     if (!document.hidden) {
-      if (homeDirty && root?.isConnected) drawWhenIdle();
+      if ((homeDirty || homeDay !== +today()) && root?.isConnected && !root.querySelector("form, dialog[open]")) drawWhenIdle();
       // После краткого переключения приложений используем уже проверенные данные.
       if (root?.isConnected) loadOnMount();
     }

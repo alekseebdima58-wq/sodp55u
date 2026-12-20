@@ -19,7 +19,9 @@ API = f"https://storage.yandexcloud.net/{BUCKET}/"
 REPO = "https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/"
 MIME = {"cabinet.js": "application/javascript; charset=utf-8", "index.html": "text/html; charset=utf-8", "sw.js": "application/javascript",
         "version.json": "application/json"}
-VERSION = "c0f9f0731a76"
+VERSION = "446fb52a48e5"
+SCROLL_PREVIOUS = "4662c6f5355e"
+CORNER_PREVIOUS = "c0f9f0731a76"
 CLIP_PREVIOUS = "a07d8e12e33e"
 NOTIFY_PREVIOUS = "e446d07fe133"
 OPT_PREVIOUS = "6426f514d11c"
@@ -132,11 +134,25 @@ CLIP_PREVIOUS_HASH = {
     "version.json": "2a84e31b29e499ded67d3c198c403df53d9d0024ea02929d7538fd4bcf03f3c6"
 }
 
-HASH = {
+CORNER_PREVIOUS_HASH = {
     "cabinet.js": "a8dc9f68b2b730371dbff0f6303511286a9a23e7d0d153495bf4561ca2b5c9b1",
     "index.html": "89d5a93646f121142b335ce4d78e46c993ebe484de25a180e4c1671e70cd1963",
     "sw.js": "e843314171a2d4da5ad84670bba6e2323be0d78d7bf5e65cf2fcdda7208d8bf5",
     "version.json": "fc58cdb168da9182eb6401cf0be6beaf69dd49e821eeff40362ff30687533a72"
+}
+
+SCROLL_PREVIOUS_HASH = {
+    "cabinet.js": "a8dc9f68b2b730371dbff0f6303511286a9a23e7d0d153495bf4561ca2b5c9b1",
+    "index.html": "69422bfe16649074cede061e95c408379ee3b9902da7325680aa8b1168c3d0b7",
+    "sw.js": "a5fc4669fa578311c8e477b7d218cf937e01bcf66eb87a95e34e6223edc61b5c",
+    "version.json": "1bdbddece72cc0c5d79035d321031731bf5f329393d3cc98b02e904a9daee811"
+}
+
+HASH = {
+    "cabinet.js": "ddc3198a1d89bb79bfb82d4ed20610c0df4a7f4af4dcd19234bdfb75ed4113ee",
+    "index.html": "e4146a76c43414d33820e7fbb29b6f557f8e780dbaf6c1775cc6bcd6c12879cf",
+    "sw.js": "fa17b38ad72034b8dc338415deb867ab7ac1b9b35791823bded253a7d0a5ab1b",
+    "version.json": "9209ce69a096278f591018700d83704ba3989b4332a63f122fa36c682509c2b4"
 }
 
 def digest(data):
@@ -231,10 +247,10 @@ def install(rev):
     for folder in (local, cloud):
         version = json.loads((folder/"version.json").read_bytes())["v"]
         print(folder.name, version, flush=True)
-        if version not in (LEGACY_VERSION, PREVIOUS, INTERMEDIATE, LAST_VERSION, PRIOR, CARDS, TABS, PRESS, MOTION, UNIFIED, UNIFIED_FIX, AUDIT, OPT_PREVIOUS, NOTIFY_PREVIOUS, CLIP_PREVIOUS, VERSION):
+        if version not in (LEGACY_VERSION, PREVIOUS, INTERMEDIATE, LAST_VERSION, PRIOR, CARDS, TABS, PRESS, MOTION, UNIFIED, UNIFIED_FIX, AUDIT, OPT_PREVIOUS, NOTIFY_PREVIOUS, CLIP_PREVIOUS, CORNER_PREVIOUS, SCROLL_PREVIOUS, VERSION):
             raise RuntimeError("Другая версия, установка остановлена")
         for n in MIME:
-            if digest((folder/n).read_bytes()) not in (OLD[n], LEGACY[n], INTERMEDIATE_HASH[n], LAST_HASH[n], PRIOR_HASH[n], CARDS_HASH[n], TABS_HASH[n], PRESS_HASH[n], MOTION_HASH[n], UNIFIED_HASH[n], UNIFIED_FIX_HASH[n], AUDIT_HASH[n], OPT_PREVIOUS_HASH[n], NOTIFY_PREVIOUS_HASH[n], CLIP_PREVIOUS_HASH[n], HASH[n]):
+            if digest((folder/n).read_bytes()) not in (OLD[n], LEGACY[n], INTERMEDIATE_HASH[n], LAST_HASH[n], PRIOR_HASH[n], CARDS_HASH[n], TABS_HASH[n], PRESS_HASH[n], MOTION_HASH[n], UNIFIED_HASH[n], UNIFIED_FIX_HASH[n], AUDIT_HASH[n], OPT_PREVIOUS_HASH[n], NOTIFY_PREVIOUS_HASH[n], CLIP_PREVIOUS_HASH[n], CORNER_PREVIOUS_HASH[n], SCROLL_PREVIOUS_HASH[n], HASH[n]):
                 raise RuntimeError(f"Файл отличается от известных сборок: {folder.name}/{n}")
     done = []
     try:
