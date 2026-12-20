@@ -1479,7 +1479,7 @@
   // Кольцо и цифра в плашке (средний балл, дни до экзамена) доезжают от прежнего значения до нового,
   // а не перескакивают. Плашка новая (содержимое изменилось) — прежнее значение берём у старой.
   function tweenHero(from, to) {
-    if (reduced()) return;
+    if (reduced() || document.hidden) return;
     const oldArc = from.querySelector(".arc"), arc = to.querySelector(".arc");
     if (oldArc && arc && oldArc.style.strokeDashoffset !== arc.style.strokeDashoffset) {
       arc.animate([{ strokeDashoffset: oldArc.style.strokeDashoffset }, { strokeDashoffset: arc.style.strokeDashoffset }],
@@ -1490,8 +1490,11 @@
     const a = parse(oldNum), b = parse(num);
     if (!Number.isFinite(a) || !Number.isFinite(b) || a === b) return;
     const final = num.textContent, digits = final.includes(",") ? 1 : 0, start = performance.now();
+    // Новая карточка уже в DOM. До первого кадра оставляем видимое значение
+    // предыдущей, в том числе при обновлении во время пересчёта.
+    num.textContent = oldNum.textContent;
     const step = (now) => {
-      if (!num.isConnected || document.hidden) { num.textContent = final; return; }
+      if (!num.isConnected || document.hidden || reduced()) { num.textContent = final; return; }
       const t = Math.max(0, Math.min(1, (now - start) / 900)), e = 1 - Math.pow(1 - t, 3);
       const value = t < 1 ? (a + (b - a) * e).toFixed(digits).replace(".", ",") : final;
       if (num.textContent !== value) num.textContent = value;

@@ -1030,9 +1030,23 @@ test('PWA: анимации кабинета, плашка сессии, фор�
 
   // Кольцо и цифра «Успеваемости» доезжают до нового значения
   assert.equal(await page.locator('.cab-hero .rv b').textContent(), '3,5');
+  // Считываем значение после замены карточки, до первого requestAnimationFrame.
+  // Проверка только в середине анимации пропускает вспышку итогового балла.
+  await page.evaluate(() => {
+    const root = document.querySelector('.cabinet');
+    const initial = root.querySelector('.cab-hero');
+    const observer = new MutationObserver(() => {
+      const current = root.querySelector('.cab-hero');
+      if (!current || current === initial) return;
+      window.firstGrade = current.querySelector('.rv b').textContent;
+      observer.disconnect();
+    });
+    observer.observe(root, {childList:true});
+  });
   snapshot = { ...snapshot, syncedAt: '2026-11-19T06:00:00Z', sections: { ...snapshot.sections, grades: grades([['Рельсовые цепи', 'Экзамен', '18.11.2026', 'Отлично']]) } };
   await page.evaluate(() => window.studentCabinet.reload());
   await page.waitForFunction(() => document.querySelector('.cab-hero .arc')?.getAnimations().length > 0);
+  assert.equal(await page.evaluate(() => window.firstGrade), '3,5', 'до первого кадра остаётся прежний балл');
   const mid = await page.locator('.cab-hero .rv b').textContent();
   assert.notEqual(mid, '4,5', 'цифра пересчитывается, а не перескакивает');
   await page.waitForFunction(() => document.querySelector('.cab-hero .rv b').textContent === '4,5');
