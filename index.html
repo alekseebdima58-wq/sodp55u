@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="59adc7eaea34">
+<meta name="app-ver" content="74a89db3c81d">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -387,7 +387,7 @@ h1 { margin: 6px 0 0;  font-weight: 700; letter-spacing: -.02em; line-height: 1.
 }
 .search input {
   flex: 1; min-width: 0; height: 44px; border: 0; outline: none; background: transparent;
-  color: var(--text); font: inherit; font-size: calc(15px * var(--fs, 1));
+  color: var(--text); font: inherit; font-size: max(16px, calc(15px * var(--fs, 1)));
 }
 .search input::placeholder { color: var(--muted); }
 .sec {  font-size: calc(12px * var(--fs, 1)); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
@@ -446,7 +446,7 @@ h1 { margin: 6px 0 0;  font-weight: 700; letter-spacing: -.02em; line-height: 1.
 .selrow span { flex: 1; }
 .nsel {
   height: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--strong);
-  background: var(--surface2); color: var(--text); font: inherit; font-size: calc(14px * var(--fs, 1)); font-weight: 600;
+  background: var(--surface2); color: var(--text); font: inherit; font-size: max(16px, calc(14px * var(--fs, 1))); font-weight: 600;
 }
 .nstatus { margin: 8px 4px 0; font-size: calc(12px * var(--fs, 1)); line-height: 1.45; color: var(--muted); }
 /* Раскрывающаяся карточка уведомлений: шапка со сводкой, внутри — тумблеры */
@@ -1880,7 +1880,7 @@ html.glass .row :is(.card, .cc) { border-color: transparent; }
 .rs-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 8px; }
 .rs-in { display: flex; flex-direction: column; gap: 4px; font-size: calc(12px * var(--fs, 1)); font-weight: 600; color: var(--muted); }
 .rs-in input { height: 46px; padding: 0 12px; border: 1px solid var(--hair); border-radius: 12px; background: var(--bg); color: var(--text);
-  font: inherit; font-size: calc(17px * var(--fs, 1)); font-weight: 600; outline: none; }
+  font: inherit; font-size: max(16px, calc(17px * var(--fs, 1))); font-weight: 600; outline: none; }
 .rs-in input:focus { border-color: var(--accent); }
 .rs-ck { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: calc(15px * var(--fs, 1)); color: var(--text); }
 .rs-ck input { width: 20px; height: 20px; accent-color: var(--accent); }
@@ -3671,10 +3671,10 @@ window.__appStart = () => {
     if (next) go(...next);
     else if (backFirst && stack.length) goBack();
   }
-  function go(v, t, push) {
+  function go(v, t, push, lessonDate) {
     if (navBusy) {
       if (!returningNow && v === view && (!t || t === target)) return;
-      pendingNav = [v,t,push];
+      pendingNav = [v,t,push,lessonDate];
       backQueued = false;
       return;
     }
@@ -3690,6 +3690,11 @@ window.__appStart = () => {
     else stack = [];
     view = v;
     if (t) target = t;
+    // У группы и преподавателя могут отсутствовать разные недели.
+    if (v === "teacher" && lessonDate) {
+      keepMonday[t] = mondayOf(lessonDate);
+      pos[t] = { w: 0, d: weekday(lessonDate) };
+    }
     enterNext = false;
     opened.clear();
     syncBack();
@@ -3808,7 +3813,7 @@ window.__appStart = () => {
     else statusText = l.number && l.number !== "?" ? `${l.number} пара` : (s != null && e != null ? dur(e - s) : "");
     const teacher = isTeacher ? null : matchTeacher(l.extra);
     return {
-      type: "lesson", i, key, st, k, compact, p, statusText,
+      type: "lesson", i, key, date, st, k, compact, p, statusText,
       start: l.start || "", end: l.end || "", time: l.time || "",
       subject: l.subject || "Занятие", room: labels.room, room0: labels.room0, extra: (l.extra || "").trim(), teacher,
       first: i === 0, last: i === n - 1, afterPast,
@@ -3997,7 +4002,7 @@ window.__appStart = () => {
       if (isTeacher) {
         if (it.extra) who = `<span>${I.users}<span class="x">${esc(it.extra)}</span></span>`;
       } else if (it.teacher) {
-        who = `<button class="tlink" data-act="teacher" data-t="${esc(it.teacher.id)}">${I.user}<span class="x">${esc(shortName(it.teacher.name))}</span></button>`;
+        who = `<button class="tlink" data-act="teacher" data-t="${esc(it.teacher.id)}" data-date="${esc(it.date)}">${I.user}<span class="x">${esc(shortName(it.teacher.name))}</span></button>`;
       } else if (it.extra) {
         who = `<span>${I.user}<span class="x">${esc(it.extra)}</span></span>`;
       }
@@ -5552,6 +5557,7 @@ window.__appStart = () => {
     savingNotify = true;
     const current = () => revision === saveRevision && state === nstate && key === nkey;
     const t = Date.now();
+    let failure = "Не удалось подготовить запрос";
     const ctrl = new AbortController();
     const timeout = setTimeout(() => ctrl.abort(), 12000);
     try {
@@ -5559,14 +5565,21 @@ window.__appStart = () => {
       const h = await hmacHex(key, `${code}|${t}|${nonce}`);
       if (!current()) return;
       const body = JSON.stringify({ s: code, t, n: nonce, h });
+      failure = "Нет ответа от сервера";
       const r = await fetch(index.relay, {method:"POST", body, signal:ctrl.signal, keepalive:true});
       if (!current()) return;
-      if (r.type === "opaque" || !r.ok) throw new Error(String(r.status));
+      if (r.type === "opaque" || !r.ok) {
+        if (r.status) failure = "Ошибка HTTP " + r.status;
+        throw new Error(failure);
+      }
       store.set("nlocal", JSON.stringify({ code, min, t, u: TG_USER }));
-      showSaveNotice("Сохранено ✓", "ok");
+      showSaveNotice("Запрос передан. Проверьте настройки в боте.", "ok");
       if (tg && tg.HapticFeedback && tgAtLeast("6.1")) { try { tg.HapticFeedback.notificationOccurred("success"); } catch (e) { /* старый клиент */ } }
     } catch (e) {
-      if (current()) showSaveNotice(`Сервер не подтвердил сохранение. <button class="flink" data-act="nretry">Повторить</button> · <button class="flink" data-act="notify-settings">Изменить в чате</button>`, "err");
+      if (ctrl.signal.aborted) failure = "Время ожидания истекло";
+      else if (navigator.onLine === false) failure = "Нет сети";
+      const setting = state.on ? `Напоминание за ${min} мин` : "Уведомления";
+      if (current()) showSaveNotice(`${setting}. Сохранение не подтверждено. ${failure}. <button class="flink" data-act="nretry">Повторить</button> · <button class="flink" data-act="notify-settings">Изменить в чате</button>`, "err");
     } finally {
       clearTimeout(timeout);
       savingNotify = false;
@@ -5758,7 +5771,7 @@ window.__appStart = () => {
   }
   function teachersMarkup() {
     return `<div class="top"><div><div class="eyebrow">${esc((index && index.group) || "СОДП-55у")}</div><h1>Преподаватели</h1></div></div>
-      <label class="search">${I.search}<input id="q" type="search" placeholder="Поиск по фамилии" aria-label="Поиск преподавателя" autocomplete="off" value="${esc(query)}"></label>
+      <label class="search">${I.search}<input id="q" name="teacher-search" type="search" inputmode="search" enterkeyhint="search" autocorrect="off" spellcheck="false" placeholder="Поиск по фамилии" aria-label="Поиск преподавателя" autocomplete="off" value="${esc(query)}"></label>
       <div id="tlists">${teacherListsHTML()}</div>`;
   }
   // ---------------- установка на главный экран ----------------
@@ -6688,7 +6701,7 @@ window.__appStart = () => {
       }
     } else if (act === "teacher") {
       haptic("light");
-      go("teacher", el.dataset.t, true);
+      go("teacher", el.dataset.t, true, el.dataset.date);
     } else if (act === "exam") {   // карточка сессии в расписании — раздел «Сессия» личного кабинета
       haptic("light");
       go("cabinet", "cab:session", true);
