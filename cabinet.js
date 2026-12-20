@@ -1194,7 +1194,7 @@
   }
 
   // ---------- отрисовка ----------
-  let lastView = "", pendingDraw = 0;
+  let lastView = "", pendingDraw = 0, centeredChip = null;
   // Поступившие оценки сохраняем сразу. Обновление уже открытого экрана ждёт паузы в жесте.
   function drawWhenIdle() {
     homeDirty = true;
@@ -1206,6 +1206,7 @@
   }
   function draw() {
     clearTimeout(pendingDraw);
+    if (!centeredChip?.isConnected) centeredChip = null;
     homeDirty = true;
     if (!root?.isConnected) return;
     // перерисовка того же экрана (выбор семестра, раскрытие приказа, свежие данные) не сбрасывает прокрутку и фокус
@@ -1231,13 +1232,16 @@
     }
     else if (newHero && newHero !== oldHero && keepY !== null && newHero.classList.contains("cab-session-hero") === oldHero.classList.contains("cab-session-hero")) tweenHero(oldHero, newHero);
     // После всех замен считываем геометрию одним проходом, до записи scrollLeft.
-    const chip = root.querySelector(".cab-chip.on"), strip = chip?.parentElement;
+    const chip = page === "grades" || page === "plan" ? root.querySelector(".cab-chip.on") : null;
+    const strip = chip?.parentElement;
     const resetY = keepY !== null && Math.abs(window.scrollY - keepY) > 1;
-    if (strip) {
+    if (strip && (keepY === null || chip !== centeredChip)) {
+      centeredChip = chip;
       const x = chip.offsetLeft - (strip.offsetParent === chip.offsetParent ? strip.offsetLeft : 0)
         - (strip.clientWidth - chip.offsetWidth) / 2;
       if (Math.abs(strip.scrollLeft - x) > 1) strip.scrollLeft = x;
     }
+    if (!chip) centeredChip = null;
     if (resetY) window.scrollTo({ top: keepY, behavior: "instant" });
     if (focusKey && !root.contains(document.activeElement)) {
       const again = root.querySelector(focusKey);
@@ -1274,10 +1278,25 @@
           fragment.innerHTML = markup;
           const next = fragment.content.querySelector(".cab-hero");
           if (next && next.parentNode === fragment.content && next.dataset.k === hero.dataset.k) {
-            while (hero.previousSibling) hero.previousSibling.remove();
-            while (hero.nextSibling) hero.nextSibling.remove();
-            while (next.previousSibling) hero.before(next.parentNode.firstChild);
-            while (next.nextSibling) hero.after(next.parentNode.lastChild);
+            // Обновление оценок не пересоздаёт заголовок, меню и кнопки,
+            // если изменился только статус. Само свечение остаётся подключённым.
+            const syncSide = (side, insert) => {
+              let old = hero[side], fresh = next[side], anchor = hero;
+              while (old || fresh) {
+                const a = old?.[side], b = fresh?.[side];
+                if (!fresh) old.remove();
+                else if (old?.isEqualNode(fresh)) anchor = old;
+                else {
+                  if (old) old.replaceWith(fresh);
+                  else anchor[insert](fresh);
+                  anchor = fresh;
+                }
+                old = a;
+                fresh = b;
+              }
+            };
+            syncSide("previousSibling", "before");
+            syncSide("nextSibling", "after");
           } else root.replaceChildren(fragment.content);
         } else root.innerHTML = markup;
       }
@@ -1326,7 +1345,7 @@
       }
       else {
         if (!next.notModified && next.etag !== dataTag) remember(data, next.etag);
-        if (hadError) setStatus();
+        if (hadError) statusWhenIdle();
       }
       if (!prefetchOnly || root?.isConnected) linkNotify();
     } catch (error) {
@@ -1334,7 +1353,7 @@
       const redraw = (!data && !loadError) || (error.status === 401 && !!data);
       loadError = error.message;
       if (error.status === 401) { forget(); gradeEvents = []; }
-      if (redraw) draw(); else setStatus();
+      if (redraw) draw(); else statusWhenIdle();
     } finally {
       clearTimeout(timer);
       if (request === controller) { request = null; schedulePoll(); }
@@ -1364,6 +1383,16 @@
 
   // «Потянуть вниз»: сервер сразу идёт на сайт вуза (каждый раз), приложение ждёт новую копию.
   // Возвращает true, если запрос принят: крутилка приложения убирается сразу, а данные дорисуются сами.
+  let pendingStatus = 0;
+  function statusWhenIdle() {
+    clearTimeout(pendingStatus);
+    if (!root?.isConnected || page !== "home") return;
+    if (app().interacting?.() && !document.hidden) {
+      pendingStatus = setTimeout(statusWhenIdle, 180);
+      return;
+    }
+    setStatus();
+  }
   const setStatus = () => { const el = root?.querySelector("[data-cabinet-status]"); if (el) {
     const text = cabinetStatus();
     if (el.textContent !== text) { el.textContent = text; homeCache = null; }

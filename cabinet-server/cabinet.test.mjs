@@ -1019,6 +1019,15 @@ test('PWA: анимации кабинета, плашка сессии, фор�
   await openWithSnapshot(page, page.getByRole('button', { name: 'Личный кабинет', exact: true }));
   await page.locator('.cab-card').waitFor();
 
+  // При смене одной даты синхронизации не теряем шапку, меню и свет.
+  const kept = await page.evaluateHandle(()=>['.cabinet > .top', '.cab-hero', '.cabinet .item[data-page="grades"]'].map(s=>document.querySelector(s)));
+  snapshot = {...snapshot, syncedAt:'2026-11-18T05:42:00Z'};
+  const previousStatus = await page.locator('[data-cabinet-status]').textContent();
+  await page.evaluate(()=>window.studentCabinet.reload());
+  await page.waitForFunction(text=>document.querySelector('[data-cabinet-status]').textContent!==text, previousStatus, {timeout:5500});
+  assert(await kept.evaluate(nodes=>nodes.every(el=>el?.isConnected)));
+  await kept.dispose();
+
   // Кольцо и цифра «Успеваемости» доезжают до нового значения
   assert.equal(await page.locator('.cab-hero .rv b').textContent(), '3,5');
   snapshot = { ...snapshot, syncedAt: '2026-11-19T06:00:00Z', sections: { ...snapshot.sections, grades: grades([['Рельсовые цепи', 'Экзамен', '18.11.2026', 'Отлично']]) } };
@@ -1682,4 +1691,24 @@ test('PWA: оценки в UTC и сообщения расписания сра
   assert.equal(await first.locator('.nc').first().getAttribute('data-act'),'cabgrade');
   assert.equal(await first.locator('[data-act=cabgrade].unread').count(),1);
   assert.equal(await page.evaluate(()=>localStorage.seenChanges),'2026-12-18T04:20:00.000Z');
+});
+
+test('PWA: после дальнего сдвига ленты день и оба соседа готовы, настройки используют актуальную тему', {timeout:25000}, async t=>{
+  const {page}=await openRefreshTest(t);
+  const pager=page.locator('[data-pager]');
+  await pager.evaluate(el=>{ el.scrollLeft=el.clientWidth; });
+  await page.waitForFunction(()=>document.querySelector('[data-cur]')?.dataset.i==='1');
+  assert.deepEqual(await pager.evaluate(el=>[0,1,2].map(i=> {
+    const day=el.children[i];
+    return [day.hasAttribute('data-lazy'),!!day.querySelector('.row'),day.inert];
+  })),[[false,true,true],[false,true,false],[false,true,true]]);
+  await page.locator('.day[data-d="4"]').tap();
+  await page.waitForFunction(()=>document.querySelector('[data-cur]')?.dataset.i==='4');
+  assert.equal(await page.locator('.day.on').getAttribute('data-d'),'4');
+  await page.waitForTimeout(1100);
+  await page.evaluate(()=>localStorage.setItem('theme','dark'));
+  await page.locator('.tabs .tab[data-tab=settings]').tap();
+  assert.equal(await page.locator('[data-act=theme][aria-pressed=true]').getAttribute('data-v'),'dark');
+  assert.equal(await page.locator('#nmin').inputValue(),'15');
+  assert.equal(await page.locator('#ncard').count(),1);
 });
