@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="74a89db3c81d">
+<meta name="app-ver" content="3f8add60b587">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -2128,8 +2128,12 @@ window.__appStart = () => {
   // ожидание принудительной раскладки, если браузер выполнил её внутри.
   let swipeTrace = null; // Только на время ручного замера
   let timing = null, diagnosticOff = new Set(), refreshLights = () => {};
+  let profileSpans = null;
   function recordTime(label, begin) {
-    if (timing) (timing[label] ||= []).push(performance.now() - begin);
+    if (!timing) return;
+    const end = performance.now();
+    (timing[label] ||= []).push(end - begin);
+    if (profileSpans && end - begin >= 1) profileSpans.push({label, begin, end});
   }
   function timed(label, fn, ...args) {
     const begin = performance.now();
@@ -2147,6 +2151,9 @@ window.__appStart = () => {
     if (misses >= 3 || gap >= 40) calmAfter = stamp + 650;
   }
   function flushFrame() {
+    return timing ? timed("Чтение и запись DOM", flushFrameBody) : flushFrameBody();
+  }
+  function flushFrameBody() {
     uiFrame = 0;
     if (!frameJobs.size) return;
     const jobs = [...frameJobs.values()], writes = [];
@@ -2625,6 +2632,7 @@ window.__appStart = () => {
     } catch (e) { /* нет сохранённого ключа */ }
     return "";
   })();
+  let relayOnly = false;
   let nstate = (() => {
     let state = parseCode(QS.get("n"));
     const ts = (+QS.get("ts") || 0) * 1000;
@@ -2633,6 +2641,7 @@ window.__appStart = () => {
       const local = JSON.parse(store.get("nlocal") || "null");
       if (local && (!TG_USER || !local.u || local.u === TG_USER) && local.t > ts && parseCode(local.code)) {
         state = parseCode(local.code);
+        relayOnly = local.fromBot !== true;
         if (local.min) state.min = local.min;
       }
     } catch (e) { /* нет сохранённого */ }
@@ -3454,6 +3463,9 @@ window.__appStart = () => {
     return list;
   }
   function snapshot() {
+    return timing ? timed("Копия экрана", snapshotBody) : snapshotBody();
+  }
+  function snapshotBody() {
     try {
       // Плывущий свет на видимых карточках («Сейчас», «Успеваемость») копируем застывшим в текущем положении:
       // раньше его из снимка убирали, и при возврате назад карточка без света сменялась карточкой со светом — рывок
@@ -4928,7 +4940,7 @@ window.__appStart = () => {
       <span class="tr"><span class="kn"></span></span></button></div>`;
     const opts = [5, 10, 15, 30].map((m) => `<option value="${m}"${m === nstate.min ? " selected" : ""}>${m} мин</option>`).join("");
     const status = canEditNotify()
-      ? saveNotice?.html || `Изменения сохраняются сами`
+      ? saveNotice?.html || (relayOnly ? "На устройстве показан последний отправленный выбор. Проверьте его в боте." : "Изменения сохраняются сами")
       : canLinkNotify()
         ? `Чтобы менять здесь, <button class="flink" data-act="nlink">подключите приложение</button> — один раз`
         : `Менять можно в чате с ботом. <button class="flink" data-act="notify-settings">Настроить в чате</button>`;
@@ -5282,8 +5294,9 @@ window.__appStart = () => {
     ++saveRevision;
     nkey = res.key;
     store.set("nkey", JSON.stringify({ k: res.key, u: TG_USER }));
+    relayOnly = false;
     nstate = parseCode(res.n);
-    store.set("nlocal", JSON.stringify({ code: res.n, min: nstate.min, t: res.ts * 1000, u: TG_USER }));
+    store.set("nlocal", JSON.stringify({ code: res.n, fromBot:true, min: nstate.min, t: res.ts * 1000, u: TG_USER }));
     store.set("nlinkPending", "");
     if (tg && tg.HapticFeedback && tgAtLeast("6.1")) { try { tg.HapticFeedback.notificationOccurred("success"); } catch (e) { /* старый клиент */ } }
     statSend();
@@ -5565,13 +5578,27 @@ window.__appStart = () => {
       const h = await hmacHex(key, `${code}|${t}|${nonce}`);
       if (!current()) return;
       const body = JSON.stringify({ s: code, t, n: nonce, h });
-      failure = "Нет ответа от сервера";
-      const r = await fetch(index.relay, {method:"POST", body, signal:ctrl.signal, keepalive:true});
+      // Повторяем только при сбое транспорта, без нового времени и подписи.
+      // Дубликат с тем же t отбрасывается обработчиком настроек бота.
+      const send = () => fetch(index.relay, {method:"POST", body, signal:ctrl.signal,
+        keepalive:document.hidden === true, credentials:"omit", referrerPolicy:"no-referrer"});
+      failure = "Нет читаемого ответа от ntfy";
+      let r;
+      try { r = await send(); }
+      catch (err) {
+        if (!(err instanceof TypeError) || ctrl.signal.aborted || document.hidden || navigator.onLine === false) throw err;
+        await new Promise(resolve => setTimeout(resolve, 900));
+        if (!current()) return;
+        if (ctrl.signal.aborted || document.hidden || navigator.onLine === false) throw err;
+        failure = "Нет читаемого ответа от ntfy после двух попыток";
+        r = await send();
+      }
       if (!current()) return;
       if (r.type === "opaque" || !r.ok) {
         if (r.status) failure = "Ошибка HTTP " + r.status;
         throw new Error(failure);
       }
+      relayOnly = true;
       store.set("nlocal", JSON.stringify({ code, min, t, u: TG_USER }));
       showSaveNotice("Запрос передан. Проверьте настройки в боте.", "ok");
       if (tg && tg.HapticFeedback && tgAtLeast("6.1")) { try { tg.HapticFeedback.notificationOccurred("success"); } catch (e) { /* старый клиент */ } }
@@ -5579,7 +5606,7 @@ window.__appStart = () => {
       if (ctrl.signal.aborted) failure = "Время ожидания истекло";
       else if (navigator.onLine === false) failure = "Нет сети";
       const setting = state.on ? `Напоминание за ${min} мин` : "Уведомления";
-      if (current()) showSaveNotice(`${setting}. Сохранение не подтверждено. ${failure}. <button class="flink" data-act="nretry">Повторить</button> · <button class="flink" data-act="notify-settings">Изменить в чате</button>`, "err");
+      if (current()) showSaveNotice(`${setting}. Показан выбор на устройстве. ${failure}. Настройки бота неизвестны. <button class="flink" data-act="nretry">Повторить</button> · <button class="flink" data-act="notify-settings">Изменить в чате</button>`, "err");
     } finally {
       clearTimeout(timeout);
       savingNotify = false;
@@ -6644,6 +6671,9 @@ window.__appStart = () => {
   // На кадр нужен только один из двух заголовков.
   let awayFromTop = window.scrollY > 0;
   function onWindowScroll() {
+    return timing ? timed("Прокрутка окна", onWindowScrollBody) : onWindowScrollBody();
+  }
+  function onWindowScrollBody() {
     const y = window.scrollY;
     awayFromTop = y > 0;
     noteMotion();
@@ -8583,6 +8613,9 @@ window.__appStart = () => {
   function invalidateNavbar() { nbDirty = true; nbQueue(); }
   const nbSize = typeof ResizeObserver === "function" ? new ResizeObserver(invalidateNavbar) : null;
   function syncNavbar() {
+    return timing ? timed("Верхняя панель", syncNavbarBody) : syncNavbarBody();
+  }
+  function syncNavbarBody() {
     if (!navbar) return;
     if (nbDirty || !nbSize || (nbHeading && !nbHeading.isConnected)) {
       nbDirty = false;
@@ -9666,6 +9699,7 @@ window.__appStart = () => {
       r.off = keys.map(k => variants[k][0]);
       r.compare = panel.querySelector("[data-compare]").checked;
       r.light = !r.compare && panel.querySelector("[data-light]").checked;
+      r.spans = [];
       r.work = Object.create(null);
       r.hits = {};
       if (!keys.length) return;
@@ -9677,6 +9711,7 @@ window.__appStart = () => {
       if (diagnosticOff.has("aurora")) refreshLights();
     }
     function resetTest(r) {
+      profileSpans = null;
       timing = swipeTrace = null;
       r.style?.remove();
       const last = diagnosticOff;
@@ -9787,6 +9822,7 @@ window.__appStart = () => {
       if (r.detail === on) return;
       stopObservers(r);
       r.detail=on;
+      profileSpans=on ? r.spans : null;
       timing=on ? r.work : null;
       tabHits=on ? r.hits : null;
       measureScreen=null;
@@ -9833,6 +9869,27 @@ window.__appStart = () => {
       window.addEventListener("click",click,true);
       r.raf=requestAnimationFrame(frame);
       r.timer=setTimeout(()=>finish("Лимит времени"),60000);
+    }
+    function profileSlow(r, lines) {
+      const counts = new Map();
+      for (let i=0; i<r.all.length; i++) {
+        const d=r.all[i], label=r.labels[i];
+        if (d<=25 || (r.compare && !r.mode[i]) ||
+            !/^(Кабинет|Пары преподавателя) \/ (переход|прокрутка)/.test(label)) continue;
+        const end=r.ends[i], start=end-d;
+        let longest=0, op="нет замеренных участков ≥1 мс";
+        for (const span of r.spans) {
+          const overlap=Math.min(end,span.end)-Math.max(start,span.begin);
+          if (overlap>=1 && overlap>longest) { longest=overlap; op=span.label; }
+        }
+        const key=label+" · "+op;
+        const stat=counts.get(key) || {n:0,max:0};
+        stat.n++; stat.max=Math.max(stat.max,longest);
+        counts.set(key,stat);
+      }
+      if (!counts.size) return;
+      lines.push("", "Интервалы >25 мс · самое долгое пересечение с JS/DOM, без вывода о причине");
+      for (const [key,x] of counts) lines.push(key+" · n="+x.n+(x.max ? " · макс. "+num(x.max)+" мс" : ""));
     }
     function finish(reason) {
       const r=run;
@@ -9930,6 +9987,7 @@ window.__appStart = () => {
               "  после обработчиков до отрисовки, оценка · "+stats(ev.tail));
           }
         } else lines.push("Event Timing недоступен в этом браузере");
+        profileSlow(r,lines);
         list("Синхронная работа JS и DOM, мс · вложенные интервалы не суммировать",r.work);
         const names = { schedule:"Расписание", teachers:"Преподаватели", settings:"Настройки" };
         lines.push("", "Экраны из кэша / всего открытий и перерисовок");
