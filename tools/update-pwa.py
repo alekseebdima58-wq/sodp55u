@@ -258,7 +258,8 @@ def replace(path, target):
 ENTRY_HASH = "e10dfe29680e5505080b392e3383029070aee82e2e6f665fc0a8ceafe319cf0c"
 BACKEND = {
     "portal.mjs": ("cf4650bf5e77330f9d41fcd8827f9a21490f58ecdd652a1838c5ebc503a0ad9a",
-                   "b44756f73a2dc6e56f348a2db890fee4116355c913257a90addcc7798599caff"),
+                   "b44756f73a2dc6e56f348a2db890fee4116355c913257a90addcc7798599caff",
+                   "2537f1b47aa35691da746bdeebe73d34adb6bbc60adf3dfbece0f69c55b753e0"),
     "notify.mjs": ("9dcfe4081546358804555324b1c871b45488000ae80677047e728c80d3810b0c",
                    "509e0f6a340c9fa05a9c7edc9bb52432361e0ac5b219982b44632567d74f4820"),
 }
@@ -343,7 +344,7 @@ def prepare_cabinet(rev, backup, new):
             raise RuntimeError("Неизвестная версия " + str(path))
         shutil.copy2(path, old/name)
         data = fetch(REPO + rev + "/cabinet-server/" + name)
-        if digest(data) != hashes[1] or server_file(old/name) not in hashes:
+        if digest(data) != hashes[-1] or server_file(old/name) not in hashes:
             raise RuntimeError("Не совпала SHA-256 " + name)
         (new/name).write_bytes(data)
     if check_cabinet(unit, folder) != pid:
@@ -351,17 +352,13 @@ def prepare_cabinet(rev, backup, new):
     return unit, folder, pid, old
 
 
-def install(rev, with_cabinet=False):
-    if not re.fullmatch("[0-9a-f]{40}", rev):
-        raise ValueError("Нужен SHA коммита")
+def prepare_pwa(rev, backup, new):
     auth = credentials()
     web = Path("webapp")
     if web.is_symlink() or any((web/n).is_symlink() or not (web/n).is_file() for n in MIME):
         raise ValueError("Проверь папку webapp")
-    backup = Path(tempfile.mkdtemp(prefix="backup-pwa-", dir=Path.cwd()))
-    print("Копия:", backup, flush=True)
-    local, cloud, new = (backup/n for n in ("server", "yandex", "new"))
-    for folder in (local, cloud, new):
+    local, cloud = backup/"server", backup/"yandex"
+    for folder in (local, cloud):
         folder.mkdir()
     for n in MIME:
         data = fetch(REPO + rev + "/" + n)
@@ -387,12 +384,29 @@ def install(rev, with_cabinet=False):
         for n in MIME:
             if digest((folder/n).read_bytes()) not in (OLD[n], LEGACY[n], INTERMEDIATE_HASH[n], LAST_HASH[n], PRIOR_HASH[n], CARDS_HASH[n], TABS_HASH[n], PRESS_HASH[n], MOTION_HASH[n], UNIFIED_HASH[n], UNIFIED_FIX_HASH[n], AUDIT_HASH[n], OPT_PREVIOUS_HASH[n], NOTIFY_PREVIOUS_HASH[n], CLIP_PREVIOUS_HASH[n], CORNER_PREVIOUS_HASH[n], SCROLL_PREVIOUS_HASH[n], GESTURE_PREVIOUS_HASH[n], BEFORE_HERO_HASH[n], BEFORE_INPUT_HASH[n], BEFORE_PROFILE_HASH[n], BEFORE_COURSES_HASH[n], HASH[n]):
                 raise RuntimeError(f"Файл отличается от известных сборок: {folder.name}/{n}")
+    return auth, web, local, cloud
+
+
+def install(rev, with_cabinet=False, server_only=False):
+    if not re.fullmatch("[0-9a-f]{40}", rev):
+        raise ValueError("Нужен SHA коммита")
+    backup = Path(tempfile.mkdtemp(prefix="backup-pwa-", dir=Path.cwd()))
+    print("Копия:", backup, flush=True)
+    new = backup/"new"
+    new.mkdir()
+    destinations = ()
+    if server_only:
+        with_cabinet = True
+    else:
+        auth, web, local, cloud = prepare_pwa(rev, backup, new)
+        destinations = (local, cloud)
     done, changed = [], []
     if with_cabinet:
         unit, directory, pid, old = prepare_cabinet(rev, backup, new)
     try:
         if with_cabinet:
-            for name, (_, expected) in BACKEND.items():
+            for name, hashes in BACKEND.items():
+                expected = hashes[-1]
                 target = directory/name
                 if server_file(target) != server_file(old/name):
                     raise RuntimeError("Стороннее изменение " + name)
@@ -403,7 +417,7 @@ def install(rev, with_cabinet=False):
                         raise RuntimeError("Ошибка записи " + name)
             if changed:
                 restart_cabinet(unit, directory, pid)
-        for folder in (local, cloud):
+        for folder in destinations:
             for n in MIME:
                 path = new/n
                 if path.read_bytes() == (folder/n).read_bytes():
@@ -419,13 +433,13 @@ def install(rev, with_cabinet=False):
                 else:
                     upload(n, path, auth)
                 print(folder.name, n, "OK", flush=True)
-        for n in MIME:
+        for n in MIME if destinations else ():
             if digest((web/n).read_bytes()) != HASH[n] or digest(website(n)) != HASH[n]:
                 raise RuntimeError("Ошибка итоговой проверки: " + n)
         if with_cabinet:
             check_cabinet(unit, directory)
-            for name, (_, expected) in BACKEND.items():
-                if server_file(directory/name) != expected:
+            for name, hashes in BACKEND.items():
+                if server_file(directory/name) != hashes[-1]:
                     raise RuntimeError("Ошибка итоговой проверки " + name)
     except BaseException:
         print("Сбой. Восстанавливаю изменённые файлы.", flush=True)
@@ -448,13 +462,19 @@ def install(rev, with_cabinet=False):
                 target = directory/name
                 if server_file(target) == server_file(old/name):
                     continue
-                if server_file(target) != BACKEND[name][1]:
+                if server_file(target) != BACKEND[name][-1]:
                     raise RuntimeError(f"Стороннее изменение {target}. Копия {old}")
                 replace(old/name, target)
                 if server_file(target) != server_file(old/name):
                     raise RuntimeError(f"Проверь восстановление {target}. Копия {old}")
             restart_cabinet(unit, directory, pid)
         raise
+    if server_only:
+        print("Кабинет проверен, служба активна.", unit)
+        print("Обновите зачётку свайпом вниз.")
+        print("Если раздел снова не обновился, получите только код диагностики:")
+        print(f"journalctl --no-pager -u {unit} --since '10 minutes ago' -o cat | grep -Eo 'BOOK2-[A-Z]+-[0-9-]+' | tail -1")
+        return
     print("Сервер и Яндекс проверены:", VERSION)
     try:
         if digest(website("")) != HASH["index.html"]:
@@ -467,8 +487,8 @@ if __name__ == "__main__":
     try:
         with open(".update-pwa.lock", "a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            if sys.argv[2:] not in ([], ["--cabinet"]):
-                raise ValueError("update-pwa.py SHA [--cabinet]")
-            install(sys.argv[1], with_cabinet="--cabinet" in sys.argv[2:])
+            if sys.argv[2:] not in ([], ["--cabinet"], ["--server-only"]):
+                raise ValueError("update-pwa.py SHA [--cabinet | --server-only]")
+            install(sys.argv[1], with_cabinet="--cabinet" in sys.argv[2:], server_only="--server-only" in sys.argv[2:])
     except Exception as exc:
         sys.exit(f"Остановлено: {exc}")

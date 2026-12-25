@@ -10,7 +10,7 @@ import test from 'node:test';
 import { chromium, webkit } from 'playwright';
 import { createMockPortal } from './mock-portal.mjs';
 import { cabinetEvents, checkRelay, sendToBot } from './notify.mjs';
-import { collectCabinet, mergeGroup, openPortal, SessionExpired, signInToPortal, SignInFailed } from './portal.mjs';
+import { collectCabinet, mergeGroup, openPortal, readTables, SessionExpired, signInToPortal, SignInFailed } from './portal.mjs';
 import { dueAccounts, makeApi, manualRefreshInterval, refreshInterval, refreshIntervalAt, retryDelay, retryDelays, scheduleSync, signInLimiter, syncAll } from './server.mjs';
 import { openStore } from './state.mjs';
 
@@ -401,6 +401,34 @@ test('портал: вход с «Запомнить меня», разделы,
   portal.signOutEverywhere('alice');
   portal.expireSessions();
   await assert.rejects(collectCabinet(openPortal({ ...options, cookies: later.cookies() }), identity), SessionExpired);
+});
+
+test('зачётка: скрытые панели без обработчика на кнопке и с вложенными x-data', async t => {
+  const browser = process.env.CABINET_PARSER === 'chromium' ? await launchBrowser() : null;
+  t.after(() => browser?.close());
+  const portal = openPortal(parser(browser));
+  const table = '<table><thead><tr><th>Дисциплина</th><th>Результат</th></tr></thead>' +
+    '<tbody><tr><td>Тестовая дисциплина</td><td>Зачтено</td></tr></tbody></table>';
+  const terms = `<h3>1 семестр</h3><div>${table}</div><h3>2 семестр</h3><div>${table}</div>`;
+  const parse = html => portal.extract(`<!doctype html><html><body>${html}</body></html>`, readTables,
+    { expected: ['Дисциплина', 'Результат'], semester: true });
+  const result = await parse(`<div x-data="{activeTab:'2-course'}">
+    <nav><button>2 курс</button><button>1 курс</button></nav>
+    <div x-data="{}"><div x-show="activeTab === '2-course'">${terms}</div></div>
+    <div x-show="('1-course' == activeTab)" hidden>${terms}</div></div>`);
+  assert.deepEqual(result.sections.map(s => [s.course, s.term]), [[2,1], [2,2], [1,1], [1,2]]);
+  const custom = await parse(`<a x-on:click.stop="current = 'opaque'; close()">2 курс</a>
+    <section x-show="current == 'opaque'">${terms}</section>`);
+  assert.equal(custom.sections[0].course, 2);
+  const aria = await parse(`<button aria-controls="alpha">Курс 2</button><div id="alpha">${terms}</div>`);
+  assert.equal(aria.sections[1].title, '4 семестр');
+  const numeric = await parse(`<button @click="activeTab = 0">2 курс</button><div x-show="activeTab === 0">${terms}</div>`);
+  assert.equal(numeric.sections[0].course, 2);
+  for (const bad of [`<button @click="activeTab = '1-course'">2 курс</button><div x-show="activeTab == '1-course'">${terms}</div>`,
+    `<div x-show="activeTab == '2-course'">${terms}</div><div x-show="activeTab == '2-course'">${terms}</div>`,
+    `<section>${terms}</section>`, `<h3>1 семестр</h3><div x-show="activeTab == '2-course'">${table}</div>`]) {
+    await assert.rejects(parse(bad), err => /BOOK2-[A-Z]+-\d+-\d+-\d+-\d+/.test(err.message) && !err.message.includes('Тестовая дисциплина'));
+  }
 });
 
 test('обновление свайпом: каждый раз сразу на сайт вуза, одновременно — одно', { timeout: 60000 }, async t => {

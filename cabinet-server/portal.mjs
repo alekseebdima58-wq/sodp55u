@@ -69,7 +69,7 @@ function readBookNumber(document) {
   return match ? match[1].trim() : '';
 }
 
-function readTables(document, { expected, columns, semester }) {
+export function readTables(document, { expected, columns, semester }) {
   const text = node => (node?.textContent || '').replace(/\s+/g, ' ').trim();
   const cells = row => [...row.children].filter(cell => /^(TD|TH)$/i.test(cell.tagName));
   // Длинный текст сайт обрезает («в связи с призывом в ряды Вооруж...»), а целиком кладёт в подсказку или
@@ -101,60 +101,90 @@ function readTables(document, { expected, columns, semester }) {
       .sort((a, b) => a.length - b.length)[0];
     return found || shown;
   };
-  // Alpine хранит в HTML и скрытые панели. Связь задаёт ключ вкладки, а не
-  // положение таблицы, дата сдачи или выбранный при открытии курс.
-  const panels = new Map();
-  const unclear = () => { throw new Error('Не удалось однозначно определить курс и семестр зачётки'); };
+  // На странице уже есть скрытые панели. Ключ «2-course» у самой панели
+  // достаточен, даже если на кнопке нет @click или между ними вложен x-data.
+  // Для произвольных ключей нужна явная связь с подписанной вкладкой.
+  const panels = new Map(), tabs = new Map(), controls = new Map();
+  const unclear = reason => {
+    // Только структура, без текста страницы, номеров книжек и содержимого строк.
+    const counts = [tabs.size, panels.size, document.querySelectorAll('[x-show]').length,
+      document.querySelectorAll('table').length].join('-');
+    throw new Error(`BOOK2-${reason}-${counts} Не удалось определить раздел зачётки`);
+  };
   if (semester) {
-    for (const scope of document.querySelectorAll('[x-data]')) {
-      const tabs = new Map();
-      for (const button of scope.querySelectorAll('*')) {
-        const click = [...button.attributes].find(a => /^(?:@|x-on:)click(?:\.prevent)?$/.test(a.name))?.value;
-        if (!click) continue;
-        const key = /^\s*activeTab\s*=\s*['"]([^'"]+)['"]\s*;?\s*$/.exec(click)?.[1];
-        const course = Number(/^([1-9]\d?)\s*курс$/i.exec(text(button))?.[1]);
-        if (!key || !course || button.closest('[x-data]') !== scope) continue;
-        const number = /^(\d+)-course$/.exec(key)?.[1];
-        if ((number && +number !== course) || (tabs.has(key) && tabs.get(key) !== course)) unclear();
-        tabs.set(key, course);
+    const keyNumber = key => Number(/^(?:course[-_]?([1-9]\d?)|([1-9]\d?)[-_]?course)$/i.exec(key)?.slice(1).find(Boolean));
+    const labelNumber = s => Number(/^(?:курс\s*([1-9]\d?)|([1-9]\d?)\s*курс)$/i.exec(s)?.slice(1).find(Boolean));
+    const bind = (map, key, course) => {
+      if (map.has(key) && map.get(key) !== course) unclear('CONFLICT');
+      map.set(key, course);
+    };
+    const nodes = [...document.querySelectorAll('body *')];
+    for (const button of nodes) {
+      const click = [...button.attributes].find(a => /^(?:@|x-on:)click(?:\.\w+)*$/.test(a.name))?.value;
+      const target = button.getAttribute('aria-controls') || button.getAttribute('data-bs-target')?.replace(/^#/, '');
+      if (!click && !target) continue;
+      const course = labelNumber(text(button)) || labelNumber(button.getAttribute('aria-label') || '');
+      if (!course) continue;
+      if (target) bind(controls, target, course);
+      const assignment = /(?:^|[;{])\s*([\w.$]+)\s*=\s*(?:(['"])([^'"]+)\2|(\d+))\s*(?:[;}]|$)/.exec(click || '');
+      if (!assignment) continue;
+      const variable = assignment[1], key = assignment[3] || assignment[4];
+      const number = keyNumber(key);
+      if (number && number !== course) unclear('CONFLICT');
+      bind(tabs, variable + ':' + key, course);
+    }
+    const coursePanels = new Map();
+    for (const panel of nodes) {
+      const show = panel.getAttribute('x-show') || panel.getAttribute('x-show.important');
+      let course = controls.get(panel.id);
+      if (show) {
+        const expression = show.trim().replace(/^\((.*)\)$/s, '$1').trim();
+        const direct = /^([\w.$]+)\s*===?\s*(?:(['"])([^'"]+)\2|(\d+))$/.exec(expression);
+        const reverse = /^(['"])([^'"]+)\1\s*===?\s*([\w.$]+)$/.exec(expression);
+        const variable = direct?.[1] || reverse?.[3];
+        const key = direct?.[3] || direct?.[4] || reverse?.[2];
+        if (key) {
+          const linked = tabs.get(variable + ':' + key) || keyNumber(key);
+          if (course && linked && course !== linked) unclear('CONFLICT');
+          course ||= linked;
+        }
       }
-      if (!tabs.size) continue;
-      const seen = new Set();
-      for (const panel of scope.querySelectorAll('[x-show]')) {
-        const key = /^\s*activeTab\s*===?\s*['"]([^'"]+)['"]\s*$/.exec(panel.getAttribute('x-show'))?.[1];
-        if (!tabs.has(key) || panel.parentElement.closest('[x-data]') !== scope) continue;
-        const course = tabs.get(key);
-        if (seen.has(course)) unclear();
-        seen.add(course);
-        panels.set(panel, course);
+      if (!course) continue;
+      if (panel.querySelector('table')) {
+        const previous = coursePanels.get(course);
+        if (previous && !previous.contains(panel)) unclear('DUPLICATE');
+        coursePanels.set(course, panel);
       }
-      if (seen.size !== tabs.size) unclear();
+      panels.set(panel, course);
     }
   }
   const period = table => {
     let course, term;
     for (let node = table; node; node = node.parentElement) {
       if (panels.has(node)) {
-        if (course) unclear();
-        course = panels.get(node);
+        const linked = panels.get(node);
+        if (course && course !== linked) unclear('NESTED');
+        course = linked;
         continue;
       }
-      if (/^\s*activeTab\s*==/.test(node.getAttribute('x-show') || '')) unclear();
+      if (/^\s*\(?\s*activeTab\s*==/.test(node.getAttribute('x-show') || '')) unclear('KEY');
       if (course || term) continue;
-      // Поднимаемся через обёртки таблицы только в пределах этой панели.
-      // Два заголовка подряд или вторая таблица без своего заголовка неоднозначны.
+      // Не пересекаем другую таблицу и границу панели. Несколько разных
+      // заголовков перед одной таблицей не позволяют выбрать семестр.
       for (let prev = node.previousElementSibling; prev; prev = prev.previousElementSibling) {
         if (prev.matches('table') || prev.querySelector('table')) {
-          if (!term) unclear();
+          if (!term) unclear('BOUNDARY');
           break;
         }
-        const label = /^(\d+)\s*семестр$/i.exec(text(prev));
+        const label = /^(?:(\d+)\s*семестр|семестр\s*№?\s*(\d+))$/i.exec(text(prev));
         if (!label) continue;
-        if (term || ![1, 2].includes(+label[1])) unclear();
-        term = +label[1];
+        const n = Number(label[1] || label[2]);
+        if ((term && term !== n) || ![1, 2].includes(n)) unclear('HEADING');
+        term = n;
       }
     }
-    if (!course || !term) unclear();
+    if (!course) unclear('COURSE');
+    if (!term) unclear('TERM');
     return { course, term, title: `${2 * (course - 1) + term} семестр` };
   };
   const sections = [...document.querySelectorAll('table')].flatMap(table => {
@@ -163,7 +193,7 @@ function readTables(document, { expected, columns, semester }) {
     if (!head) return [];
     const headings = cells(head).map(text);
     if (!expected.every(label => headings.includes(label))) {
-      if (semester && table.closest('[x-show]') && expected.some(label => headings.includes(label))) unclear();
+      if (semester && table.closest('[x-show]') && expected.some(label => headings.includes(label))) unclear('COLUMNS');
       return [];
     }
     const selected = columns || headings;
@@ -175,9 +205,14 @@ function readTables(document, { expected, columns, semester }) {
     return [{ ...(semester ? period(table) : { title: '' }), columns: selected, rows: rows.map(row => indices.map(i => full(row[i]))).filter(row => row.some(Boolean)) }];
   });
   if (semester) {
+    const covered = new Set(sections.map(s => s.course));
     for (const [panel, course] of panels) {
-      if (!sections.some(s => s.course === course) && !/^Нет (данных(?: для отображения)?|результатов|записей)\.?$/i.test(text(panel))) unclear();
+      if (/^Нет (данных(?: для отображения)?|результатов|записей)\.?$/i.test(text(panel))) covered.add(course);
     }
+    for (const course of [...tabs.values(), ...controls.values(), ...panels.values()]) {
+      if (!covered.has(course)) unclear('PANEL');
+    }
+    if (!sections.length && document.querySelector('table') && !covered.size) unclear('TABLE');
   }
   const empty = [...document.querySelectorAll('body *')].some(node => !node.children.length
     && /^Нет (данных(?: для отображения)?|приказов|записей|результатов)\.?$/i.test(text(node)));
