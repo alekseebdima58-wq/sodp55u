@@ -7,7 +7,7 @@ import { extname, join, resolve, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 import { createMockPortal } from './mock-portal.mjs';
 import { cabinetEvents, checkRelay, sendToBot } from './notify.mjs';
 import { collectCabinet, mergeGroup, openPortal, SessionExpired, signInToPortal, SignInFailed } from './portal.mjs';
@@ -15,7 +15,7 @@ import { dueAccounts, makeApi, manualRefreshInterval, refreshInterval, refreshIn
 import { openStore } from './state.mjs';
 
 const indexFile = fileURLToPath(new URL('../', import.meta.url));
-const launchBrowser = () => chromium.launch({ executablePath: process.env.CABINET_CHROMIUM_PATH || undefined });
+const launchBrowser = () => process.env.CABINET_WEBKIT ? webkit.launch() : chromium.launch({ executablePath: process.env.CABINET_CHROMIUM_PATH || undefined });
 const students = () => ({
   alice: { name: 'А', book: 'TEST-А' },
   bob: { name: 'Б', book: 'TEST-Б' },
@@ -329,9 +329,10 @@ test('портал: вход с «Запомнить меня», разделы,
   const client = openPortal({ ...options, cookies: browserState.cookies });
   const { sections, unavailable } = await collectCabinet(client, identity);
   assert.deepEqual(unavailable, []);
-  assert.deepEqual(sections.grades.map(section => section.title), ['1 семестр', '2 семестр', '3 семестр']);
+  assert.deepEqual(sections.grades.map(section => section.title), ['1 семестр', '2 семестр', '3 семестр', '4 семестр']);
+  assert.deepEqual(sections.grades.map(s => [s.course, s.term]), [[1,1], [1,2], [2,1], [2,2]]);
   assert.deepEqual(sections.grades[0].columns, ['Дисциплина', 'Форма контроля', 'Часы', 'Зач. ед.', 'Дата', 'Результат', 'Преподаватель']);
-  assert.equal(sections.grades[2].rows[0][0], 'Дисциплина А 3', 'скрытый курс тоже прочитан');
+  assert.equal(sections.grades[2].rows[0][0], 'Дисциплина А 3', 'первый семестр второго курса');
   // «Моя группа»: таблица + сведения из окна сайта по каждому (openGroupMateModal / openGroupMateCaptainModal)
   const group = sections.group[0];
   const cell = (who, column) => group.rows.find(row => row[0] === who)?.[group.columns.indexOf(column)];
@@ -454,11 +455,25 @@ test('обновление свайпом: каждый раз сразу на �
   await new Promise(r => setTimeout(r, 200));
   assert.equal(synced.length, 3, 'одновременно — одно обращение к сайту');
 
+  const prior = (await snapshot()).sections.grades;
+  marks.А = 'Отлично';
+  for (const problem of ['badPanel', 'badHeading']) {
+    portal.state[problem] = true;
+    const count = synced.length;
+    await call('refresh', { method: 'POST', headers: auth });
+    await waitFor(() => synced.length === count + 1);
+    const partial = await snapshot();
+    assert.equal(partial.status, 'partial');
+    assert.deepEqual(partial.unavailable, ['grades']);
+    assert.deepEqual(partial.sections.grades, prior);
+    portal.state[problem] = false;
+  }
+
   // Вход в вуз истёк — обновлять нечего, приложение попросит войти снова
   portal.signOutEverywhere('alice');
   clock += manualRefreshInterval;
   assert.equal((await call('refresh', { method: 'POST', headers: auth })).status, 202);
-  await waitFor(() => synced.length === 4);
+  await waitFor(() => synced.length === 6);
   assert.equal((await snapshot()).status, 'expired');
   assert.equal((await call('refresh', { method: 'POST', headers: auth })).status, 409);
 });
@@ -533,6 +548,20 @@ test('уведомления о кабинете: метка от приложе
   assert.equal(posted.length, 1);
 });
 
+test('зачётка: перенос на другой курс не дублирует уведомления, новая оценка различима', () => {
+  const block = (course, year, result = 'Зачтено') => ({
+    title: course === 2 ? '3 семестр' : '1 семестр', ...(course ? {course, term: 1} : {}),
+    columns: ['Дисциплина', 'Форма контроля', 'Дата', 'Результат'],
+    rows: [['Схемотехника', 'Зачёт', `20.12.${year}`, result]],
+  });
+  const compare = (before, after) => cabinetEvents({grades: before}, {grades: after});
+  const current = [block(2, 2026), block(1, 2025)];
+  assert.deepEqual(compare([block(0, 2025), block(0, 2026)], current), []);
+  assert.deepEqual(compare([block(0, 2025)], current).map(g => g.m), ['2 курс · 1 семестр']);
+  assert.deepEqual(compare([block(1, 2025)], current).map(g => g.m), ['2 курс · 1 семестр']);
+  assert.deepEqual(compare(current, [block(1, 2025, 'Отлично'), block(2, 2026)]).map(g => g.m), ['1 курс · 1 семестр']);
+});
+
 test('уведомления: что считается изменением', () => {
   const B = ['Дисциплина', 'Форма контроля', 'Дата', 'Результат'];
   const S = ['Дата', 'Время', 'Дисциплина', 'Вид', 'Аудитория', 'Преподаватель'];
@@ -552,7 +581,7 @@ test('уведомления: что считается изменением', (
   }
 });
 
-test('вход по паролю, повторный вход и синхронизация двух кабинетов', { timeout: 80000 }, async t => {
+test('вход по паролю, повторный вход и синхронизация двух кабинетов', { timeout: process.env.CABINET_WEBKIT ? 180000 : 80000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'sodp55u-cabinet-'));
   let browser, app, api, activeCycle, stop;
   const marks = { А: 'Отлично', Б: 'Хорошо' };
@@ -634,7 +663,7 @@ test('вход по паролю, повторный вход и синхрон�
   const a = await waitFor(() => ready(alice.key));
   const b = await waitFor(() => ready(bob.key));
   assert.deepEqual(Object.keys(a.sections), ['grades', 'session', 'orders', 'plan', 'trajectory', 'profile', 'group']);
-  assert.deepEqual(a.sections.grades.map(entry => entry.title), ['1 семестр', '2 семестр', '3 семестр']);
+  assert.deepEqual(a.sections.grades.map(entry => entry.title), ['1 семестр', '2 семестр', '3 семестр', '4 семестр']);
   assert.equal(a.sections.grades[0].rows[0][5], 'Отлично');
   assert.equal(b.sections.grades[0].rows[0][5], 'Хорошо');
   assert.deepEqual(b.sections.orders, []);
@@ -665,7 +694,21 @@ test('вход по паролю, повторный вход и синхрон�
   // Зачётка открывается на последнем семестре; другой — переключателем
   await openSection(first, 'grades');
   await first.getByText('Дисциплина А 3', { exact: true }).waitFor();
-  await first.locator('[data-cab="gradesem"]', { hasText: '2 семестр' }).click();
+  const courses = first.locator('[data-cab="gradecourse"]');
+  const terms = first.locator('[data-cab="gradesem"]');
+  assert.deepEqual(await courses.allTextContents(), ['2 курс', '1 курс']);
+  assert.deepEqual(await terms.allTextContents(), ['1 семестр', '2 семестр']);
+  assert.equal(await courses.first().getAttribute('aria-pressed'), 'true');
+  assert.equal(await terms.first().getAttribute('aria-pressed'), 'true');
+  assert.equal(await first.locator('.cabinet .cab-tap', { hasText: 'Схемотехника' }).count(), 1);
+  assert(!/2025/.test(await first.locator('.cabinet .list').first().textContent()));
+  await terms.last().click();
+  await first.getByText('Дисциплина А 4', { exact: true }).waitFor();
+  await courses.last().click();
+  await terms.first().click();
+  await first.getByText('Дисциплина А 1', { exact: true }).waitFor();
+  assert.equal(await first.getByText('Дисциплина А 3', { exact: true }).count(), 0);
+  await terms.last().click();
   await first.getByText('Дисциплина А 2', { exact: true }).waitFor();
   await back(first);
   await second.locator('.cab-card').waitFor();
@@ -1216,6 +1259,53 @@ test('PWA: сессия в расписании, вход в кабинет, н�
   const side = await box('.dayhead'), main = await box('.excard');
   assert(main.x > side.x + side.width, 'сессия и пары — справа от заголовка дня');
   assert(Math.abs(main.y - side.y) < 60, 'колонки начинаются вровень');
+});
+
+test('PWA: старая копия зачётки и лента переходят на курсы без повторных событий', { timeout: 45000 }, async t => {
+  const app = staticApp(resolve(indexFile));
+  const appUrl = await address(app);
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); await new Promise(done => app.close(done)); });
+  const page = await browser.newPage({ viewport: {width: 350, height: 720}, serviceWorkers: 'block' });
+  const columns = ['Дисциплина', 'Форма контроля', 'Дата', 'Результат'];
+  const first = {title: '1 семестр', columns, rows: [['Схемотехника', 'Зачёт', '20.12.2025', 'Зачтено']]};
+  const second = {title: '1 семестр', columns, rows: [['Схемотехника', 'Зачёт', '20.12.2026', 'Зачтено']]};
+  let snapshot = {version: 1, status: 'ready', syncedAt: '2026-12-20T08:00:00Z', sections: {grades: [first, second]}};
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== appUrl) return route.abort();
+    if (url.pathname === '/cabinet/v1/snapshot') return route.fulfill({ json: snapshot });
+    return route.continue();
+  });
+  await page.addInitScript(({address, snapshot}) => {
+    const id = 'sc_00000000-0000-0000-0000-000000000000';
+    const suffix = ':' + address + '/cabinet/v1/snapshot|' + id;
+    const known = '1 семестр|Схемотехника|Зачёт|Зачтено';
+    localStorage['student-cabinet-connection'] = JSON.stringify({address, key: id + '.' + 'a'.repeat(43)});
+    localStorage['cabinet-snapshot' + suffix] = JSON.stringify({snapshot});
+    localStorage['cabinet-grades-known' + suffix] = JSON.stringify([known, known]);
+    localStorage['cabinet-grade-events' + suffix] = JSON.stringify([{id: known, ts: new Date().toISOString(),
+      subject: 'Схемотехника', form: 'Зачёт', result: 'Зачтено', semester: '1 семестр', date: '20 дек 2026'}]);
+  }, {address: appUrl, snapshot});
+  await page.goto(`${appUrl}/?now=2026-12-20T12:00`);
+  await page.getByRole('button', { name: 'Личный кабинет', exact: true }).click();
+  await page.locator('.cabinet .item[data-page="grades"]').click();
+  await page.getByText(/нет данных о курсах/).waitFor();
+  const next = [{...second, course: 2, term: 1, title: '3 семестр'}, {...first, course: 1, term: 1}];
+  snapshot = {...snapshot, syncedAt: '2026-12-20T09:00:00Z', sections: {grades: next}};
+  await page.evaluate(() => window.studentCabinet.reload());
+  await page.locator('[data-cab="gradecourse"].on').waitFor();
+  const feed = () => page.evaluate(() => window.studentCabinet.feedItems().map(e => [e.semester, e.result]));
+  assert.deepEqual(await feed(), [['2 курс · 1 семестр', 'Зачтено']]);
+  assert.equal(await page.locator('.cab-fresh').count(), 1);
+  await page.locator('[data-cab="gradecourse"]').last().click();
+  assert.equal(await page.locator('.cab-fresh').count(), 0);
+  next[1].rows = [['Схемотехника', 'Зачёт', '20.12.2025', 'Хорошо']];
+  snapshot.syncedAt = '2026-12-20T10:00:00Z';
+  await page.evaluate(() => window.studentCabinet.reload());
+  await page.locator('.cab-fresh').waitFor();
+  assert.deepEqual(await feed(), [['2 курс · 1 семестр', 'Зачтено'], ['1 курс · 1 семестр', 'Хорошо']]);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
 });
 
 test('PWA: обновление свайпом — сервер идёт на сайт, приложение дожидается новой копии', { timeout: 90000 }, async t => {

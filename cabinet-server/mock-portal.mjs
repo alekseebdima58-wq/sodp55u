@@ -60,7 +60,14 @@ export function createMockPortal({ students, marks }) {
   const readBody = async request => { const chunks = []; for await (const chunk of request) chunks.push(chunk); return Buffer.concat(chunks).toString('utf8'); };
 
   // ---------- страницы ----------
-  const term = (student, n) => `<section><div>${n} семестр</div><div>${table(bookColumns, [[`Дисциплина ${student.name} ${n}`, 'Экзамен', '72', '2', '20.12.2025', marks[student.name], 'Преподаватель Т. Т.']])}</div></section>`;
+  const term = (student, course, n) => {
+    const number = 2 * (course - 1) + n;
+    const date = n === 1 ? `20.12.${2024 + course}` : `15.06.${2025 + course}`;
+    const rows = [[`Дисциплина ${student.name} ${number}`, 'Экзамен', '72', '2', number === 4 ? '' : date, number === 4 ? '' : marks[student.name], 'Преподаватель Т. Т.']];
+    if (n === 1) rows.push(['Схемотехника', 'Зачёт', '36', '1', date, 'Зачтено', '']);
+    const extra = state.badHeading && number === 4 ? '<div>1 семестр</div>' : '';
+    return `<section>${extra}<div>${n} семестр</div><div>${table(bookColumns, rows)}</div></section>`;
+  };
   const pages = {
     '/dashboard': student => `<div x-data="{ tab: 1 }"><a href="#" @click="tab = 1">Новости</a><a href="#" @click="tab = 2">Моя группа</a>
       <div x-show="tab === 2" style="display:none"><div wire:id="G1" wire:initial-data='${initial('dashboard.group-mates-section', { userCurator: null, selectedGroupMate: null }, 'dashboard')}'>
@@ -69,9 +76,9 @@ export function createMockPortal({ students, marks }) {
         <tr><td>2</td><td>Сосед ${student.name}</td><td><div class="tandem-popper-tooltip-root" data-tandem-popper-title="15.03.2004"><svg></svg></div></td></tr>
       </tbody></table></div></div>`,
     '/student/book/list': student => `<h1>· Зачетная книжка № ${student.book} ·</h1>
-      <div x-data="{ activeTab: '1-course' }"><nav><a @click="activeTab = '1-course'">1 курс</a> <a @click="activeTab = '2-course'">2 курс</a></nav>
-      <div x-show="activeTab === '1-course'">${term(student, 1)}${term(student, 2)}</div>
-      <div x-show="activeTab === '2-course'" style="display:none">${term(student, 3)}</div></div>`,
+      <div x-data="{ activeTab: '2-course' }"><nav><a @click.prevent="activeTab = '2-course'">2 курс</a> <a @click="activeTab = '1-course'">1 курс</a></nav>
+      <div x-show="activeTab === '1-course'" style="display:none">${term(student, 1, 1)}${term(student, 1, 2)}</div>
+      <div x-show="activeTab === '${state.badPanel ? 'unknown' : '2-course'}'">${term(student, 2, 1)}${term(student, 2, 2)}</div></div>`,
     '/student/orders': student => student.name === 'Б' ? '<p>Нет данных для отображения</p>'
       // как на сайте: у приказа без содержания последней ячейки нет; длинный текст обрезан, целиком — в подсказке
       : `<table><thead><tr><th>Дата</th><th>Номер приказа</th><th>Название</th><th>Содержание</th></tr></thead><tbody>

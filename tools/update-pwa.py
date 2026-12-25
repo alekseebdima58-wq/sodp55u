@@ -1,4 +1,4 @@
-"""Install the four changed PWA files from a pinned GitHub revision. Run from the bot directory."""
+"""Install the PWA and optionally (--cabinet) the matching cabinet modules from a pinned GitHub revision. Run from the bot directory."""
 from pathlib import Path
 import base64
 import fcntl
@@ -19,7 +19,8 @@ API = f"https://storage.yandexcloud.net/{BUCKET}/"
 REPO = "https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/"
 MIME = {"cabinet.js": "application/javascript; charset=utf-8", "index.html": "text/html; charset=utf-8", "sw.js": "application/javascript",
         "version.json": "application/json"}
-VERSION = "3f8add60b587"
+VERSION = "4f7df170d8aa"
+BEFORE_COURSES = "3f8add60b587"
 BEFORE_PROFILE = "74a89db3c81d"
 BEFORE_INPUT = "59adc7eaea34"
 BEFORE_HERO = "4726159ff821"
@@ -167,6 +168,12 @@ BEFORE_HERO_HASH = {
 }
 
 HASH = {
+    "cabinet.js": "4f7df170d8aade8ade1b36594cb91e2e13db2254356a9ef59ed1b0b145a67636",
+    "index.html": "4a32612b35503c85b8f117e0769f873a89dff81a92b177ebba0bd6996fa6421e",
+    "sw.js": "88d3fd487d4bf8b39899d06115b4fd07995989c045277ea2a284a97cecfb186c",
+    "version.json": "a46511e2856fd7d11f046b6adf12e809cb91a6571d397d40c8b3feff21fe3008"
+}
+BEFORE_COURSES_HASH = {
     "cabinet.js": "d48ff2cbc5f63ff77498217ce887e7d1f3981d1ea54a7dc0927bdb66c952c17f",
     "index.html": "e703bc1cc2260ed36f4bd01d37e254b7f58758ff9e0a68f86cc5cbe204fef08f",
     "sw.js": "6fabb41c713e27ac86224d186f35da5d6153f7307ed919a7daadc2caced0d182",
@@ -246,7 +253,105 @@ def replace(path, target):
         Path(tmp).unlink(missing_ok=True)
 
 
-def install(rev):
+# Поддерживаем только прямой запуск Node через systemd. Не запускаем код
+# из каталога службы от имени root и не читаем её окружение или хранилище.
+ENTRY_HASH = "e10dfe29680e5505080b392e3383029070aee82e2e6f665fc0a8ceafe319cf0c"
+BACKEND = {
+    "portal.mjs": ("cf4650bf5e77330f9d41fcd8827f9a21490f58ecdd652a1838c5ebc503a0ad9a",
+                   "b44756f73a2dc6e56f348a2db890fee4116355c913257a90addcc7798599caff"),
+    "notify.mjs": ("9dcfe4081546358804555324b1c871b45488000ae80677047e728c80d3810b0c",
+                   "509e0f6a340c9fa05a9c7edc9bb52432361e0ac5b219982b44632567d74f4820"),
+}
+
+
+def systemctl(*args):
+    return subprocess.check_output(["systemctl", "--no-pager", *args], text=True, timeout=120).strip()
+
+
+def services(names):
+    fields = "Id,ActiveState,MainPID,WorkingDirectory,ExecStart,NeedDaemonReload"
+    for i in range(0, len(names), 50):
+        blocks = systemctl("show", "--property=" + fields, "--", *names[i:i+50])
+        for block in blocks.split("\n\n"):
+            yield dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
+
+
+def running(info):
+    # Проверяем команду из unit и действительный процесс. Путь к server.mjs
+    # может быть как абсолютным, так и относительно WorkingDirectory.
+    command = re.search(r"argv\[\]=([^;]+)\s*;", info.get("ExecStart", ""))
+    args = command.group(1).split() if command else []
+    if (len(args) != 3 or Path(args[0]).name not in ("node", "nodejs")
+            or Path(args[1]).name != "server.mjs" or args[2] != "serve"
+            or info.get("ActiveState") != "active" or info.get("NeedDaemonReload") != "no"):
+        return None
+    proc = Path("/proc") / str(int(info["MainPID"]))
+    cwd = Path(info.get("WorkingDirectory") or "/")
+    if not cwd.is_absolute() or not Path(args[0]).is_absolute():
+        return None
+    if ((proc/"cmdline").read_bytes().split(b"\0") != [os.fsencode(a) for a in args] + [b""]
+            or not (proc/"cwd").samefile(cwd) or not (proc/"exe").samefile(args[0])):
+        return None
+    entry = cwd / args[1]
+    if entry.is_symlink() or not entry.is_file() or digest(entry.read_bytes()) != ENTRY_HASH:
+        return None
+    return info["Id"], entry.parent.resolve(), info["MainPID"]
+
+
+def find_cabinet():
+    units = systemctl("list-units", "--type=service", "--state=running", "--plain", "--no-legend")
+    names = [line.split()[0] for line in units.splitlines() if line.strip()]
+    matches = [item for item in map(running, services(names)) if item]
+    if len(matches) != 1:
+        raise RuntimeError(f"Ожидалась одна активная служба кабинета (node server.mjs serve), найдено {len(matches)}. Проверь ExecStart и WorkingDirectory.")
+    return matches[0]
+
+
+def check_cabinet(unit, folder, previous_pid=None):
+    if systemctl("is-active", "--", unit) != "active":
+        raise RuntimeError("Не активна служба " + unit)
+    current = running(next(services([unit])))
+    if not current or current[:2] != (unit, folder) or current[2] == previous_pid:
+        raise RuntimeError("Не подтверждён процесс кабинета " + unit)
+    return current[2]
+
+
+def restart_cabinet(unit, folder, pid):
+    systemctl("restart", "--", unit)
+    time.sleep(2)
+    new_pid = check_cabinet(unit, folder, pid)
+    time.sleep(2)
+    if check_cabinet(unit, folder) != new_pid:
+        raise RuntimeError("Процесс кабинета перезапускается")
+    print(unit, "active", folder, flush=True)
+
+
+def server_file(path):
+    if path.is_symlink() or not path.is_file() or path.stat().st_nlink != 1:
+        raise RuntimeError("Небезопасный путь " + str(path))
+    return digest(path.read_bytes())
+
+
+def prepare_cabinet(rev, backup, new):
+    unit, folder, pid = find_cabinet()
+    print("Кабинет", unit, folder, flush=True)
+    old = backup/"cabinet"
+    old.mkdir()
+    for name, hashes in BACKEND.items():
+        path = folder/name
+        if server_file(path) not in hashes:
+            raise RuntimeError("Неизвестная версия " + str(path))
+        shutil.copy2(path, old/name)
+        data = fetch(REPO + rev + "/cabinet-server/" + name)
+        if digest(data) != hashes[1] or server_file(old/name) not in hashes:
+            raise RuntimeError("Не совпала SHA-256 " + name)
+        (new/name).write_bytes(data)
+    if check_cabinet(unit, folder) != pid:
+        raise RuntimeError("Процесс кабинета сменился")
+    return unit, folder, pid, old
+
+
+def install(rev, with_cabinet=False):
     if not re.fullmatch("[0-9a-f]{40}", rev):
         raise ValueError("Нужен SHA коммита")
     auth = credentials()
@@ -277,13 +382,27 @@ def install(rev):
     for folder in (local, cloud):
         version = json.loads((folder/"version.json").read_bytes())["v"]
         print(folder.name, version, flush=True)
-        if version not in (LEGACY_VERSION, PREVIOUS, INTERMEDIATE, LAST_VERSION, PRIOR, CARDS, TABS, PRESS, MOTION, UNIFIED, UNIFIED_FIX, AUDIT, OPT_PREVIOUS, NOTIFY_PREVIOUS, CLIP_PREVIOUS, CORNER_PREVIOUS, SCROLL_PREVIOUS, GESTURE_PREVIOUS, BEFORE_HERO, BEFORE_INPUT, BEFORE_PROFILE, VERSION):
+        if version not in (LEGACY_VERSION, PREVIOUS, INTERMEDIATE, LAST_VERSION, PRIOR, CARDS, TABS, PRESS, MOTION, UNIFIED, UNIFIED_FIX, AUDIT, OPT_PREVIOUS, NOTIFY_PREVIOUS, CLIP_PREVIOUS, CORNER_PREVIOUS, SCROLL_PREVIOUS, GESTURE_PREVIOUS, BEFORE_HERO, BEFORE_INPUT, BEFORE_PROFILE, BEFORE_COURSES, VERSION):
             raise RuntimeError("Другая версия, установка остановлена")
         for n in MIME:
-            if digest((folder/n).read_bytes()) not in (OLD[n], LEGACY[n], INTERMEDIATE_HASH[n], LAST_HASH[n], PRIOR_HASH[n], CARDS_HASH[n], TABS_HASH[n], PRESS_HASH[n], MOTION_HASH[n], UNIFIED_HASH[n], UNIFIED_FIX_HASH[n], AUDIT_HASH[n], OPT_PREVIOUS_HASH[n], NOTIFY_PREVIOUS_HASH[n], CLIP_PREVIOUS_HASH[n], CORNER_PREVIOUS_HASH[n], SCROLL_PREVIOUS_HASH[n], GESTURE_PREVIOUS_HASH[n], BEFORE_HERO_HASH[n], BEFORE_INPUT_HASH[n], BEFORE_PROFILE_HASH[n], HASH[n]):
+            if digest((folder/n).read_bytes()) not in (OLD[n], LEGACY[n], INTERMEDIATE_HASH[n], LAST_HASH[n], PRIOR_HASH[n], CARDS_HASH[n], TABS_HASH[n], PRESS_HASH[n], MOTION_HASH[n], UNIFIED_HASH[n], UNIFIED_FIX_HASH[n], AUDIT_HASH[n], OPT_PREVIOUS_HASH[n], NOTIFY_PREVIOUS_HASH[n], CLIP_PREVIOUS_HASH[n], CORNER_PREVIOUS_HASH[n], SCROLL_PREVIOUS_HASH[n], GESTURE_PREVIOUS_HASH[n], BEFORE_HERO_HASH[n], BEFORE_INPUT_HASH[n], BEFORE_PROFILE_HASH[n], BEFORE_COURSES_HASH[n], HASH[n]):
                 raise RuntimeError(f"Файл отличается от известных сборок: {folder.name}/{n}")
-    done = []
+    done, changed = [], []
+    if with_cabinet:
+        unit, directory, pid, old = prepare_cabinet(rev, backup, new)
     try:
+        if with_cabinet:
+            for name, (_, expected) in BACKEND.items():
+                target = directory/name
+                if server_file(target) != server_file(old/name):
+                    raise RuntimeError("Стороннее изменение " + name)
+                if server_file(target) != expected:
+                    changed.append(name)
+                    replace(new/name, target)
+                    if server_file(target) != expected:
+                        raise RuntimeError("Ошибка записи " + name)
+            if changed:
+                restart_cabinet(unit, directory, pid)
         for folder in (local, cloud):
             for n in MIME:
                 path = new/n
@@ -303,6 +422,11 @@ def install(rev):
         for n in MIME:
             if digest((web/n).read_bytes()) != HASH[n] or digest(website(n)) != HASH[n]:
                 raise RuntimeError("Ошибка итоговой проверки: " + n)
+        if with_cabinet:
+            check_cabinet(unit, directory)
+            for name, (_, expected) in BACKEND.items():
+                if server_file(directory/name) != expected:
+                    raise RuntimeError("Ошибка итоговой проверки " + name)
     except BaseException:
         print("Сбой. Восстанавливаю изменённые файлы.", flush=True)
         for folder, n in sorted(done, key=lambda x: x[1] == "version.json"):
@@ -319,6 +443,17 @@ def install(rev):
                 print("Восстановлен", folder.name, n)
             except Exception:
                 print("Проверь вручную", folder.name, n, "копия", folder/n)
+        if changed:
+            for name in reversed(changed):
+                target = directory/name
+                if server_file(target) == server_file(old/name):
+                    continue
+                if server_file(target) != BACKEND[name][1]:
+                    raise RuntimeError(f"Стороннее изменение {target}. Копия {old}")
+                replace(old/name, target)
+                if server_file(target) != server_file(old/name):
+                    raise RuntimeError(f"Проверь восстановление {target}. Копия {old}")
+            restart_cabinet(unit, directory, pid)
         raise
     print("Сервер и Яндекс проверены:", VERSION)
     try:
@@ -332,6 +467,8 @@ if __name__ == "__main__":
     try:
         with open(".update-pwa.lock", "a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            install(sys.argv[1])
+            if sys.argv[2:] not in ([], ["--cabinet"]):
+                raise ValueError("update-pwa.py SHA [--cabinet]")
+            install(sys.argv[1], with_cabinet="--cabinet" in sys.argv[2:])
     except Exception as exc:
         sys.exit(f"Остановлено: {exc}")

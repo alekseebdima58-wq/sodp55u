@@ -219,7 +219,8 @@
     const rows = source.flatMap((section) => {
       const [d, f, dt, r, t, h, z] = ["Дисциплина", "Форма контроля", "Дата", "Результат", "Преподаватель", "Часы", "Зач. ед."].map((n) => col(section, n));
       return section.rows.map((row) => ({
-        semester: section.title, subject: row[d] || row[0] || "—", form: row[f] || "", date: row[dt] || "", result: row[r] || "",
+        course: section.course, term: section.term, title: section.title,
+        semester: section.course && section.term ? `${section.course} курс · ${section.term} семестр` : section.title, subject: row[d] || row[0] || "—", form: row[f] || "", date: row[dt] || "", result: row[r] || "",
         teacher: row[t] || "", hours: row[h] || "", units: row[z] || "",
       }));
     });
@@ -463,9 +464,11 @@
   function remember(snapshot, etag = "") {
     const changed = data !== snapshot;
     if (changed) { examsCache = controlsCache = kindsCache = homeCache = null; sectionViews.clear(); }
+    const previousGrades = changed && data ? gradeRows() : [];
     data = snapshot;
     dataTag = etag;
     schedulePoll();
+    if (changed && connection && snapshot?.sections?.grades) noteGrades(previousGrades);
     // расписание показывает сессию из кабинета — даём ему знать, что данные обновились
     if (changed) notifySchedule();
     if (!connection || snapshot?.version !== 1 || !snapshot.sections) return;
@@ -484,20 +487,38 @@
   }
   ({ snapshot: data, etag: dataTag } = cachedSnapshot());
 
-  function noteGrades() {
-    if (!data || !sections("grades")) return;
+  function noteGrades(previousGrades) {
     const {rows} = gradeSummary();
     const known = readJSON(scopedKey(knownKey), null);
     const ids = rows.map(gradeId);
     if (!Array.isArray(known)) { writeJSON(scopedKey(knownKey), ids); return; }
-    const previous = new Set(known);
-    const fresh = rows.filter((r,i) => !previous.has(ids[i]));
-    if (!fresh.length) return;
+    if (JSON.stringify(known) === JSON.stringify(ids)) return;
+    // В старом кэше один id мог повторяться на нескольких курсах. Сопоставляем
+    // каждую запись один раз, с датой из прежнего снимка, если она сохранилась.
+    const dated = previousGrades.filter(r => r.result);
+    const old = known.map((id, i) => ({ id, date: dated[i] && gradeId(dated[i]) === id ? dated[i].date : undefined }));
+    let fresh = rows;
+    const consume = (matches, migrate) => {
+      fresh = fresh.filter(r => {
+        const i = old.findIndex(p => matches(p, r));
+        if (i < 0) return true;
+        const [p] = old.splice(i, 1);
+        if (migrate) {
+          const event = gradeEvents.find(e => e.id === p.id && (!e.date || e.date === shortDate(r.date)));
+          if (event) { event.id = gradeId(r); event.semester = r.semester; }
+        }
+        return false;
+      });
+    };
+    consume((p, r) => p.id === gradeId(r), false);
+    consume((p, r) => r.course && (p.date === undefined || p.date === r.date) &&
+      (p.id === gradeId({...r, semester: `${r.term} семестр`}) || p.id === gradeId({...r, semester: r.title})), true);
+    writeJSON(scopedKey(knownKey), ids);
+    if (!fresh.length) { writeJSON(scopedKey(eventsKey), gradeEvents); return; }
     const ts = new Date().toISOString();
     gradeEvents = gradeEvents.concat(fresh.map((r) => ({ id: gradeId(r), ts, subject: r.subject, result: r.result, form: r.form, semester: r.semester, date: shortDate(r.date) })))
       .filter((e) => Date.now() - Date.parse(e.ts) < 30 * 864e5);
     writeJSON(scopedKey(eventsKey), gradeEvents);
-    writeJSON(scopedKey(knownKey), ids);
     const text = fresh.length === 1 ? `Новая оценка: ${fresh[0].subject} — ${fresh[0].result}` : `Новых оценок: ${fresh.length}`;
     try { app().toast?.(text); } catch (e) { /* без подсказки */ }
     try {
@@ -606,14 +627,30 @@
       if (isNewGrade(r)) freshTerms.add(r.semester);
       if (r.result) markedTerms.add(r.semester);
     }
-    const sems = [...groupsByTerm.keys()].sort((a, b) => semNo(a) - semNo(b));
-    if (!sems.includes(gradesSem)) {
-      const withNew = sems.filter((t) => freshTerms.has(t));
-      const withMarks = sems.filter((t) => markedTerms.has(t));
-      gradesSem = withNew.pop() || withMarks.pop() || sems[sems.length - 1];
+    const first = key => groupsByTerm.get(key)[0];
+    const byCourse = new Map();
+    for (const key of groupsByTerm.keys()) {
+      const course = first(key).course || 0;
+      if (!byCourse.has(course)) byCourse.set(course, []);
+      byCourse.get(course).push(key);
     }
+    const courses = [...byCourse.keys()].sort((a, b) => b - a);
+    for (const keys of byCourse.values()) keys.sort((a, b) => (first(a).term || semNo(a)) - (first(b).term || semNo(b)));
+    const preferred = keys => keys.filter(key => freshTerms.has(key)).pop()
+      || keys.filter(key => markedTerms.has(key)).pop() || keys[keys.length - 1];
+    if (!groupsByTerm.has(gradesSem)) gradesSem = preferred(byCourse.get(courses[0]));
     const items = groupsByTerm.get(gradesSem);
-    const tabs = sems.length > 1 ? `<div class="cab-chips" role="group" aria-label="Семестр">${sems.map((t) => { const fresh = freshTerms.has(t); return `<button class="cab-chip${t === gradesSem ? " on" : ""}" aria-pressed="${t === gradesSem}" data-cab="gradesem" data-arg="${esc(t)}"${fresh ? ` aria-label="${esc(`${t || "Без семестра"}, есть новые оценки`)}"` : ""}>${esc(t || "Без семестра")}${fresh ? `<i class="cab-dot" aria-hidden="true"></i>` : ""}</button>`; }).join("")}</div>` : "";
+    const course = items[0].course || 0;
+    const sems = byCourse.get(course);
+    const chip = (action, label, key, selected, fresh) =>
+      `<button class="cab-chip${selected ? " on" : ""}" aria-pressed="${selected}" data-cab="${action}" data-arg="${esc(key)}"${fresh ? ` aria-label="${esc(label)}, есть новые оценки"` : ""}>${esc(label)}${fresh ? `<i class="cab-dot" aria-hidden="true"></i>` : ""}</button>`;
+    const courseTabs = course ? `<div class="cab-chips" role="group" aria-label="Курс">${courses.map(n => {
+      const keys = byCourse.get(n);
+      return chip("gradecourse", `${n} курс`, preferred(keys), n === course, keys.some(key => freshTerms.has(key)));
+    }).join("")}</div>` : `<div class="offline stale cab-warn"><span>В этой копии нет данных о курсах. Потяните вниз для обновления.</span></div>`;
+    const tabs = courseTabs + (course || sems.length > 1 ? `<div class="cab-chips" role="group" aria-label="Семестр">${sems.map(key =>
+      chip("gradesem", course ? `${first(key).term} семестр` : key || "Без семестра", key, key === gradesSem, freshTerms.has(key))
+    ).join("")}</div>` : "");
 
     // сводка: средний балл и раскладка оценок полоской
     const marked = items.filter((r) => r.result);
@@ -698,7 +735,7 @@
     if (!entry) return headerHTML("Дисциплина", true) + empty(icons.empty, "Дисциплина не найдена", "");
     const [key, name] = entry;
     const same = (n) => subjectKey(n) === key;
-    const grades = gradeRows().filter((r) => same(r.subject)).sort((a, b) => (parseInt(a.semester, 10) || 0) - (parseInt(b.semester, 10) || 0));
+    const grades = gradeRows().filter((r) => same(r.subject)).sort((a, b) => (parseInt(a.title, 10) || 0) - (parseInt(b.title, 10) || 0));
     const plan = [...planItems()].flatMap(([sem, items]) => items.filter((d) => same(d.subject)).map((d) => ({ ...d, sem, kinds: sem ? kindsIn(sem, d.subject, d.kinds) : d.kinds })));
     const traj = (sections("trajectory") || []).flatMap((s, i) => trajectoryItems(s.rows).filter((d) => same(d.subject)).map((d) => ({ ...d, title: s.title, kinds: kindsIn(i + 1, d.subject, d.kinds) })));
     const events = sessionEvents().filter((e) => same(e.subject));
@@ -1179,7 +1216,6 @@
         if (!form.isConnected || connection !== previous) return;
         setConnection({ address, key: result.key, url: endpoint(address) });
         remember(result.snapshot);
-        noteGrades();
         linkNotify();
         haptic("medium");
         draw();
@@ -1340,7 +1376,6 @@
       if (!next.notModified && JSON.stringify(data) !== JSON.stringify(next.snapshot)) {
         const defer = data && next.snapshot.status !== "expired" && next.snapshot.status === data.status;
         remember(next.snapshot, next.etag);
-        noteGrades();
         if (defer) drawWhenIdle(); else draw();
       }
       else {
@@ -1456,7 +1491,6 @@
             release();
             lastVerified = Date.now();
             remember(next, reply.etag);
-            noteGrades();
             if (next.status === "expired") draw(); else drawWhenIdle();
             if (next.status === "expired") say("Вход в кабинет вуза истёк — войдите снова");
             else if (next.status === "error") say("Сайт вуза не ответил — показаны прошлые данные");
@@ -1586,9 +1620,9 @@
     const chips = [...(chip.parentElement?.children || [])], on = chips.findIndex((c) => c.classList.contains("on"));
     return chips.indexOf(chip) >= on ? 1 : -1;
   }
-  function slideAfterChips(dir) {
+  function slideAfterChips(dir, action) {
     if (reduced() || !root.animate) return;
-    const strip = root.querySelector(".cab-chips");
+    const strip = action ? root.querySelector(`[data-cab="${action}"]`)?.parentElement : root.querySelector(".cab-chips");
     // Читаем геометрию один раз до запуска анимаций. Дальние блоки за экраном не требуют слоёв.
     const visible = [];
     for (let el = strip?.nextElementSibling; el; el = el.nextElementSibling) {
@@ -1628,13 +1662,13 @@
       loadError = "";
       draw();
       load();
-    } else if (act === "gradesem") {
+    } else if (act === "gradesem" || act === "gradecourse") {
       if (el.getAttribute("aria-pressed") === "true") return;
       haptic("light");
       const dir = chipDirection(el);
       gradesSem = el.dataset.arg;
       draw();
-      slideAfterChips(dir);
+      slideAfterChips(dir, act);
     } else if (act === "plansem") {
       if (el.getAttribute("aria-pressed") === "true") return;
       haptic("light");

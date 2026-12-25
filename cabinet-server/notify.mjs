@@ -48,14 +48,30 @@ export function checkRelay(value, hosts = (process.env.CABINET_RELAY_HOSTS || 'n
 export function cabinetEvents(before, after, now = Date.now()) {
   const events = [];
   const col = (section, name) => section.columns.indexOf(name);
-  const grades = sections => new Map((sections || []).flatMap(section => section.rows.map(row => {
+  const grades = sections => sections.flatMap(section => section.rows.map(row => {
     const get = name => row[col(section, name)] ?? '';
-    return [`${section.title}|${get('Дисциплина')}|${get('Форма контроля')}`, { s: get('Дисциплина'), r: get('Результат'), f: get('Форма контроля'), m: section.title, d: get('Дата') }];
-  })));
+    const { course, term, title } = section;
+    return { s: get('Дисциплина'), r: get('Результат'), f: get('Форма контроля'), d: get('Дата'),
+      m: course && term ? `${course} курс · ${term} семестр` : title, title, term, course };
+  })).filter(g => g.r);
   if (Array.isArray(before?.grades) && Array.isArray(after?.grades)) {
     const old = grades(before.grades);
-    for (const [key, grade] of grades(after.grades)) {
-      if (grade.r && old.get(key)?.r !== grade.r) events.push({ k: 'grade', s: clip(grade.s), r: clip(grade.r, 40), f: clip(grade.f, 40), m: clip(grade.m, 40), d: clip(grade.d, 20) });
+    let pending = grades(after.grades);
+    // Расходуем каждую старую строку только один раз. В старой копии могли
+    // совпасть и семестр, и дисциплина, и результат у разных курсов.
+    const consume = matches => {
+      pending = pending.filter(g => {
+        const i = old.findIndex(p => p.s === g.s && p.f === g.f && p.r === g.r && matches(p, g));
+        if (i < 0) return true;
+        old.splice(i, 1);
+        return false;
+      });
+    };
+    consume((p, g) => p.m === g.m);
+    consume((p, g) => !p.course && g.course && p.d === g.d &&
+      (p.title === g.title || p.title === `${g.term} семестр`));
+    for (const grade of pending) {
+      events.push({ k: 'grade', s: clip(grade.s), r: clip(grade.r, 40), f: clip(grade.f, 40), m: clip(grade.m, 40), d: clip(grade.d, 20) });
     }
   }
   const session = sections => {

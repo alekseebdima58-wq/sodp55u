@@ -101,28 +101,84 @@ function readTables(document, { expected, columns, semester }) {
       .sort((a, b) => a.length - b.length)[0];
     return found || shown;
   };
+  // Alpine хранит в HTML и скрытые панели. Связь задаёт ключ вкладки, а не
+  // положение таблицы, дата сдачи или выбранный при открытии курс.
+  const panels = new Map();
+  const unclear = () => { throw new Error('Не удалось однозначно определить курс и семестр зачётки'); };
+  if (semester) {
+    for (const scope of document.querySelectorAll('[x-data]')) {
+      const tabs = new Map();
+      for (const button of scope.querySelectorAll('*')) {
+        const click = [...button.attributes].find(a => /^(?:@|x-on:)click(?:\.prevent)?$/.test(a.name))?.value;
+        if (!click) continue;
+        const key = /^\s*activeTab\s*=\s*['"]([^'"]+)['"]\s*;?\s*$/.exec(click)?.[1];
+        const course = Number(/^([1-9]\d?)\s*курс$/i.exec(text(button))?.[1]);
+        if (!key || !course || button.closest('[x-data]') !== scope) continue;
+        const number = /^(\d+)-course$/.exec(key)?.[1];
+        if ((number && +number !== course) || (tabs.has(key) && tabs.get(key) !== course)) unclear();
+        tabs.set(key, course);
+      }
+      if (!tabs.size) continue;
+      const seen = new Set();
+      for (const panel of scope.querySelectorAll('[x-show]')) {
+        const key = /^\s*activeTab\s*===?\s*['"]([^'"]+)['"]\s*$/.exec(panel.getAttribute('x-show'))?.[1];
+        if (!tabs.has(key) || panel.parentElement.closest('[x-data]') !== scope) continue;
+        const course = tabs.get(key);
+        if (seen.has(course)) unclear();
+        seen.add(course);
+        panels.set(panel, course);
+      }
+      if (seen.size !== tabs.size) unclear();
+    }
+  }
+  const period = table => {
+    let course, term;
+    for (let node = table; node; node = node.parentElement) {
+      if (panels.has(node)) {
+        if (course) unclear();
+        course = panels.get(node);
+        continue;
+      }
+      if (/^\s*activeTab\s*==/.test(node.getAttribute('x-show') || '')) unclear();
+      if (course || term) continue;
+      // Поднимаемся через обёртки таблицы только в пределах этой панели.
+      // Два заголовка подряд или вторая таблица без своего заголовка неоднозначны.
+      for (let prev = node.previousElementSibling; prev; prev = prev.previousElementSibling) {
+        if (prev.matches('table') || prev.querySelector('table')) {
+          if (!term) unclear();
+          break;
+        }
+        const label = /^(\d+)\s*семестр$/i.exec(text(prev));
+        if (!label) continue;
+        if (term || ![1, 2].includes(+label[1])) unclear();
+        term = +label[1];
+      }
+    }
+    if (!course || !term) unclear();
+    return { course, term, title: `${2 * (course - 1) + term} семестр` };
+  };
   const sections = [...document.querySelectorAll('table')].flatMap(table => {
     const own = node => node.closest('table') === table;
     const head = [...table.querySelectorAll('thead tr')].find(own);
     if (!head) return [];
     const headings = cells(head).map(text);
-    if (!expected.every(label => headings.includes(label))) return [];
+    if (!expected.every(label => headings.includes(label))) {
+      if (semester && table.closest('[x-show]') && expected.some(label => headings.includes(label))) unclear();
+      return [];
+    }
     const selected = columns || headings;
     const indices = selected.map(column => headings.indexOf(column));
     if (indices.some(index => index < 0)) return [];
     // Пустые ячейки в конце строки сайт может не выводить вовсе (приказ без «Содержания» — 3 ячейки из 4):
     // такие строки берём, недостающее — пусто. Строки из одной ячейки (заголовки-разделители) пропускаем.
     const rows = [...table.querySelectorAll('tbody tr')].filter(own).map(cells).filter(row => row.length >= Math.min(2, headings.length) && row.length > indices[0]);
-    let title = '';
-    if (semester) {
-      for (let node = table.parentElement, depth = 0; node && depth < 8; node = node.parentElement, depth++) {
-        title = [...node.children].filter(child => child !== table && !child.contains(table)).map(text)
-          .find(value => /^\d+\s+семестр$/i.test(value)) || '';
-        if (title) break;
-      }
-    }
-    return [{ title, columns: selected, rows: rows.map(row => indices.map(i => full(row[i]))).filter(row => row.some(Boolean)) }];
+    return [{ ...(semester ? period(table) : { title: '' }), columns: selected, rows: rows.map(row => indices.map(i => full(row[i]))).filter(row => row.some(Boolean)) }];
   });
+  if (semester) {
+    for (const [panel, course] of panels) {
+      if (!sections.some(s => s.course === course) && !/^Нет (данных(?: для отображения)?|результатов|записей)\.?$/i.test(text(panel))) unclear();
+    }
+  }
   const empty = [...document.querySelectorAll('body *')].some(node => !node.children.length
     && /^Нет (данных(?: для отображения)?|приказов|записей|результатов)\.?$/i.test(text(node)));
   return { sections, empty };
