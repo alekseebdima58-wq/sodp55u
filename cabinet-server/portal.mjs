@@ -109,7 +109,7 @@ export function readTables(document, { expected, columns, semester }) {
     // Только структура, без текста страницы, номеров книжек и содержимого строк.
     const counts = [tabs.size, panels.size, document.querySelectorAll('[x-show]').length,
       document.querySelectorAll('table').length].join('-');
-    throw new Error(`BOOK2-${reason}-${counts} Не удалось определить раздел зачётки`);
+    throw new Error(`BOOK3-${reason}-${counts} Не удалось определить раздел зачётки`);
   };
   if (semester) {
     const keyNumber = key => Number(/^(?:course[-_]?([1-9]\d?)|([1-9]\d?)[-_]?course)$/i.exec(key)?.slice(1).find(Boolean));
@@ -133,7 +133,6 @@ export function readTables(document, { expected, columns, semester }) {
       if (number && number !== course) unclear('CONFLICT');
       bind(tabs, variable + ':' + key, course);
     }
-    const coursePanels = new Map();
     for (const panel of nodes) {
       const show = panel.getAttribute('x-show') || panel.getAttribute('x-show.important');
       let course = controls.get(panel.id);
@@ -150,20 +149,27 @@ export function readTables(document, { expected, columns, semester }) {
         }
       }
       if (!course) continue;
-      if (panel.querySelector('table')) {
-        const previous = coursePanels.get(course);
-        if (previous && !previous.contains(panel)) unclear('DUPLICATE');
-        coursePanels.set(course, panel);
-      }
+      // Вуз может выводить отдельную панель x-show для каждого семестра
+      // одного курса. Проверяем повторы после разбора заголовков таблиц.
       panels.set(panel, course);
     }
   }
+  const termLabel = node => {
+    const m = /^(?:(\d+)\s*семестр|семестр\s*№?\s*(\d+))$/i.exec(text(node));
+    if (!m) return null;
+    const n = Number(m[1] || m[2]);
+    if (n !== 1 && n !== 2) unclear('HEADING');
+    return n;
+  };
   const period = table => {
     let course, term;
     for (let node = table; node; node = node.parentElement) {
       if (panels.has(node)) {
         const linked = panels.get(node);
         if (course && course !== linked) unclear('NESTED');
+        // Заголовок может находиться в собственной панели с той же привязкой.
+        const prev = node.previousElementSibling;
+        if (!course && !term && panels.get(prev) === linked) term = termLabel(prev);
         course = linked;
         continue;
       }
@@ -176,10 +182,9 @@ export function readTables(document, { expected, columns, semester }) {
           if (!term) unclear('BOUNDARY');
           break;
         }
-        const label = /^(?:(\d+)\s*семестр|семестр\s*№?\s*(\d+))$/i.exec(text(prev));
-        if (!label) continue;
-        const n = Number(label[1] || label[2]);
-        if ((term && term !== n) || ![1, 2].includes(n)) unclear('HEADING');
+        const n = termLabel(prev);
+        if (!n) continue;
+        if (term && term !== n) unclear('HEADING');
         term = n;
       }
     }
@@ -205,6 +210,12 @@ export function readTables(document, { expected, columns, semester }) {
     return [{ ...(semester ? period(table) : { title: '' }), columns: selected, rows: rows.map(row => indices.map(i => full(row[i]))).filter(row => row.some(Boolean)) }];
   });
   if (semester) {
+    const periods = new Set();
+    for (const { course, term } of sections) {
+      const key = `${course}:${term}`;
+      if (periods.has(key)) unclear('DUPLICATE');
+      periods.add(key);
+    }
     const covered = new Set(sections.map(s => s.course));
     for (const [panel, course] of panels) {
       if (/^Нет (данных(?: для отображения)?|результатов|записей)\.?$/i.test(text(panel))) covered.add(course);

@@ -417,6 +417,20 @@ test('зачётка: скрытые панели без обработчика 
     <div x-data="{}"><div x-show="activeTab === '2-course'">${terms}</div></div>
     <div x-show="('1-course' == activeTab)" hidden>${terms}</div></div>`);
   assert.deepEqual(result.sections.map(s => [s.course, s.term]), [[2,1], [2,2], [1,1], [1,2]]);
+  // Две вкладки, три таблицы, 27 x-show. Прежняя проверка ошибочно
+  // отклоняла второй семестр первого курса как повтор всей панели.
+  const panel = (course, term) => `<div x-show="activeTab === '${course}-course'">
+    <div>${term} семестр</div><div>${table}</div></div>`;
+  const split = await parse(`<nav><button @click="activeTab = '2-course'">2 курс</button>
+    <button @click="activeTab = '1-course'">1 курс</button></nav>
+    ${'<span x-show="open"></span>'.repeat(24)}${panel(2, 1)}${panel(1, 1)}${panel(1, 2)}`);
+  assert.deepEqual(split.sections.map(s => [s.course, s.term, s.title]),
+    [[2, 1, '3 семестр'], [1, 1, '1 семестр'], [1, 2, '2 семестр']]);
+  assert.equal(split.sections.flatMap(s => s.rows).length, 3);
+  const siblings = await parse(`<div x-show="activeTab == '2-course'">1 семестр</div>
+    <div x-show="activeTab == '2-course'">${table}</div>`);
+  assert.equal(siblings.sections[0].title, '3 семестр');
+  await assert.rejects(parse(panel(1, 1) + panel(1, 1)), /BOOK3-DUPLICATE/);
   const custom = await parse(`<a x-on:click.stop="current = 'opaque'; close()">2 курс</a>
     <section x-show="current == 'opaque'">${terms}</section>`);
   assert.equal(custom.sections[0].course, 2);
@@ -427,7 +441,7 @@ test('зачётка: скрытые панели без обработчика 
   for (const bad of [`<button @click="activeTab = '1-course'">2 курс</button><div x-show="activeTab == '1-course'">${terms}</div>`,
     `<div x-show="activeTab == '2-course'">${terms}</div><div x-show="activeTab == '2-course'">${terms}</div>`,
     `<section>${terms}</section>`, `<h3>1 семестр</h3><div x-show="activeTab == '2-course'">${table}</div>`]) {
-    await assert.rejects(parse(bad), err => /BOOK2-[A-Z]+-\d+-\d+-\d+-\d+/.test(err.message) && !err.message.includes('Тестовая дисциплина'));
+    await assert.rejects(parse(bad), err => /BOOK3-[A-Z]+-\d+-\d+-\d+-\d+/.test(err.message) && !err.message.includes('Тестовая дисциплина'));
   }
 });
 

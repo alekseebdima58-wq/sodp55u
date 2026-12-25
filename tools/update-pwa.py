@@ -259,7 +259,8 @@ ENTRY_HASH = "e10dfe29680e5505080b392e3383029070aee82e2e6f665fc0a8ceafe319cf0c"
 BACKEND = {
     "portal.mjs": ("cf4650bf5e77330f9d41fcd8827f9a21490f58ecdd652a1838c5ebc503a0ad9a",
                    "b44756f73a2dc6e56f348a2db890fee4116355c913257a90addcc7798599caff",
-                   "2537f1b47aa35691da746bdeebe73d34adb6bbc60adf3dfbece0f69c55b753e0"),
+                   "2537f1b47aa35691da746bdeebe73d34adb6bbc60adf3dfbece0f69c55b753e0",
+                   "49246c690ee3a48e35e96c4f9dc24d2581971687aab8d44301791fb8be081f6b"),
     "notify.mjs": ("9dcfe4081546358804555324b1c871b45488000ae80677047e728c80d3810b0c",
                    "509e0f6a340c9fa05a9c7edc9bb52432361e0ac5b219982b44632567d74f4820"),
 }
@@ -473,7 +474,7 @@ def install(rev, with_cabinet=False, server_only=False):
         print("Кабинет проверен, служба активна.", unit)
         print("Обновите зачётку свайпом вниз.")
         print("Если раздел снова не обновился, получите только код диагностики:")
-        print(f"journalctl --no-pager -u {unit} --since '10 minutes ago' -o cat | grep -Eo 'BOOK2-[A-Z]+-[0-9-]+' | tail -1")
+        print(f"journalctl --no-pager -u {unit} --since '10 minutes ago' -o cat | grep -Eo 'BOOK3-[A-Z]+-[0-9-]+' | tail -1")
         return
     print("Сервер и Яндекс проверены:", VERSION)
     try:
