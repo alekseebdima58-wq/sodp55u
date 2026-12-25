@@ -382,7 +382,31 @@
   const daysUntil = (day) => Math.round((day - today()) / 864e5);
   const inDays = (n) => n === 0 ? "сегодня" : n === 1 ? "завтра" : n === 2 ? "послезавтра" : `через\u00a0${n}\u00a0${plural(n, "день", "дня", "дней")}`;
   const isExam = (e) => /экзам|зач/i.test(e.kind);
-  function nextExam(events = sessionEvents(true)) { return events.find((e) => isExam(e) && daysUntil(e.day) >= 0); }
+  // Время портала — самарское. Если конец пары не указан, не угадываем длительность.
+  function examEnd(event) {
+    const match = /^\s*\d{1,2}:\d{2}\s*[-–—]\s*(\d{1,2}):(\d{2})\b/.exec(event.time);
+    if (!match || +match[1] > 23 || +match[2] > 59) return Infinity;
+    const d = event.day;
+    return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), +match[1] - 4, +match[2]);
+  }
+  function nextExam(events = sessionEvents(true)) {
+    const now = nowMs(), grades = gradeRows();
+    return events.find(e => isExam(e) && daysUntil(e.day) >= 0 && examEnd(e) > now &&
+      !["good", "ok", "mid"].includes(markKind(gradeFor(e, grades)?.result)));
+  }
+  // Меняем карточку и без нового снимка, в том числе при работе без сети.
+  let examTimer = 0, examDeadline = Infinity;
+  function scheduleExamChange() {
+    clearTimeout(examTimer);
+    examDeadline = Infinity;
+    if (NOW_OVERRIDE || !canViewSession() || (page !== "home" && page !== "session")) return;
+    const next = nextExam();
+    if (!next) return;
+    const d = today();
+    const midnight = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate() + 1, -4);
+    examDeadline = Math.min(midnight, examEnd(next));
+    examTimer = setTimeout(drawWhenIdle, Math.max(0, examDeadline - nowMs()));
+  }
   const kindClass = (kind) => /экзам/i.test(kind) ? "cab-bad" : /зач/i.test(kind) ? "k-prac" : "k-oth";
   // Оценка именно за это событие сессии: тот же предмет (без учёта ё, кавычек, пробелов) и тот же вид контроля,
   // поставлена в день события или позже — до двух месяцев, с пересдачей (берём последнюю). Оценка прошлого
@@ -612,13 +636,34 @@
     return result ? `<span class="cab-mark ${markClass[kind] || "cab-neutral"}">${esc(result)}</span>` : "";
   }
 
-  // Зачётка: семестр — переключателем (сразу последний), сверху сводка, ниже оценки по видам контроля
+  // Записываем просмотр только для показанного семестра. Лента остаётся целой.
+  function acknowledgeGrades() {
+    if (page !== "grades" || document.hidden || !root.querySelector(".cab-fresh")) return;
+    const view = root, semester = gradesSem, snapshot = data, events = gradeEvents;
+    requestAnimationFrame(() => {
+      if (document.hidden || !view.isConnected || root !== view || page !== "grades" ||
+          gradesSem !== semester || data !== snapshot || gradeEvents !== events) return;
+      const ids = new Set(gradeRows().filter(r => r.semester === semester).map(gradeId));
+      const viewed = new Set();
+      for (const e of events) {
+        if (!e.seen && ids.has(e.id)) {
+          e.seen = true;
+          viewed.add(JSON.stringify([e.id, e.ts]));
+        }
+      }
+      if (!viewed.size || !connection) return;
+      // Другая вкладка могла уже добавить оценку между отрисовкой и этим кадром.
+      const saved = savedGradeEvents();
+      for (const e of saved) if (viewed.has(JSON.stringify([e.id, e.ts]))) e.seen = true;
+      writeJSON(scopedKey(eventsKey), saved);
+    });
+  }
   function gradesHTML() {
     const rows = gradeRows();
     if (!rows.length) return empty(icons.empty, "Оценок пока нет", "Они появятся после первой сессии.");
     const semNo = (t) => parseInt(t, 10) || 0;
     const now = Date.now();
-    const recent = new Set(gradeEvents.filter(e => now - Date.parse(e.ts) < 3 * 864e5).map(e => e.id));
+    const recent = new Set(gradeEvents.filter(e => !e.seen && now - Date.parse(e.ts) < 3 * 864e5).map(e => e.id));
     const isNewGrade = r => recent.has(gradeId(r));
     const groupsByTerm = new Map(), freshTerms = new Set(), markedTerms = new Set();
     for (const r of rows) {
@@ -639,6 +684,8 @@
     const preferred = keys => keys.filter(key => freshTerms.has(key)).pop()
       || keys.filter(key => markedTerms.has(key)).pop() || keys[keys.length - 1];
     if (!groupsByTerm.has(gradesSem)) gradesSem = preferred(byCourse.get(courses[0]));
+    // При первом просмотре подсветим саму оценку, а точку оставим только у непрочитанных вкладок.
+    freshTerms.delete(gradesSem);
     const items = groupsByTerm.get(gradesSem);
     const course = items[0].course || 0;
     const sems = byCourse.get(course);
@@ -1261,6 +1308,8 @@
     if (measure) measure(paint); else paint();
     homeDirty = false;
     homeDay = +today();
+    acknowledgeGrades();
+    scheduleExamChange();
     const newHero = oldHero && root.querySelector(".cab-hero");
     if (newHero && newHero.dataset.k === oldHero.dataset.k && newHero !== oldHero) {
       newHero.replaceWith(oldHero);
@@ -1748,7 +1797,7 @@
       if (root?.parentNode === container && root.isConnected && next === page && arg === pageArg) return;
       // Повторно подключаем только готовую главную страницу. Формы и истёкшие сессии не кэшируем.
       if (next === "home" && page === next && root && !root.isConnected &&
-          !homeDirty && homeDay === +today() && connection && data &&
+          !homeDirty && homeDay === +today() && nowMs() < examDeadline && connection && data &&
           !loadError && !reauthenticating && data.status !== "expired" && !root.querySelector("form, input, dialog")) {
         container.replaceChildren(root);
         setStatus();
@@ -1780,7 +1829,11 @@
     },
   };
   addEventListener("storage", (event) => {
-    if (connection && event.key === scopedKey(eventsKey)) { gradeEvents = savedGradeEvents(); return; }
+    if (connection && event.key === scopedKey(eventsKey)) {
+      gradeEvents = savedGradeEvents();
+      if (page === "grades") drawWhenIdle();
+      return;
+    }
     if (connection && event.key === scopedKey(meKey)) { draw(); return; }
     if (event.key !== null && event.key !== connectionKey) return;
     const next = readConnection();
@@ -1808,7 +1861,8 @@
   document.addEventListener("visibilitychange", () => {
     schedulePoll();
     if (!document.hidden) {
-      if ((homeDirty || homeDay !== +today()) && root?.isConnected && !root.querySelector("form, dialog[open]")) drawWhenIdle();
+      if ((homeDirty || homeDay !== +today() || nowMs() >= examDeadline) && root?.isConnected && !root.querySelector("form, dialog[open]")) drawWhenIdle();
+      else if (page === "grades" && root?.isConnected) acknowledgeGrades();
       // После краткого переключения приложений используем уже проверенные данные.
       if (root?.isConnected) loadOnMount();
     }

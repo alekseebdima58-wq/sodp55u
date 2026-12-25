@@ -1322,6 +1322,7 @@ test('PWA: старая копия зачётки и лента переходя
   await page.addInitScript(({address, snapshot}) => {
     const id = 'sc_00000000-0000-0000-0000-000000000000';
     const suffix = ':' + address + '/cabinet/v1/snapshot|' + id;
+    if (localStorage['cabinet-snapshot' + suffix]) return;
     const known = '1 семестр|Схемотехника|Зачёт|Зачтено';
     localStorage['student-cabinet-connection'] = JSON.stringify({address, key: id + '.' + 'a'.repeat(43)});
     localStorage['cabinet-snapshot' + suffix] = JSON.stringify({snapshot});
@@ -1339,15 +1340,92 @@ test('PWA: старая копия зачётки и лента переходя
   await page.locator('[data-cab="gradecourse"].on').waitFor();
   const feed = () => page.evaluate(() => window.studentCabinet.feedItems().map(e => [e.semester, e.result]));
   assert.deepEqual(await feed(), [['2 курс · 1 семестр', 'Зачтено']]);
-  assert.equal(await page.locator('.cab-fresh').count(), 1);
-  await page.locator('[data-cab="gradecourse"]').last().click();
+  const dots = page.locator('.cabinet .cab-dot');
+  const course = page.locator('[data-cab="gradecourse"]');
+  const term = page.locator('[data-cab="gradesem"]');
+  const readCount = n => page.waitForFunction(count =>
+    JSON.parse(localStorage[Object.keys(localStorage).find(k => k.startsWith('cabinet-grade-events:'))])
+      .filter(e => e.seen).length === count, n);
+  await readCount(1);
+  assert.equal(await dots.count(), 0);
+  await course.last().click();
   assert.equal(await page.locator('.cab-fresh').count(), 0);
-  next[1].rows = [['Схемотехника', 'Зачёт', '20.12.2025', 'Хорошо']];
+  next[0].rows = [['Схемотехника', 'Зачёт', '20.12.2026', 'Хорошо']];
+  next.push({...next[0], title: '4 семестр', term: 2, rows: [['Практикум', 'Экзамен', '01.06.2027', 'Отлично']]});
   snapshot.syncedAt = '2026-12-20T10:00:00Z';
   await page.evaluate(() => window.studentCabinet.reload());
-  await page.locator('.cab-fresh').waitFor();
-  assert.deepEqual(await feed(), [['2 курс · 1 семестр', 'Зачтено'], ['1 курс · 1 семестр', 'Хорошо']]);
+  await course.first().locator('.cab-dot').waitFor();
+  assert.equal(await dots.count(), 1);
+  await course.first().click();
+  await readCount(2);
+  assert.equal(await term.last().getAttribute('aria-pressed'), 'true');
+  assert.equal(await term.first().locator('.cab-dot').count(), 1);
+  assert.equal(await course.first().locator('.cab-dot').count(), 1);
+  await term.first().click();
+  await readCount(3);
+  assert.equal(await dots.count(), 0);
+  await page.reload();
+  await page.getByRole('button', { name: 'Личный кабинет', exact: true }).click();
+  await page.locator('.cabinet .item[data-page="grades"]').click();
+  await course.first().waitFor();
+  assert.equal(await dots.count(), 0);
+  assert.equal(await page.locator('.cab-fresh').count(), 0);
+  next[1].rows = [['Схемотехника', 'Зачёт', '20.12.2025', 'Хорошо']];
+  snapshot.syncedAt = '2026-12-20T11:00:00Z';
+  await page.evaluate(() => window.studentCabinet.reload());
+  await course.last().locator('.cab-dot').waitFor();
+  await course.last().click();
+  await readCount(4);
+  assert.equal(await dots.count(), 0);
+  assert.deepEqual(await feed(), [['2 курс · 1 семестр', 'Зачтено'], ['2 курс · 1 семестр', 'Хорошо'],
+    ['2 курс · 2 семестр', 'Отлично'], ['1 курс · 1 семестр', 'Хорошо']]);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+});
+
+test('PWA: ближайший зачёт пропускает сданные и закончившиеся пары по Самаре', { timeout: 45000 }, async t => {
+  const app = staticApp(resolve(indexFile));
+  const appUrl = await address(app);
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); await new Promise(done => app.close(done)); });
+  const page = await browser.newPage({ viewport: {width: 390, height: 844}, serviceWorkers: 'block', timezoneId: 'America/Los_Angeles' });
+  const session = { columns: ['Дата', 'Время', 'Дисциплина', 'Вид'], rows: [
+    ['25.12.2026', '08:30–10:00', 'Схемотехника', 'Зачёт'],
+    ['25.12.2026', '10:10–11:40', 'Схемотехника', 'Зачёт'],
+    ['25.12.2026', '09:35 - 11:05', 'Практикум', 'Экзамен'],
+    ['26.12.2026', '08:30—10:00', 'Моделирование', 'Зачёт'],
+  ] };
+  const grades = { title: '3 семестр', course: 2, term: 1, columns: ['Дисциплина','Форма контроля','Дата','Результат'],
+    rows: [['Схемотехника', 'Зачёт', '25.12.2026', 'Зачтено']] };
+  const snapshot = { version: 1, status: 'ready', syncedAt: '2026-12-25T07:05:00Z', sections: { grades: [grades], session: [session] } };
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== appUrl) return route.abort();
+    if (url.pathname === '/data/g.json') return route.fulfill({ json: {type: 'group', name: 'Тест', weeks: []} });
+    if (url.pathname === '/cabinet-config.json') return route.fulfill({json: {server: appUrl}});
+    if (url.pathname === '/cabinet/v1/login') return route.fulfill({json: {key: `sc_00000000-0000-0000-0000-000000000000.${'a'.repeat(43)}`, snapshot}});
+    if (url.pathname === '/cabinet/v1/snapshot') return route.fulfill({json: snapshot});
+    return route.continue();
+  });
+  await page.goto(`${appUrl}/?now=2026-12-25T11:05`);
+  await page.getByRole('button', { name: 'Личный кабинет', exact: true }).click();
+  await enterCredentials(page, 'demo', 'fictional-password');
+  const link = page.locator('.cabinet .item[data-page="session"]');
+  await link.getByText(/завтра.*Моделирование/).waitFor();
+  assert.match(await page.locator('.cab-hero .hn.cab-bad').innerText(), /Моделирование/);
+  await link.click();
+  const hero = page.locator('.cab-session-hero');
+  await hero.getByText('Моделирование', {exact: true}).waitFor();
+  assert.equal(await hero.locator('.rv b').textContent(), '1');
+  assert.equal(await page.locator('.cab-exam .cab-mark', {hasText: 'Зачтено'}).count(), 2);
+  // Без оценки текущая пара остаётся до конца, завершённая утренняя не возвращается.
+  grades.rows = [];
+  await page.evaluate(() => window.studentCabinet.reload());
+  await hero.getByText('Схемотехника', {exact: true}).waitFor();
+  assert.match(await hero.innerText(), /10:10/);
+  session.rows = [session.rows[2]];
+  await page.evaluate(() => window.studentCabinet.reload());
+  await hero.waitFor({state: 'detached'});
+  assert.equal(await page.locator('.cab-exam').count(), 1);
 });
 
 test('PWA: обновление свайпом — сервер идёт на сайт, приложение дожидается новой копии', { timeout: 90000 }, async t => {
