@@ -2039,3 +2039,5 @@
 })();
 
 /* PWA release: isolated input control, 2026-12-26. */
+
+/* PWA release: clipped cabinet Aurora handoff. */

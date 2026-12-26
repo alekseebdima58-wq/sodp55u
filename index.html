@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="40441abc1429">
+<meta name="app-ver" content="ffe881326a03">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -71,7 +71,7 @@
 <!-- Шрифты лежат рядом (fonts/); если скачать их не удалось, fonts.css подтягивает Google Fonts -->
 <!-- не задерживает первый кадр: правила шрифтов подключаются, как только загрузятся (текст и так рисуется с подменой) -->
 <link rel="preload" href="cabinet.css" as="style">
-<link rel="preload" href="cabinet.js?v=40441abc1429" as="script" integrity="sha256-QEQavBQpoQw6ava+OLA7Hj0bwTBiF/1pxrUwTDS/J8o=">
+<link rel="preload" href="cabinet.js?v=ffe881326a03" as="script" integrity="sha256-/+iBMmoDcxls8Nme8TmwbfB6WhGhlPZ43BkWFwN1/yw=">
 <link rel="stylesheet" href="fonts/fonts.css" media="print" onload="this.media='all'" onerror="this.media='all'">
 <noscript><link rel="stylesheet" href="fonts/fonts.css"></noscript>
 <script>
@@ -1990,6 +1990,11 @@ html.d3.glass[data-theme="dark"] .tab.on { color: #FFFFFF; }
 
 /* Вариант «wrap» (см. js/33) — свет в своём слое размером ровно с карточку */
 html.d3 .hero > .hlights { position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: inherit; pointer-events: none; will-change: transform; }
+/* Подсветка успеваемости живёт в собственном обрезанном слое. В Safari
+   трансформированные потомки иногда вылезают за overflow при передаче слоя
+   от снимка к живой карточке. Обрезаем только внутренний свет, внешняя тень
+   и стекло самой карточки остаются неизменными. */
+html.d3 .cab-hero > .hlights { contain: paint; isolation: isolate; clip-path: inset(0 round 30px); }
 /* вариант «static» — свет нарисован прямо в карточке, без своего слоя */
 html.d3[data-lv="static"] .hero .hglow, html.d3[data-lv="static"] .hero .hstreak { will-change: auto; }
 .under :is(.days .pill, .days-on, .days-on-in, .hero:not(.cab-hero) .hglow, .hero:not(.cab-hero) .hstreak, .hero:not(.cab-hero) .hlights) { will-change: auto !important; }
@@ -2127,7 +2132,7 @@ html.d3[data-lv="static"] .hero .hglow, html.d3[data-lv="static"] .hero .hstreak
   </div>
 </nav>
 
-<script src="cabinet.js?v=40441abc1429" integrity="sha256-QEQavBQpoQw6ava+OLA7Hj0bwTBiF/1pxrUwTDS/J8o="></script>
+<script src="cabinet.js?v=ffe881326a03" integrity="sha256-/+iBMmoDcxls8Nme8TmwbfB6WhGhlPZ43BkWFwN1/yw="></script>
 <script>
 window.__appStart = () => {
   "use strict";
@@ -2148,6 +2153,7 @@ window.__appStart = () => {
   let runningLights = 0;
   let swipeTrace = null; // Только на время ручного замера
   let timing = null, diagnosticOff = new Set(), refreshLights = () => {};
+  let holdSnapshotAurora = () => () => {};
   let profileSpans = null;
   function recordTime(label, begin) {
     if (!timing) return;
@@ -3545,7 +3551,7 @@ window.__appStart = () => {
       // раньше его из снимка убирали, и при возврате назад карточка без света сменялась карточкой со светом — рывок
       const current = app.querySelector(":scope > [data-pager] > [data-cur]");
       // Считываем свет без записи в исходный экран между замерами.
-      const lights = new Map(), heroRects = new Map();
+      const lights = new Map(), heroRects = new Map(), auroraPhases = new Map();
       const fadeOpacity = tabFade?.playState === "running" ? getComputedStyle(app).opacity : null;
       for (const el of (current || app).querySelectorAll(".hglow, .hstreak")) {
         const hero = el.closest(".hero");
@@ -3555,6 +3561,10 @@ window.__appStart = () => {
         const cs = getComputedStyle(el);
         const key = (hero.dataset.k || "") + "/" + el.className;
         lights.set(key, {transform:cs.transform, opacity:cs.opacity, animation:"none", willChange:"auto"});
+        if (hero.classList.contains("cab-hero")) {
+          const time = el.getAnimations?.()[0]?.currentTime;
+          if (Number.isFinite(time)) auroraPhases.set(key,time);
+        }
       }
       // Копируем без остальных дней ленты (в ней все дни расписания — копировать их и тут же удалять долго)
       const c = app.cloneNode(false);
@@ -3626,6 +3636,7 @@ window.__appStart = () => {
       }
       c.removeAttribute("id");
       c.classList.add("snap");
+      if (auroraPhases.size) c.__auroraPhases = auroraPhases;
       c.removeAttribute("style");
       if (fadeOpacity && +fadeOpacity < 1) c.__entryOpacity = fadeOpacity;
       c.querySelectorAll("[id]").forEach((e) => e.removeAttribute("id"));
@@ -3699,7 +3710,10 @@ window.__appStart = () => {
     }
   }
   function releaseSnapshot(layer, returning) {
+    let releaseLight = () => {};
     const remove = () => {
+      releaseLight();
+      releaseLight = () => {};
       if (fadingSnapshot === layer) fadingSnapshot = null;
       layer.firstChild?.remove(); layer.remove();
     };
@@ -3722,8 +3736,13 @@ window.__appStart = () => {
     fadingSnapshot?.remove();
     fadingSnapshot = layer;
     layer.style.zIndex = "4";
-    const fade = layer.animate([{opacity:1},{opacity:0}], {duration:125, easing:"ease-out", fill:"forwards"});
-    fade.finished.then(dispose, dispose);
+    // Пока снимок растворяется, его свет и свет под ним в одной фазе.
+    // После завершения WAAPI продолжает движение с этой же точки.
+    releaseLight = holdSnapshotAurora(layer.firstElementChild?.__auroraPhases);
+    try {
+      const fade = layer.animate([{opacity:1},{opacity:0}], {duration:125, easing:"ease-out", fill:"forwards"});
+      fade.finished.then(dispose, dispose);
+    } catch { dispose(); }
   }
   // Подложка уезжающего экрана — его фон и тень (см. css/05: раньше это был #app::before)
   const appBg = (() => { const e = document.createElement("div"); e.id = "appbg"; e.setAttribute("aria-hidden", "true"); app.before(e); return e; })();
@@ -10129,7 +10148,7 @@ window.__appStart = () => {
     const lightPhase = new Map();
     let suspended = false;
     function sync(state) {
-      const run = state.visible && !suspended && !document.hidden && !diagnosticOff.has("aurora");
+      const run = state.visible && !state.handoff && !suspended && !document.hidden && !diagnosticOff.has("aurora");
       if (run && !state.running && busyFrames() && !state.resume && !state.layers[0]?.anim) {
         state.resume = setTimeout(() => { state.resume = 0; sync(state); }, 180);
         return;
@@ -10174,7 +10193,7 @@ window.__appStart = () => {
     function attach(h) {
       if (tracked.has(h) || !app.contains(h)) return;
       let box = h;
-      if (LV === "wrap") { box = document.createElement("i"); box.className = "hlights"; box.setAttribute("aria-hidden", "true"); h.prepend(box); }
+      if (LV === "wrap" || h.classList.contains("cab-hero")) { box = document.createElement("i"); box.className = "hlights"; box.setAttribute("aria-hidden", "true"); h.prepend(box); }
       const state = { hero:h, release:0, running:false, visible:!io, cabinet:h.classList.contains("cab-hero"), layers:[] };
       tracked.set(h, state);
       h.dataset.io = "1";
@@ -10223,6 +10242,34 @@ window.__appStart = () => {
     });
     app.querySelectorAll(".hero").forEach(attach);
     if (canAnim) {
+      holdSnapshotAurora = phases => {
+        if (!phases?.size || diagnosticOff.has("aurora")) return () => {};
+        const held = [], token = Symbol();
+        for (const hero of app.querySelectorAll(".cab-hero")) {
+          if (!tracked.has(hero)) attach(hero);
+          const state = tracked.get(hero);
+          if (!state || !state.layers.some(l => phases.has((hero.dataset.k || "") + "/" + l.spec.cls))) continue;
+          state.handoff = token;
+          sync(state);
+          for (const layer of state.layers) {
+            const time = phases.get((hero.dataset.k || "") + "/" + layer.spec.cls);
+            if (!Number.isFinite(time)) continue;
+            try {
+              if (!layer.anim) layer.anim = layer.el.animate(frames(layer.spec), { duration:LOOP * 1000, iterations:Infinity, easing:"linear" });
+              layer.anim.pause();
+              layer.anim.currentTime = time;
+            } catch { /* статичный свет остаётся внутри карточки */ }
+          }
+          held.push(state);
+        }
+        return () => {
+          for (const state of held) {
+            if (state.handoff !== token) continue;
+            state.handoff = null;
+            if (tracked.get(state.hero) === state) sync(state);
+          }
+        };
+      };
       refreshLights = () => { for (const state of tracked.values()) sync(state); };
       document.addEventListener("visibilitychange", refreshLights);
       window.addEventListener("pagehide", () => { suspended = true; refreshLights(); });

@@ -1136,6 +1136,28 @@ test('PWA: анимации кабинета, плашка сессии, фор�
   assert.notEqual(mid, '4,5', 'цифра пересчитывается, а не перескакивает');
   await page.waitForFunction(() => document.querySelector('.cab-hero .rv b').textContent === '4,5');
 
+  // Возврат из зачётки: внутренние блики обрезаны независимо от внешней тени.
+  const light=page.locator('#app .cab-hero > .hlights');
+  await light.waitFor();
+  assert.equal(await light.locator('.hglow,.hstreak').count(),2);
+  assert.match(await light.evaluate(el=>getComputedStyle(el).clipPath),/inset/);
+  assert.match(await light.evaluate(el=>getComputedStyle(el).contain),/paint/);
+  await page.waitForFunction(()=>[...document.querySelectorAll('#app .cab-hero .hglow,#app .cab-hero .hstreak')].every(e=>e.getAnimations().some(a=>a.playState==='running')));
+  await page.evaluate(()=>{
+    const animate=Element.prototype.animate;
+    window.__handoffPhases=[];
+    Element.prototype.animate=function(frames, opts){
+      if(this.classList.contains('under')&&opts?.duration===125){
+        const phases=this.firstElementChild?.__auroraPhases;
+        const actual=[...document.querySelectorAll('#app .cab-hero .hglow,#app .cab-hero .hstreak')].map(e=>{
+          const key=(e.closest('.hero').dataset.k||'')+'/'+e.className;
+          return {expected:phases?.get(key), current:e.getAnimations()[0]?.currentTime, state:e.getAnimations()[0]?.playState};
+        });
+        window.__handoffPhases.push(actual);
+      }
+      return animate.call(this,frames,opts);
+    };
+  });
   // Сдвиг при переключении семестра
   await page.locator('.cabinet .item[data-page="grades"]').click();
   await page.locator('[data-cab="gradesem"]', { hasText: '2 семестр' }).click();
@@ -1143,6 +1165,15 @@ test('PWA: анимации кабинета, плашка сессии, фор�
   await page.getByText('Электротехника', { exact: true }).waitFor();
   await settle(page);
   await page.getByRole('button', { name: 'Назад' }).click();
+  await page.waitForFunction(()=>window.__handoffPhases.length>0);
+  const phase=await page.evaluate(()=>window.__handoffPhases[0]);
+  assert.equal(phase.length,2);
+  for(const light of phase) {
+    assert(Number.isFinite(light.expected)&&Number.isFinite(light.current), JSON.stringify(phase));
+    assert(Math.abs(light.expected-light.current)<5, JSON.stringify(phase));
+  }
+  await page.locator('.under').waitFor({state:'detached'});
+  await page.waitForFunction(()=>[...document.querySelectorAll('#app .cab-hero .hglow,#app .cab-hero .hstreak')].every(e=>e.getAnimations().some(a=>a.playState==='running')));
 
   // Плашка сессии обновляется, когда меняются данные (раньше оставалась прежней)
   await openWithSnapshot(page, page.locator('.cabinet .item[data-page="session"]'));
