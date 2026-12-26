@@ -643,10 +643,10 @@
     requestAnimationFrame(() => {
       if (document.hidden || !view.isConnected || root !== view || page !== "grades" ||
           gradesSem !== semester || data !== snapshot || gradeEvents !== events) return;
-      const ids = new Set(gradeRows().filter(r => r.semester === semester).map(gradeId));
+      const { ids } = gradeIndex(gradeRows());
       const viewed = new Set();
       for (const e of events) {
-        if (!e.seen && ids.has(e.id)) {
+        if (!e.seen && ids.has(e.id) && ids.get(e.id) === semester) {
           e.seen = true;
           viewed.add(JSON.stringify([e.id, e.ts]));
         }
@@ -658,18 +658,18 @@
       writeJSON(scopedKey(eventsKey), saved);
     });
   }
-  function gradesHTML() {
-    const rows = gradeRows();
-    if (!rows.length) return empty(icons.empty, "Оценок пока нет", "Они появятся после первой сессии.");
-    const semNo = (t) => parseInt(t, 10) || 0;
-    const now = Date.now();
-    const recent = new Set(gradeEvents.filter(e => !e.seen && now - Date.parse(e.ts) < 3 * 864e5).map(e => e.id));
-    const isNewGrade = r => recent.has(gradeId(r));
-    const groupsByTerm = new Map(), freshTerms = new Set(), markedTerms = new Set();
+  // Группы и порядок постоянны до замены снимка. Непрочитанные оценки
+  // и срок подсветки проверяем при каждом открытии.
+  const gradeIndexes = new WeakMap(), termBodies = new WeakMap();
+  function gradeIndex(rows) {
+    const cached = gradeIndexes.get(rows);
+    if (cached) return cached;
+    const semNo = t => parseInt(t, 10) || 0;
+    const groupsByTerm = new Map(), markedTerms = new Set(), ids = new Map();
     for (const r of rows) {
       if (!groupsByTerm.has(r.semester)) groupsByTerm.set(r.semester, []);
       groupsByTerm.get(r.semester).push(r);
-      if (isNewGrade(r)) freshTerms.add(r.semester);
+      ids.set(gradeId(r), r.semester);
       if (r.result) markedTerms.add(r.semester);
     }
     const first = key => groupsByTerm.get(key)[0];
@@ -681,11 +681,25 @@
     }
     const courses = [...byCourse.keys()].sort((a, b) => b - a);
     for (const keys of byCourse.values()) keys.sort((a, b) => (first(a).term || semNo(a)) - (first(b).term || semNo(b)));
+    const index = {groupsByTerm, byCourse, courses, markedTerms, ids, first};
+    gradeIndexes.set(rows, index);
+    return index;
+  }
+  function gradesHTML() {
+    const rows = gradeRows();
+    if (!rows.length) return empty(icons.empty, "Оценок пока нет", "Они появятся после первой сессии.");
+    const {groupsByTerm, byCourse, courses, markedTerms, ids, first} = gradeIndex(rows);
+    const now = Date.now(), recent = new Set(), freshTerms = new Set();
+    for (const e of gradeEvents) {
+      if (e.seen || !(now - Date.parse(e.ts) < 3 * 864e5) || !ids.has(e.id)) continue;
+      recent.add(e.id);
+      freshTerms.add(ids.get(e.id));
+    }
     const preferred = keys => keys.filter(key => freshTerms.has(key)).pop()
       || keys.filter(key => markedTerms.has(key)).pop() || keys[keys.length - 1];
     if (!groupsByTerm.has(gradesSem)) gradesSem = preferred(byCourse.get(courses[0]));
     // При первом просмотре подсветим саму оценку, а точку оставим только у непрочитанных вкладок.
-    freshTerms.delete(gradesSem);
+    const hasFresh = freshTerms.delete(gradesSem);
     const items = groupsByTerm.get(gradesSem);
     const course = items[0].course || 0;
     const sems = byCourse.get(course);
@@ -699,6 +713,9 @@
       chip("gradesem", course ? `${first(key).term} семестр` : key || "Без семестра", key, key === gradesSem, freshTerms.has(key))
     ).join("")}</div>` : "");
 
+    // В кэш попадает только обычная разметка, без временных отметок «новая».
+    if (!hasFresh && termBodies.has(items)) return tabs + termBodies.get(items);
+    const isNewGrade = r => hasFresh && recent.has(gradeId(r));
     // сводка: средний балл и раскладка оценок полоской
     const marked = items.filter((r) => r.result);
     const avg = average(marked);
@@ -729,7 +746,9 @@
           ${r.hours || r.units ? `<span class="sub cab-faint">${esc([r.hours && `${r.hours} ч`, r.units && `${r.units} з. е.`].filter(Boolean).join(" · "))}</span>` : ""}</span>
           ${r.result ? markHTML(r.result) : `<span class="cab-mark cab-neutral">ожидается</span>`}${tapChev(r.subject)}</div>`).join("")}</div>`;
     }).join("");
-    return tabs + summary + blocks;
+    const body = summary + blocks;
+    if (!hasFresh && body.length < 180000) termBodies.set(items, body);
+    return tabs + body;
   }
   // ---------- карточка дисциплины: всё о предмете из зачётки, плана, траектории и сессии ----------
   const subjectKey = (name) => String(name || "").toLowerCase().replace(/ё/g, "е").replace(/[«»"']/g, "").replace(/\s+/g, " ").trim();
@@ -1285,7 +1304,8 @@
     if (document.hidden) return;
     if (!app().interacting?.() && !root.querySelector("[data-folding]")) { draw(); return; }
     clearTimeout(pendingDraw);
-    pendingDraw = setTimeout(drawWhenIdle, 120);
+    // Сразу ждём известный остаток паузы после прокрутки, затем снова проверяем жест.
+    pendingDraw = setTimeout(drawWhenIdle, Math.max(120, app().quietDelay?.() || 0));
   }
   function draw() {
     clearTimeout(pendingDraw);
@@ -1319,12 +1339,15 @@
     // После всех замен считываем геометрию одним проходом, до записи scrollLeft.
     const chip = page === "grades" || page === "plan" ? root.querySelector(".cab-chip.on") : null;
     const strip = chip?.parentElement;
-    const resetY = keepY !== null && Math.abs(window.scrollY - keepY) > 1;
+    const resetY = keepY !== null && keepY > 0 && Math.abs(window.scrollY - keepY) > 1;
     if (strip && (keepY === null || chip !== centeredChip)) {
       centeredChip = chip;
-      const x = chip.offsetLeft - (strip.offsetParent === chip.offsetParent ? strip.offsetLeft : 0)
-        - (strip.clientWidth - chip.offsetWidth) / 2;
-      if (Math.abs(strip.scrollLeft - x) > 1) strip.scrollLeft = x;
+      const width = strip.clientWidth;
+      if (strip.scrollWidth > width) {
+        const x = chip.offsetLeft - (strip.offsetParent === chip.offsetParent ? strip.offsetLeft : 0)
+          - (width - chip.offsetWidth) / 2;
+        if (Math.abs(strip.scrollLeft - x) > 1) strip.scrollLeft = x;
+      }
     }
     if (!chip) centeredChip = null;
     if (resetY) window.scrollTo({ top: keepY, behavior: "instant" });
@@ -1423,7 +1446,10 @@
       const hadError = loadError;
       loadError = "";
       if (!next.notModified && JSON.stringify(data) !== JSON.stringify(next.snapshot)) {
-        const defer = data && next.snapshot.status !== "expired" && next.snapshot.status === data.status;
+        // Во время инерции не подменяем видимый список фоновым ответом.
+        // Первое подключение и истечение сессии показываем сразу.
+        const defer = data && data.status !== "expired" && next.snapshot.status !== "expired" &&
+          (next.snapshot.status === data.status || app().interacting?.());
         remember(next.snapshot, next.etag);
         if (defer) drawWhenIdle(); else draw();
       }
@@ -1472,7 +1498,7 @@
     clearTimeout(pendingStatus);
     if (!root?.isConnected || page !== "home") return;
     if (app().interacting?.() && !document.hidden) {
-      pendingStatus = setTimeout(statusWhenIdle, 180);
+      pendingStatus = setTimeout(statusWhenIdle, Math.max(180, app().quietDelay?.() || 0));
       return;
     }
     setStatus();
@@ -1822,6 +1848,8 @@
             });
           }
         });
+        // Позицию при новом подключении экрана восстанавливает навигация.
+        lastView = "";
         container.replaceChildren(root);
       }
       draw();
@@ -1834,7 +1862,7 @@
       if (page === "grades") drawWhenIdle();
       return;
     }
-    if (connection && event.key === scopedKey(meKey)) { draw(); return; }
+    if (connection && event.key === scopedKey(meKey)) { drawWhenIdle(); return; }
     if (event.key !== null && event.key !== connectionKey) return;
     const next = readConnection();
     if (JSON.stringify(next) === JSON.stringify(connection)) return;

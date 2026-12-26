@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="195f63288e34">
+<meta name="app-ver" content="0fdaac366f10">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -71,7 +71,7 @@
 <!-- Шрифты лежат рядом (fonts/); если скачать их не удалось, fonts.css подтягивает Google Fonts -->
 <!-- не задерживает первый кадр: правила шрифтов подключаются, как только загрузятся (текст и так рисуется с подменой) -->
 <link rel="preload" href="cabinet.css" as="style">
-<link rel="preload" href="cabinet.js?v=f469fe676ff3" as="script" integrity="sha256-9Gn+Z2/zjVQstnbA2pwZVJbpgwcczcYURJho+EpyXsw=">
+<link rel="preload" href="cabinet.js?v=0fdaac366f10" as="script" integrity="sha256-D9qsNm8QauwsVeSLdTI7jqQ/kIyh8oOc26DDTaHx0YI=">
 <link rel="stylesheet" href="fonts/fonts.css" media="print" onload="this.media='all'" onerror="this.media='all'">
 <noscript><link rel="stylesheet" href="fonts/fonts.css"></noscript>
 <script>
@@ -2108,7 +2108,7 @@ html.d3[data-lv="static"] .hero .hglow, html.d3[data-lv="static"] .hero .hstreak
   </div>
 </nav>
 
-<script src="cabinet.js?v=f469fe676ff3" integrity="sha256-9Gn+Z2/zjVQstnbA2pwZVJbpgwcczcYURJho+EpyXsw="></script>
+<script src="cabinet.js?v=0fdaac366f10" integrity="sha256-D9qsNm8QauwsVeSLdTI7jqQ/kIyh8oOc26DDTaHx0YI="></script>
 <script>
 window.__appStart = () => {
   "use strict";
@@ -2501,8 +2501,11 @@ window.__appStart = () => {
       if (live.length) cancelAll();
       const t = e.touches[0];
       sx = t.clientX; sy = t.clientY;
-      const p = { x: sx, y: sy, target: e.target, e };
+      // Большинство касаний внутри списка полностью обслуживает браузер.
+      let p;
       for (const g of list) {
+        if (g.hit && !g.hit(sx)) continue;
+        p ||= { x: sx, y: sy, target: e.target, e };
         let st = null;
         try { st = g.start(p); } catch (err) { st = null; }
         if (st) live.push({ g, st, cx: sx, cy: sy });
@@ -2547,6 +2550,14 @@ window.__appStart = () => {
       if (!live.length) return;
       const now = evTime(e, last);
       if (e.type === "touchcancel") { cancelAll(); return; }
+      // Для обычного тапа без распознанного жеста не вычисляем скорость броска.
+      if (!owner) {
+        const pending = live;
+        live = [];
+        bindTarget(null);
+        for (const c of pending) finish(c, { claimed:false, vx:0, vy:0, dx:0, dy:0 });
+        return;
+      }
       // палец мог сдвинуться ещё немного между последним движением и отпусканием — учитываем
       const ct = e.changedTouches && e.changedTouches[0];
       if (ct && last && Math.hypot(ct.clientX - last.x, ct.clientY - last.y) >= 1 && Math.abs(ct.clientX - last.x) < 80) {
@@ -3540,7 +3551,10 @@ window.__appStart = () => {
               copy.appendChild(snapshotRows(child, limit));
             } else {
               const clone = child.cloneNode(true);
-              if (rect && child.matches(".cab-chips")) clone.__scrollX = child.scrollLeft;
+              if (rect && child.matches(".cab-chips")) {
+                const x = child.scrollLeft;
+                if (x) (c.__strips ||= []).push([clone, x]);
+              }
               copy.appendChild(clone);
             }
           }
@@ -3609,15 +3623,30 @@ window.__appStart = () => {
   }
   // Подложка уезжающего экрана — его фон и тень (см. css/05: раньше это был #app::before)
   const appBg = (() => { const e = document.createElement("div"); e.id = "appbg"; e.setAttribute("aria-hidden", "true"); app.before(e); return e; })();
+  // Ширина уже известна после раскладки. Не измеряем весь экран под пальцем.
+  let measuredNavWidth = 0;
+  if (typeof ResizeObserver === "function") {
+    const navWidthObserver = new ResizeObserver(([entry]) => {
+      measuredNavWidth = entry.borderBoxSize?.[0]?.inlineSize || 0;
+    });
+    navWidthObserver.observe(app, {box:"border-box"});
+    window.addEventListener("resize", () => { measuredNavWidth = 0; }, {passive:true});
+  }
+  function navigationWidth() {
+    if (measuredNavWidth) return measuredNavWidth;
+    const width = app.getBoundingClientRect().width;
+    if (typeof ResizeObserver === "function" && width) measuredNavWidth = width;
+    return width || innerWidth || 1;
+  }
   function restoreSnapshotScroll(under, entry) {
     if (entry?.y) under.scrollTop = entry.y;
-    const strip = under.querySelector(".cab-chips");
-    if (strip?.__scrollX) strip.scrollLeft = strip.__scrollX;
+    if (entry?.snap?.__strips)
+      for (const [strip, x] of entry.snap.__strips) strip.scrollLeft = x;
   }
   function navLayers(entry) {
     fadingSnapshot?.remove();
     perfAct("переход");
-    const w = app.getBoundingClientRect().width || innerWidth;
+    const w = navigationWidth();
     ROOT.classList.add("swiping", "nav-anim");
     const under = document.createElement("div");
     under.className = "under";
@@ -4224,7 +4253,8 @@ window.__appStart = () => {
   window.sodp = {
     foldPanel, foldOptions, reverseFold,
     get measureCabinet() { return timing ? fn => timed("Кабинет · разметка и список", fn) : null; },
-    interacting: () => motionActive() || busyFrames(),
+    interacting: () => (view === "cabinet" && cabinetFinger?.isConnected) || motionActive() || busyFrames(),
+    quietDelay: () => Math.ceil(Math.max(calmAfter, lastMotion + 420) - performance.now()),
     go: (v, t, push) => go(v, t, push), back: () => goBack(), haptic, hue, initials, fmtAgo, inTG, toast: (text) => toast(text),
     // Уведомления о кабинете идут через бота: метка из личного ключа (сам ключ кабинету не передаём) и канал бота
     notifyLabel: async () => (nkey && window.crypto && crypto.subtle ? hmacRaw(Uint8Array.from(nkey.match(/../g).map((h) => parseInt(h, 16))), utf8("cabinet")) : ""),
@@ -4874,8 +4904,8 @@ window.__appStart = () => {
   // Свайп карточки уведомления — через общий движок жестов (05-gestures.js)
   Gesture.add({
     name: "уведомление",
+    hit: () => view === "notif" || !!ncOpenW,
     start(p) {
-      if (view !== "notif" && !ncOpenW) return null;
       const w = p.target.closest && p.target.closest(".ncw");
       if (ncOpenW && ncOpenW !== w) ncClose(true);
       if (!w || !app.contains(w) || p.target.closest(".nc-del")) return null;
@@ -6680,6 +6710,16 @@ window.__appStart = () => {
   }
   // На кадр нужен только один из двух заголовков.
   let awayFromTop = window.scrollY > 0;
+  let cabinetFinger = false;
+  function endCabinetTouch(e) {
+    if (!cabinetFinger || e.touches?.length) return;
+    cabinetFinger = false;
+    noteMotion();
+  }
+  for (const type of ["touchend","touchcancel"])
+    document.addEventListener(type, endCabinetTouch, {capture:true, passive:true});
+  window.addEventListener("pagehide", () => { cabinetFinger = false; });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) cabinetFinger = false; });
   function onWindowScroll() {
     return timing ? timed("Прокрутка окна", onWindowScrollBody) : onWindowScrollBody();
   }
@@ -8636,7 +8676,23 @@ window.__appStart = () => {
   let nbOn = false, fadeTimer = 0;
   let nbHeading = null, nbThreshold = 0, nbDirty = true;
   function invalidateNavbar() { nbDirty = true; nbQueue(); }
-  const nbSize = typeof ResizeObserver === "function" ? new ResizeObserver(invalidateNavbar) : null;
+  const headingForView = () => (view === "schedule" || view === "teacher") ? null :
+    app.querySelector(":scope > .top h1, :scope > .cabinet > .top h1");
+  function trackHeading(h1) {
+    if (nbHeading === h1) return;
+    if (nbSize && nbHeading) nbSize.unobserve(nbHeading);
+    nbHeading = h1;
+    if (nbSize && h1) nbSize.observe(h1);
+  }
+  // Новый заголовок измеряем после раскладки, до показа кадра.
+  // Не запускаем второй замер в rAF вслед за первым уведомлением о размере.
+  const nbSize = typeof ResizeObserver === "function" ? new ResizeObserver(entries => {
+    if (!entries.some(e => e.target === navbar || e.target === nbHeading)) return;
+    frameJobs.delete("navbar");
+    nbDirty = true;
+    const apply = syncNavbar();
+    if (apply) apply();
+  }) : null;
   function syncNavbar() {
     return timing ? timed("Верхняя панель", syncNavbarBody) : syncNavbarBody();
   }
@@ -8644,12 +8700,8 @@ window.__appStart = () => {
     if (!navbar) return;
     if (nbDirty || !nbSize || (nbHeading && !nbHeading.isConnected)) {
       nbDirty = false;
-      const h1 = (view !== "schedule" && view !== "teacher") && app.querySelector(":scope > .top h1, :scope > .cabinet > .top h1");
-      if (nbHeading !== h1 && nbSize) {
-        if (nbHeading) nbSize.unobserve(nbHeading);
-        if (h1) nbSize.observe(h1);
-      }
-      nbHeading = h1;
+      const h1 = nbHeading?.isConnected && app.contains(nbHeading) ? nbHeading : headingForView();
+      trackHeading(h1);
       if (h1) {
         const bottom = navbar.getBoundingClientRect().height - (parseFloat(getComputedStyle(navbar).paddingBottom) || 0);
         nbThreshold = h1.getBoundingClientRect().bottom + scrollY - bottom - 2;
@@ -8679,11 +8731,21 @@ window.__appStart = () => {
     clearTimeout(fadeTimer);
     navbar.classList.remove("nb-fading");
   });
-  if (nbSize && navbar) nbSize.observe(navbar);
+  if (nbSize && navbar) nbSize.observe(navbar, {box:"border-box"});
   window.addEventListener("resize", invalidateNavbar, { passive: true });
   // смена экрана — заголовок новый, решаем заново (экран мог открыться уже прокрученным)
   onAppDom((recs) => {
-    if (recs.some(r => r.target === app || r.target.classList?.contains("cabinet") || r.target === nbHeading)) invalidateNavbar();
+    if (!recs.some(r => r.target === app || r.target.classList?.contains("cabinet") || r.target === nbHeading)) return;
+    const next = headingForView();
+    if (nbSize && next && next !== nbHeading) {
+      frameJobs.delete("navbar");
+      trackHeading(next);
+      nbDirty = true;
+      return;
+    }
+    trackHeading(next);
+    if (next || nbOn) invalidateNavbar();
+    else nbDirty = false;
   });
   if (navbar) navbar.querySelector(".nb-back").addEventListener("click", () => { haptic("light"); goBack(); });
 
@@ -9290,10 +9352,8 @@ window.__appStart = () => {
     Gesture.add({
       name: "потяни — обновится",
       prevent: false,
-      start(p) {
-        if (busy || ROOT.classList.contains("swiping") || awayFromTop) return null;
-        return {};
-      },
+      hit: () => !awayFromTop && !busy && !ROOT.classList.contains("swiping"),
+      start() { return {}; },
       decide(st, dx, dy) {
         // Поиск открытых окон нужен только для движения вниз, не для каждого касания.
         if (dy > 6 && dy > Math.abs(dx) * 1.5)
@@ -9352,7 +9412,7 @@ window.__appStart = () => {
   // и выезжает навстречу. Отпустили — решаем по пройденному пути и скорости броска.
   if (!inTG) {
     let dx = 0, mode = 0, lockedPager = null, under = null, dim = null, vx = 0, animating = false;
-    let swipeWidth = 1;
+    let swipeWidth = 1, lastSwipeProgress = -1;
     const unlockPager = () => { if (lockedPager) { lockedPager.style.overflowX = ""; lockedPager = null; } };
     function begin() {
       fadingSnapshot?.remove();
@@ -9370,11 +9430,14 @@ window.__appStart = () => {
       restoreSnapshotScroll(under, e);
     }
     function setP(p) {   // 0 — экран на месте, 1 — уехал целиком
+      if (lastSwipeProgress === p) return;
+      lastSwipeProgress = p;
       app.style.transform = appBg.style.transform = `translate3d(${snap(p * swipeWidth)}px,0,0)`;
       if (under) under.style.transform = `translate3d(${snap(-0.3 * swipeWidth * (1 - p))}px,0,0)`;
       if (dim) dim.style.opacity = String(1 - p);
     }
     function cleanup(returning = false) {
+      lastSwipeProgress = -1;
       ROOT.classList.remove("swiping");
       app.style.transform = appBg.style.transform = "";
       if (under) { releaseSnapshot(under, returning); under = null; }
@@ -9400,8 +9463,9 @@ window.__appStart = () => {
     Gesture.add({
       name: "назад от края",
       prio: 10,
+      hit: x => x <= 24 && !navBusy && !animating && !!stack[stack.length-1]?.snap,
       start(p) {
-        if (navBusy || animating || !stack[stack.length-1]?.snap || p.x > 24 || document.querySelector(".isheet")
+        if (document.querySelector(".isheet")
           || ROOT.classList.contains("ptr-busy") || ROOT.classList.contains("nav-anim")) return null;
         dx = 0; mode = 0; vx = 0;
         return { sx: p.x, pg: p.target.closest?.("[data-pager]") };
@@ -9412,7 +9476,7 @@ window.__appStart = () => {
       },
       claim(st) {
         // Блокировать ленту имеет смысл лишь после распознавания «назад».
-        swipeWidth = app.getBoundingClientRect().width || innerWidth || 1;
+        swipeWidth = navigationWidth();
         if (st.pg) { lockedPager = st.pg; st.pg.style.overflowX = "hidden"; }
         mode = 1;
         navBusy = returningNow = true;
@@ -9785,15 +9849,13 @@ window.__appStart = () => {
         if (r.compare) r.mode.push(r.detail);
       }
       r.prev=t;
-      const left=Math.ceil((r.start+60000-t)/1000);
-      if (left<=0) return finish("Лимит времени");
+      if (t-r.start>=60000) return finish("Лимит времени");
       // Три цикла по 20 с. Подробный, лёгкий, лёгкий, подробный.
       // Смену режима разносим с разбором статистики, который идёт после остановки.
       if (r.compare) {
         const block = Math.floor(Math.max(0,t-r.start) / 5000) % 4;
         setDetail(r, block===0 || block===3);
       }
-      if (!r.light && !r.compare && left!==r.left) { r.left=left; badge.textContent="Стоп · "+left+" с"; }
       r.raf=requestAnimationFrame(frame);
     }
     function click(e) {
@@ -9874,20 +9936,43 @@ window.__appStart = () => {
       });
       r.observer.observe(app,{childList:true});
     }
+    // Кнопка сохраняет ширину. Во время замера меняется только сдвиг строки
+    // с числами. Резервный режим для старых браузеров обновляет один текстовый узел.
+    function startCounter(button) {
+      const box = document.createElement("span"), strip = document.createElement("span");
+      box.style.cssText="display:inline-block;vertical-align:bottom;overflow:hidden;height:1.25em;line-height:1.25;pointer-events:none";
+      strip.style.cssText="display:block;white-space:pre;text-align:center;line-height:1.25";
+      strip.textContent=Array.from({length:60},(_,i)=>60-i).join("\n");
+      box.append(strip);
+      button.replaceChildren("Стоп · ",box," с");
+      try {
+        const anim = strip.animate([{transform:"translateY(0)"},{transform:"translateY(-100%)"}],
+          {duration:60000,easing:"steps(60,end)",fill:"backwards"});
+        button.setAttribute("aria-label","Остановить замер");
+        return () => anim.cancel();
+      } catch {
+        const value = document.createTextNode("60"), start = performance.now();
+        button.replaceChildren("Стоп · ",value," с");
+        const timer = setInterval(() => {
+          value.data = String(Math.max(1,60-Math.floor((performance.now()-start)/1000)));
+        },1000);
+        return () => clearInterval(timer);
+      }
+    }
     function start() {
       if (!adminStats || run) return;
       panel.close();
       badge=document.createElement("button");
       badge.id="phone-stop";
-      badge.textContent="Стоп · 60 с";
+      badge.textContent="Стоп";
       badge.onclick=()=>finish("Остановлено вручную");
-      document.body.append(badge);
-      const r=run={start:performance.now(),prev:null,all:[],by:{},slow:[],clicks:{},queue:[],updates:{},draws:{},until:0,left:60};
+      const r=run={start:performance.now(),prev:null,all:[],by:{},slow:[],clicks:{},queue:[],updates:{},draws:{},until:0};
       PERF.pause();
       r.trace = swipeTrace = createSwipeTrace();
       r.ends = []; r.labels = [];
       enableTest(r);
-      if (r.light || r.compare) badge.textContent="Стоп";
+      if (!r.light && !r.compare) r.stopCounter = startCounter(badge);
+      document.body.append(badge);
       r.mode = [];
       r.events = {};
       setDetail(r, !r.light);
@@ -9930,6 +10015,7 @@ window.__appStart = () => {
       cancelAnimationFrame(r.raf);
       stopObservers(r);
       window.removeEventListener("click",click,true);
+      r.stopCounter?.();
       badge.remove();
       const elapsed = performance.now() - r.start;
       const summary = swipeSummary(r.trace, r.ends, r.all);
@@ -9950,6 +10036,15 @@ window.__appStart = () => {
         if (!Object.keys(obj).length) lines.push("нет данных");
         for (const [k,v] of Object.entries(obj)) lines.push(k+" · "+stats(v,frames));
       };
+      if (r.stopCounter) {
+        const near=[], rest=[];
+        r.all.forEach((gap,i) => {
+          const t = r.ends[i]-r.start;
+          if (t>=1000) (t%1000<100 ? near : rest).push(gap);
+        });
+        lines.push("Конец интервала в первые 100 мс каждой секунды со второй · "+stats(near,true),
+          "Остальные 900 мс тех же секунд · "+stats(rest,true));
+      }
       list("Интервалы по действиям (до 500 мс, фиксация дня отдельно)",r.by,true);
       if (r.compare) {
         const pairs=new Map();
@@ -10240,6 +10335,7 @@ window.__appStart = () => {
     // что считать движением
     document.addEventListener("touchstart", e => {
       noteMotion();
+      cabinetFinger = view === "cabinet" && e.target;
       if (swipeTrace) phoneTest.beginTouch(e);
       else act("касание");
     }, { capture: true, passive: true });
