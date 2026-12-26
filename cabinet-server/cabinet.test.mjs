@@ -1146,6 +1146,12 @@ test('PWA: анимации кабинета, плашка сессии, фор�
   await page.evaluate(()=>{
     const animate=Element.prototype.animate;
     window.__handoffPhases=[];
+    window.__returnPreps=[];
+    const prepare=window.studentCabinet.prepareReturn;
+    window.studentCabinet.prepareReturn=function(target){
+      window.__returnPreps.push({target,swiping:document.documentElement.classList.contains('swiping')});
+      return prepare.call(this,target);
+    };
     Element.prototype.animate=function(frames, opts){
       if(this.classList.contains('under')&&opts?.duration===125){
         const phases=this.firstElementChild?.__auroraPhases;
@@ -1154,6 +1160,7 @@ test('PWA: анимации кабинета, плашка сессии, фор�
           return {expected:phases?.get(key), current:e.getAnimations()[0]?.currentTime, state:e.getAnimations()[0]?.playState};
         });
         window.__handoffPhases.push(actual);
+        window.__handoffPromotion=document.querySelector('#app').style.willChange;
       }
       return animate.call(this,frames,opts);
     };
@@ -1164,8 +1171,12 @@ test('PWA: анимации кабинета, плашка сессии, фор�
   assert(await running(page, '.cab-chips ~ *') > 0, 'список въезжает со стороны семестра');
   await page.getByText('Электротехника', { exact: true }).waitFor();
   await settle(page);
+  // Подготовка готового экрана перенесена в паузу после перехода, а не в жест назад.
+  await page.waitForFunction(()=>window.__returnPreps.some(x=>x.target==='cab'&&!x.swiping));
   await page.getByRole('button', { name: 'Назад' }).click();
   await page.waitForFunction(()=>window.__handoffPhases.length>0);
+  assert.equal(await page.evaluate(()=>window.__handoffPromotion),'transform');
+
   const phase=await page.evaluate(()=>window.__handoffPhases[0]);
   assert.equal(phase.length,2);
   for(const light of phase) {
@@ -1173,6 +1184,7 @@ test('PWA: анимации кабинета, плашка сессии, фор�
     assert(Math.abs(light.expected-light.current)<5, JSON.stringify(phase));
   }
   await page.locator('.under').waitFor({state:'detached'});
+  await page.waitForFunction(()=>document.querySelector('#app').style.willChange==='');
   await page.waitForFunction(()=>[...document.querySelectorAll('#app .cab-hero .hglow,#app .cab-hero .hstreak')].every(e=>e.getAnimations().some(a=>a.playState==='running')));
 
   // Плашка сессии обновляется, когда меняются данные (раньше оставалась прежней)

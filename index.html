@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="ffe881326a03">
+<meta name="app-ver" content="c6cff11e8c47">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -71,7 +71,7 @@
 <!-- Шрифты лежат рядом (fonts/); если скачать их не удалось, fonts.css подтягивает Google Fonts -->
 <!-- не задерживает первый кадр: правила шрифтов подключаются, как только загрузятся (текст и так рисуется с подменой) -->
 <link rel="preload" href="cabinet.css" as="style">
-<link rel="preload" href="cabinet.js?v=ffe881326a03" as="script" integrity="sha256-/+iBMmoDcxls8Nme8TmwbfB6WhGhlPZ43BkWFwN1/yw=">
+<link rel="preload" href="cabinet.js?v=c6cff11e8c47" as="script" integrity="sha256-xs/xHoxHYlTi2Oa9nXgj30I2kApPUFGHF+LWnyYdO/I=">
 <link rel="stylesheet" href="fonts/fonts.css" media="print" onload="this.media='all'" onerror="this.media='all'">
 <noscript><link rel="stylesheet" href="fonts/fonts.css"></noscript>
 <script>
@@ -512,7 +512,7 @@ html.swiping #app { will-change: transform; }
 #appbg { position: fixed; inset: 0; z-index: 3; pointer-events: none; display: none;
   background: var(--bg); box-shadow: -1px 0 0 rgba(255, 255, 255, .04), -14px 0 32px rgba(0, 0, 0, .28); }
 html[data-theme="light"] #appbg { box-shadow: -14px 0 30px rgba(0, 0, 0, .14); }
-html.swiping #appbg { display: block; will-change: transform, opacity; }
+html.swiping #appbg { display: block; will-change: transform; }
 /* В подложке нет повторного размытия. Блики карточки сохраняют положение и яркость. */
 .under *, .under *::before, .under *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 /* уехавший вбок экран не расширяет страницу (иначе телефон «отъезжает» и прыгает нижняя панель).
@@ -2132,7 +2132,7 @@ html.d3[data-lv="static"] .hero .hglow, html.d3[data-lv="static"] .hero .hstreak
   </div>
 </nav>
 
-<script src="cabinet.js?v=ffe881326a03" integrity="sha256-/+iBMmoDcxls8Nme8TmwbfB6WhGhlPZ43BkWFwN1/yw="></script>
+<script src="cabinet.js?v=c6cff11e8c47" integrity="sha256-xs/xHoxHYlTi2Oa9nXgj30I2kApPUFGHF+LWnyYdO/I="></script>
 <script>
 window.__appStart = () => {
   "use strict";
@@ -3689,36 +3689,47 @@ window.__appStart = () => {
         (session.navWaits[label] ||= []).push(performance.now() - begin);
     });
   }
-  let fadingSnapshot = null;
+  let fadingSnapshot = null, disposeFadingSnapshot = null;
   let promotionFrame = 0;
-  function handoffScreen() {
-    // Показываем восстановленный экран в уже готовом слое. Подсказку снимаем
-    // на следующем кадре, когда подложка уже не закрывает экран.
+  function releaseScreenPromotion() {
     if (promotionFrame) cancelAnimationFrame(promotionFrame);
-    app.style.willChange = "transform";
-    // В первом кадре удаляется скрытый снимок. Слой живого экрана
-    // освобождаем отдельно, без второго изменения дерева слоёв в том же кадре.
+    if (!app.style.willChange) { promotionFrame = 0; return; }
     promotionFrame = requestAnimationFrame(() => {
-      if (view === "schedule" || view === "teacher") release();
-      else promotionFrame = requestAnimationFrame(release);
-    });
-    function release() {
       promotionFrame = 0;
+      // Пока идёт передача снимка, живой экран остаётся в том же слое.
+      // Удаление снимка и демоция происходят в разных кадрах.
+      if (fadingSnapshot || ROOT.classList.contains("swiping")) return;
       const remove = () => { app.style.willChange = ""; };
       if (timing) timed("Навигация · снятие слоя экрана", remove);
       else remove();
-    }
+    });
+  }
+  function handoffScreen() {
+    if (promotionFrame) cancelAnimationFrame(promotionFrame);
+    app.style.willChange = "transform";
+    promotionFrame = 0;
+  }
+  function dropFadingSnapshot() {
+    // Быстрый следующий переход завершает прежнюю передачу ровно один раз.
+    disposeFadingSnapshot?.();
   }
   function releaseSnapshot(layer, returning) {
-    let releaseLight = () => {};
+    let releaseLight = () => {}, fade = null, disposed = false;
     const remove = () => {
+      if (disposed) return;
+      disposed = true;
+      fade?.cancel();
       releaseLight();
-      releaseLight = () => {};
-      if (fadingSnapshot === layer) fadingSnapshot = null;
+      if (fadingSnapshot === layer) {
+        fadingSnapshot = disposeFadingSnapshot = null;
+        noteMotion();
+      }
       layer.firstChild?.remove(); layer.remove();
+      releaseScreenPromotion();
     };
     const session = timing;
     const dispose = () => {
+      if (disposed) return;
       if (!session || session !== timing) return remove();
       timed("Навигация · удаление снимка", remove);
       afterNavigationFrame("Удаление снимка");
@@ -3733,14 +3744,15 @@ window.__appStart = () => {
       requestAnimationFrame(dispose);
       return;
     }
-    fadingSnapshot?.remove();
+    dropFadingSnapshot();
     fadingSnapshot = layer;
+    disposeFadingSnapshot = dispose;
     layer.style.zIndex = "4";
     // Пока снимок растворяется, его свет и свет под ним в одной фазе.
     // После завершения WAAPI продолжает движение с этой же точки.
     releaseLight = holdSnapshotAurora(layer.firstElementChild?.__auroraPhases);
     try {
-      const fade = layer.animate([{opacity:1},{opacity:0}], {duration:125, easing:"ease-out", fill:"forwards"});
+      fade = layer.animate([{opacity:1},{opacity:0}], {duration:125, easing:"ease-out", fill:"forwards"});
       fade.finished.then(dispose, dispose);
     } catch { dispose(); }
   }
@@ -3770,10 +3782,16 @@ window.__appStart = () => {
   }
   // Оболочки живут вместе с записью стека. При отмене жеста возвращаются
   // за пределы документа, без удержания активных слоёв.
-  let spareLayers = null;
-  setTimeout(prepSnapshotLayers, 850);
+  let spareLayers = null, spareTimer = 0;
+  function scheduleSnapshotPrep(delay) {
+    if (!spareLayers && !spareTimer) spareTimer = setTimeout(prepSnapshotLayers, delay);
+  }
+  scheduleSnapshotPrep(850);
   function prepSnapshotLayers() {
-    if (!spareLayers && !document.hidden && !navRM()) spareLayers = createSnapshotLayers();
+    spareTimer = 0;
+    if (spareLayers || document.hidden || navRM()) return;
+    if (motionActive() || busyFrames()) { scheduleSnapshotPrep(300); return; }
+    spareLayers = createSnapshotLayers();
   }
   function snapshotLayers(entry) {
     if (!entry.layers) {
@@ -3802,8 +3820,7 @@ window.__appStart = () => {
     return {under, dim};
   }
   function navLayers(entry, initial) {
-    fadingSnapshot?.remove();
-    fadingSnapshot = null;
+    dropFadingSnapshot();
     perfAct("переход");
     const w = navigationWidth();
     ROOT.classList.add("swiping", "nav-anim");
@@ -3879,7 +3896,9 @@ window.__appStart = () => {
   }
   function endNavigation() {
     navBusy = returningNow = false;
-    if (!spareLayers) setTimeout(prepSnapshotLayers, 350);
+    noteMotion();
+    scheduleReturnPrep();
+    scheduleSnapshotPrep(350);
     const next = pendingNav, backFirst = backQueued;
     pendingNav = null;
     backQueued = false;
@@ -3896,7 +3915,8 @@ window.__appStart = () => {
     backQueued = false;
     const phase = traceNavigation(push ? "Вперёд" : "Вкладка");
     const anim = push && navReady && !navBusy && !navRM() && !document.hidden;
-    fadingSnapshot?.remove();
+    dropFadingSnapshot();
+    cancelReturnPrep();
     // Снимок нужен для движения, а живые узлы — для возврата после него.
     const originY = window.scrollY;
     const entry = push ? { view, target, y: originY, snap: snapshot() } : null;
@@ -3928,14 +3948,20 @@ window.__appStart = () => {
         if (token !== renderToken || v !== view) { phase?.("после"); return; }
         // Если пользователь не менял позицию, не запускаем раскладку через
         // scrollTo(0) после установки вкладки, даже у асинхронного render().
-        if (!atTop || y || focusTarget) scrollWindow(y);
+        if ((!atTop || y || focusTarget) &&
+            (focusTarget || Math.abs(window.scrollY - y) >= .5)) scrollWindow(y);
         if (!push && !navRM() && !document.hidden && app.animate) {
           phase?.("проявление");
           tabFade = app.animate([{opacity:.78}, {opacity:1}], {
             duration:Math.max(220, Math.min(420, tabEnd - performance.now())),
             easing:"cubic-bezier(.30, 0, .34, 1)"
           });
-          if (phase) tabFade.finished.then(() => phase("после"), () => phase("после"));
+          const fade = tabFade;
+          const finish = () => {
+            if (tabFade === fade) { tabFade = null; noteMotion(); }
+            phase?.("после");
+          };
+          fade.finished.then(finish, finish);
         } else phase?.("после");
       });
       return;
@@ -3974,6 +4000,7 @@ window.__appStart = () => {
       return;
     }
     if (!prev || !prev.snap || navRM() || document.hidden) return back();
+    cancelReturnPrep();
     navBusy = returningNow = true;
     haptic("light");
     const phase = traceNavigation("Назад кнопкой");
@@ -3984,6 +4011,27 @@ window.__appStart = () => {
       // настоящий прошлый экран рисуем, пока его закрывает снимок, и только потом убираем снимок
       Promise.resolve().then(() => back(true)).catch(() => {}).then(() => requestAnimationFrame(() => finishTransition(() => L.clear(true), phase)));
     });
+  }
+  let returnPrepTimer = 0;
+  function cancelReturnPrep() {
+    clearTimeout(returnPrepTimer);
+    returnPrepTimer = 0;
+  }
+  function scheduleReturnPrep() {
+    cancelReturnPrep();
+    const prev = stack[stack.length - 1];
+    if (prev?.view !== "cabinet" || prev.target !== "cab") return;
+    let attempts = 0;
+    const run = () => {
+      returnPrepTimer = 0;
+      if (document.hidden || stack[stack.length - 1] !== prev) return;
+      if (motionActive() || busyFrames()) {
+        if (++attempts < 12) returnPrepTimer = setTimeout(run, 250);
+        return;
+      }
+      backgroundWork("подготовка возврата", prepareBack, prev);
+    };
+    returnPrepTimer = setTimeout(run, 500);
   }
   function prepareBack(prev) {
     if (prev?.view !== "cabinet" || !window.studentCabinet?.prepareReturn) return;
@@ -7171,7 +7219,8 @@ window.__appStart = () => {
   // появляются или меняются карточки сессии. Перерисовываем, только если расписание на экране и ничего не едет.
   let cabinetPaintTimer = 0;
   function motionActive(quietMs = 420) {
-    return fingerTarget?.isConnected || scrolling || pagerTouch || navBusy || pgAnim || Gesture.busy() || ROOT.classList.contains("swiping") ||
+    return fingerTarget?.isConnected || scrolling || pagerTouch || navBusy || pgAnim || Gesture.busy() ||
+      tabFade?.playState === "running" || !!fadingSnapshot || ROOT.classList.contains("swiping") ||
       performance.now() - lastMotion < quietMs;
   }
   function applyCabinetChange() {
@@ -9978,10 +10027,11 @@ window.__appStart = () => {
   // и выезжает навстречу. Отпустили — решаем по пройденному пути и скорости броска.
   if (!inTG) {
     let dx = 0, mode = 0, lockedPager = null, under = null, dim = null, vx = 0, animating = false;
-    let swipeWidth = 1, lastSwipeProgress = -1, edgePhase = null;
+    let swipeWidth = 1, lastSwipeProgress = -1, lastFront = null, lastRear = null, edgePhase = null;
     const unlockPager = () => { if (lockedPager) { lockedPager.style.overflowX = ""; lockedPager = null; } };
     function begin() {
-      fadingSnapshot?.remove();
+      dropFadingSnapshot();
+      cancelReturnPrep();
       perfAct("свайп назад");
       ROOT.classList.add("swiping");
       const e = stack[stack.length - 1];
@@ -9994,13 +10044,18 @@ window.__appStart = () => {
     function setP(p) {   // 0 — экран на месте, 1 — уехал целиком
       if (lastSwipeProgress === p) return;
       lastSwipeProgress = p;
-      app.style.transform = appBg.style.transform = `translate3d(${snap(p * swipeWidth)}px,0,0)`;
-      if (under) under.style.transform = `translate3d(${snap(-0.3 * swipeWidth * (1 - p))}px,0,0)`;
+      const front = `translate3d(${snap(p * swipeWidth)}px,0,0)`;
+      if (front !== lastFront) { app.style.transform = appBg.style.transform = front; lastFront = front; }
+      if (under) {
+        const rear = `translate3d(${snap(-0.3 * swipeWidth * (1 - p))}px,0,0)`;
+        if (rear !== lastRear) { under.style.transform = rear; lastRear = rear; }
+      }
       if (dim) dim.style.opacity = String(1 - p);
     }
     function cleanup(returning = false) {
       if (returning) handoffScreen();
       lastSwipeProgress = -1;
+      lastFront = lastRear = null;
       ROOT.classList.remove("swiping");
       app.style.transform = appBg.style.transform = "";
       if (under) { releaseSnapshot(under, returning); under = null; }
