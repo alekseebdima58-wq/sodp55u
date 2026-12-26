@@ -1097,17 +1097,25 @@
     return result;
   }
   const findPerson = (arg) => { const list = people(); return list.find((p) => p.id === arg) || (/^\d+$/.test(arg) ? list[+arg] : null); };
+  // Данные неизменны в пределах снимка. Поиск и его состояние остаются за пределами кэша.
+  const groupMarkup = new WeakMap(), orderMarkup = new WeakMap(), peopleNodes = new WeakMap();
+  function groupRowsHTML(list) {
+    if (groupMarkup.has(list)) return groupMarkup.get(list);
+    const html = list.map((p, i) => `<button class="item cab-person" data-cab="open" data-page="group" data-arg="${p.id}" data-name="${esc(p.name.toLowerCase().replace(/ё/g, "е"))}">
+        <span class="av" style="--h:${hue(p.name)}" aria-hidden="true">${esc(initials(p.name))}</span><span class="body"><span class="nm">${esc(p.name)}</span>
+        ${(() => { const get = (k) => (p.fields.find(([c]) => c === k) || [])[1];
+          const sub = [p.me && "Это вы", p.captain && "Староста", get("Телефон"), get("День рождения")].filter(Boolean);
+          return sub.length ? `<span class="sub">${esc(sub.join(" · "))}</span>` : ""; })()}</span>
+        <span class="chev">${icons.chev}</span></button>`).join("");
+    groupMarkup.set(list, html);
+    return html;
+  }
   function groupHTML() {
     const list = people();
     if (!list.length) return empty(icons.empty, "Список группы пуст", "");
     return `<label class="search">${icons.search}<input data-cab="search" type="search" placeholder="Поиск по фамилии" aria-label="Поиск по группе" autocomplete="off" value="${esc(searchText)}"></label>
       <h2 class="sec cab-sec">${list.length}\u00a0${plural(list.length, "человек", "человека", "человек")}</h2>
-      <div class="list" data-cab-people>${list.map((p, i) => `<button class="item cab-person" data-cab="open" data-page="group" data-arg="${p.id}" data-name="${esc(p.name.toLowerCase().replace(/ё/g, "е"))}">
-        <span class="av" style="--h:${hue(p.name)}" aria-hidden="true">${esc(initials(p.name))}</span><span class="body"><span class="nm">${esc(p.name)}</span>
-        ${(() => { const get = (k) => (p.fields.find(([c]) => c === k) || [])[1];
-          const sub = [p.me && "Это вы", p.captain && "Староста", get("Телефон"), get("День рождения")].filter(Boolean);
-          return sub.length ? `<span class="sub">${esc(sub.join(" · "))}</span>` : ""; })()}</span>
-        <span class="chev">${icons.chev}</span></button>`).join("")}</div>
+      <div class="list" data-cab-people>${groupRowsHTML(list)}</div>
       <div class="nothing" data-cab-none hidden>Никого не нашлось</div>`;
   }
   function birthday(value) {
@@ -1151,7 +1159,8 @@
   function ordersHTML() {
     const rows = ordersRows();
     if (!rows.length) return empty(icons.empty, "Приказов нет", "Здесь появятся приказы о переводе, стипендии и другие.");
-    return `<div class="list cab-gap cab-orders">${rows.map((r) => {
+    if (orderMarkup.has(rows)) return orderMarkup.get(rows);
+    const html = `<div class="list cab-gap cab-orders">${rows.map((r) => {
       const meta = r.title && r.number && r.title.includes(r.number) ? "" : [r.number && `№ ${r.number}`, shortDate(r.date)].filter(Boolean).join(" · ");
       const more = r.text && r.text !== r.title;
       const head = `<span class="body"><span class="nm cab-wrap">${esc(r.title || r.text || "Приказ")}</span>
@@ -1161,6 +1170,8 @@
         ${more ? `<div class="cab-ohead" role="button" tabindex="0" aria-haspopup="dialog" data-cab="order" data-arg="${r.id}">${head}</div>` : `<div class="cab-ohead">${head}</div>`}
         </div></div>`;
     }).join("")}</div>`;
+    orderMarkup.set(rows, html);
+    return html;
   }
 
   function meChooserHTML() {
@@ -1307,7 +1318,7 @@
     // Сразу ждём известный остаток паузы после прокрутки, затем снова проверяем жест.
     pendingDraw = setTimeout(drawWhenIdle, Math.max(120, app().quietDelay?.() || 0));
   }
-  function draw() {
+  function draw(slideDir, slideAction) {
     clearTimeout(pendingDraw);
     if (!centeredChip?.isConnected) centeredChip = null;
     homeDirty = true;
@@ -1340,6 +1351,8 @@
     const chip = page === "grades" || page === "plan" ? root.querySelector(".cab-chip.on") : null;
     const strip = chip?.parentElement;
     const resetY = keepY !== null && keepY > 0 && Math.abs(window.scrollY - keepY) > 1;
+    // Если браузер уже сдвинул страницу, видимые строки определяем после восстановления Y.
+    const slide = slideDir && !resetY && measureSlide(slideAction);
     if (strip && (keepY === null || chip !== centeredChip)) {
       centeredChip = chip;
       const width = strip.clientWidth;
@@ -1354,6 +1367,13 @@
     if (focusKey && !root.contains(document.activeElement)) {
       const again = root.querySelector(focusKey);
       if (again) { again.focus({ preventScroll: true }); if (caret) try { again.setSelectionRange(...caret); } catch (e) { /* не текстовое поле */ } }
+    }
+    if (slideDir) {
+      const visible = resetY ? measureSlide(slideAction) : slide;
+      for (const el of visible) {
+        el.animate([{ opacity: 0, transform: `translateX(${slideDir * 28}px)` }, { opacity: 1, transform: "none" }],
+          { duration: 280, easing: FOLD_EASE });
+      }
     }
   }
   function paint() {
@@ -1421,7 +1441,14 @@
   function filterPeople() {
     const words = searchText.trim().toLowerCase().replace(/ё/g, "е").split(/\s+/).filter(Boolean);
     let shown = 0;
-    root.querySelectorAll("[data-name]").forEach((row) => {
+    const list = root.querySelector("[data-cab-people]");
+    if (!list) return;
+    let nodes = peopleNodes.get(list);
+    if (!nodes) {
+      nodes = list.querySelectorAll("[data-name]");
+      peopleNodes.set(list, nodes);
+    }
+    nodes.forEach((row) => {
       let parts = nameParts.get(row);
       if (!parts) { parts = row.dataset.name.split(/\s+/); nameParts.set(row, parts); }
       const ok = words.every((w) => parts.some((p) => p.startsWith(w)));
@@ -1695,8 +1722,8 @@
     const chips = [...(chip.parentElement?.children || [])], on = chips.findIndex((c) => c.classList.contains("on"));
     return chips.indexOf(chip) >= on ? 1 : -1;
   }
-  function slideAfterChips(dir, action) {
-    if (reduced() || !root.animate) return;
+  function measureSlide(action) {
+    if (reduced() || !root.animate) return [];
     const strip = action ? root.querySelector(`[data-cab="${action}"]`)?.parentElement : root.querySelector(".cab-chips");
     // Читаем геометрию один раз до запуска анимаций. Дальние блоки за экраном не требуют слоёв.
     const visible = [];
@@ -1705,10 +1732,7 @@
       if (r.top > innerHeight + 120) break;
       if (r.bottom >= -120) visible.push(el);
     }
-    for (const el of visible) {
-      el.animate([{ opacity: 0, transform: `translateX(${dir * 28}px)` }, { opacity: 1, transform: "none" }],
-        { duration: 280, easing: FOLD_EASE });
-    }
+    return visible;
   }
 
   function onClick(event) {
@@ -1742,15 +1766,13 @@
       haptic("light");
       const dir = chipDirection(el);
       gradesSem = el.dataset.arg;
-      draw();
-      slideAfterChips(dir, act);
+      draw(dir, act);
     } else if (act === "plansem") {
       if (el.getAttribute("aria-pressed") === "true") return;
       haptic("light");
       const dir = chipDirection(el);
       planSem = +el.dataset.arg;
-      draw();
-      slideAfterChips(dir);
+      draw(dir);
     } else if (act === "relogin") {
       haptic("light");
       reauthenticating = true;

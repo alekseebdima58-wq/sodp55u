@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="0fdaac366f10">
+<meta name="app-ver" content="20513e79c303">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -71,7 +71,7 @@
 <!-- Шрифты лежат рядом (fonts/); если скачать их не удалось, fonts.css подтягивает Google Fonts -->
 <!-- не задерживает первый кадр: правила шрифтов подключаются, как только загрузятся (текст и так рисуется с подменой) -->
 <link rel="preload" href="cabinet.css" as="style">
-<link rel="preload" href="cabinet.js?v=0fdaac366f10" as="script" integrity="sha256-D9qsNm8QauwsVeSLdTI7jqQ/kIyh8oOc26DDTaHx0YI=">
+<link rel="preload" href="cabinet.js?v=20513e79c303" as="script" integrity="sha256-IFE+ecMD8V71F7yGD5wUKl0EB49TMhMIUDFSOAiaZaY=">
 <link rel="stylesheet" href="fonts/fonts.css" media="print" onload="this.media='all'" onerror="this.media='all'">
 <noscript><link rel="stylesheet" href="fonts/fonts.css"></noscript>
 <script>
@@ -1063,8 +1063,8 @@ html[data-theme="light"] .days .pill.ready ~ .day.today :is(.n, .s) { color: #00
    сохраняются масштаб, время до нижней точки (80 мс) и обратная пружина. */
 @media (pointer: coarse) and (prefers-reduced-motion: no-preference) {
   .cc:active, .item:active {
-    transition-delay: 0s, 0s, 0s, 0s, 0s, 32ms, 0s, 0s, 0s;
-    transition-duration: .2s, .2s, .2s, .2s, .2s, 48ms, .45s, .45s, .45s;
+    transition-delay: 0s, 0s, 0s, 0s, 0s, 16ms, 0s, 0s, 0s;
+    transition-duration: .2s, .2s, .2s, .2s, .2s, 64ms, .45s, .45s, .45s;
   }
 }
 .sw .kn { transition: transform .5s var(--ease-bounce); }
@@ -2108,7 +2108,7 @@ html.d3[data-lv="static"] .hero .hglow, html.d3[data-lv="static"] .hero .hstreak
   </div>
 </nav>
 
-<script src="cabinet.js?v=0fdaac366f10" integrity="sha256-D9qsNm8QauwsVeSLdTI7jqQ/kIyh8oOc26DDTaHx0YI="></script>
+<script src="cabinet.js?v=20513e79c303" integrity="sha256-IFE+ecMD8V71F7yGD5wUKl0EB49TMhMIUDFSOAiaZaY="></script>
 <script>
 window.__appStart = () => {
   "use strict";
@@ -2126,6 +2126,7 @@ window.__appStart = () => {
   const frameJobs = new Map();
   // Только во время ручного теста. Замер синхронного участка включает
   // ожидание принудительной раскладки, если браузер выполнил её внутри.
+  let runningLights = 0;
   let swipeTrace = null; // Только на время ручного замера
   let timing = null, diagnosticOff = new Set(), refreshLights = () => {};
   let profileSpans = null;
@@ -3395,7 +3396,12 @@ window.__appStart = () => {
   let barFrame = 0;
   function syncTabs() {
     if (barFrame) cancelAnimationFrame(barFrame);
-    barFrame = requestAnimationFrame(() => {
+    if (view !== "schedule" && view !== "teacher") {
+      barFrame = 0;
+      barSmall = false;
+      barEl = null;
+      veil?.classList.remove("dim");
+    } else barFrame = requestAnimationFrame(() => {
       barFrame = requestAnimationFrame(() => { barFrame = 0; syncBar(); });
     });
     const tab = view === "teacher" ? "teachers" : view === "notif" ? "schedule" : view === "stats" ? "settings" : view;
@@ -3443,8 +3449,8 @@ window.__appStart = () => {
   // Снимок экрана, с которого уходим вглубь: его показываем под пальцем при свайпе назад (как в iOS)
   // У длинного списка копируем только видимые строки и небольшой запас.
   // Вне окна сохраняем высоту, без отдельной пустой копии каждой строки.
-  function snapshotRows(source, limit) {
-    const list = source.cloneNode(false), rect = source.getBoundingClientRect();
+  function snapshotRows(source, limit, rect = source.getBoundingClientRect()) {
+    const list = source.cloneNode(false);
     list.style.height = rect.height + "px";
     if (rect.bottom < -120 || rect.top > limit) return list;
     const rows = source.children;
@@ -3491,7 +3497,7 @@ window.__appStart = () => {
         if (r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth) continue;
         const cs = getComputedStyle(el);
         const key = (hero.dataset.k || "") + "/" + el.className;
-        lights.set(key, {transform:cs.transform, opacity:cs.opacity, animation:"none"});
+        lights.set(key, {transform:cs.transform, opacity:cs.opacity, animation:"none", willChange:"auto"});
       }
       // Копируем без остальных дней ленты (в ней все дни расписания — копировать их и тут же удалять долго)
       const c = app.cloneNode(false);
@@ -3548,7 +3554,7 @@ window.__appStart = () => {
             if (rect && child.matches(".list") && child.childElementCount > 6 &&
                 (rect.bottom > limit || rect.top < -120)) {
               // Вместо копирования длинной зачётки оставляем только видимые строки.
-              copy.appendChild(snapshotRows(child, limit));
+              copy.appendChild(snapshotRows(child, limit, rect));
             } else {
               const clone = child.cloneNode(true);
               if (rect && child.matches(".cab-chips")) {
@@ -3639,22 +3645,41 @@ window.__appStart = () => {
     return width || innerWidth || 1;
   }
   function restoreSnapshotScroll(under, entry) {
-    if (entry?.y) under.scrollTop = entry.y;
+    if (entry?.y) {
+      // У кабинета нет липкой шапки внутри снимка. Смещаем копию без
+      // принудительной раскладки всего документа для записи scrollTop.
+      if (entry.view === "cabinet" && entry.y > 0 && entry.snap) {
+        entry.snap.style.position = "relative";
+        entry.snap.style.top = -entry.y + "px";
+      } else under.scrollTop = entry.y;
+    }
     if (entry?.snap?.__strips)
       for (const [strip, x] of entry.snap.__strips) strip.scrollLeft = x;
+  }
+  // Оболочки живут вместе с записью стека. При отмене жеста возвращаются
+  // за пределы документа, без удержания активных слоёв.
+  function snapshotLayers(entry) {
+    if (!entry.layers) entry.layers = createSnapshotLayers();
+    const {under, dim} = entry.layers;
+    under.style.transform = dim.style.opacity = "";
+    under.appendChild(entry.snap);
+    return entry.layers;
+  }
+  function createSnapshotLayers() {
+    const under = document.createElement("div");
+    under.className = "under";
+    under.setAttribute("aria-hidden", "true");
+    under.inert = true;
+    const dim = document.createElement("div");
+    dim.className = "under-dim";
+    return {under, dim};
   }
   function navLayers(entry) {
     fadingSnapshot?.remove();
     perfAct("переход");
     const w = navigationWidth();
     ROOT.classList.add("swiping", "nav-anim");
-    const under = document.createElement("div");
-    under.className = "under";
-    under.setAttribute("aria-hidden", "true");
-    under.inert = true;
-    if (entry && entry.snap) under.appendChild(entry.snap);
-    const dim = document.createElement("div");
-    dim.className = "under-dim";
+    const {under, dim} = snapshotLayers(entry);
     document.body.append(under, dim);
     restoreSnapshotScroll(under, entry);
     // Быстрый вход до конца проявления вкладки продолжает её текущую яркость.
@@ -3680,7 +3705,8 @@ window.__appStart = () => {
   // для видеокарты — на iPhone это 40–70 мс. Если часы анимации уже идут, экран в этом кадре «прыгает» на ~70 точек,
   // а потом будто притормаживает (на записи: 0 → 70 → 75 → 102…). Так движение начинается ровно с места.
   const twoFrames = () => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
-  function navRun(L, from, to, dur, done) {
+  function navRun(L, from, to, dur, phase, done) {
+    phase?.("подготовка слоёв");
     // Новый экран, который выедет справа, сначала ставим на место почти прозрачным (1% поверх снимка —
     // глазу не видно). Пока он за краем экрана, телефон его не рисует и рисует уже в первых кадрах выезда —
     // на записи с iPhone старт перехода «полз, а потом прыгал». Так все его слои готовы до начала движения.
@@ -3692,6 +3718,7 @@ window.__appStart = () => {
     if (warm) { app.style.transform = appBg.style.transform = ""; app.style.opacity = appBg.style.opacity = "0.01"; }
     (!warm ? new Promise(resolve => requestAnimationFrame(resolve)) : twoFrames()).then(() => {
       if (warm) { L.set(from); app.style.opacity = appBg.style.opacity = ""; }
+      phase?.("движение");
       watchFrames("переход между экранами", dur);
       const anims = gpuMove(L.els, () => L.set(to), dur, NAV_EASE);
       // Слои перехода убираем на кадр позже — когда последний кадр движения точно показан
@@ -3720,6 +3747,7 @@ window.__appStart = () => {
       return;
     }
     backQueued = false;
+    const phase = traceNavigation(push ? "Вперёд" : "Вкладка");
     const anim = push && navReady && !navBusy && !navRM() && !document.hidden;
     fadingSnapshot?.remove();
     // Снимок нужен для движения, а живые узлы — для возврата после него.
@@ -3727,6 +3755,7 @@ window.__appStart = () => {
     tabFade?.cancel();
     tabFade = null;
     saveTab();
+    const atTop = !push && !stack.length && tabScroll.get(view) === 0;
     if (push) stack.push(entry);
     else stack = [];
     view = v;
@@ -3747,13 +3776,16 @@ window.__appStart = () => {
       const ready = render(), token = renderToken;
       const y = !push && !focusTarget ? tabScroll.get(v) || 0 : 0;
       Promise.resolve(ready).then(() => {
-        if (token !== renderToken || v !== view) return;
-        window.scrollTo({top:y, behavior:"instant"});
-        if (!push && !navRM() && !document.hidden && app.animate)
+        if (token !== renderToken || v !== view) { phase?.("после"); return; }
+        if (!atTop || y || focusTarget || ready?.then) window.scrollTo({top:y, behavior:"instant"});
+        if (!push && !navRM() && !document.hidden && app.animate) {
+          phase?.("проявление");
           tabFade = app.animate([{opacity:.78}, {opacity:1}], {
             duration:Math.max(220, Math.min(420, tabEnd - performance.now())),
             easing:"cubic-bezier(.30, 0, .34, 1)"
           });
+          if (phase) tabFade.finished.then(() => phase("после"), () => phase("после"));
+        } else phase?.("после");
       });
       return;
     }
@@ -3765,8 +3797,8 @@ window.__appStart = () => {
     try { r = render(); }
     catch (error) { L.clear(); endNavigation(); throw error; }
     window.scrollTo(0, 0);
-    const start = () => navRun(L, 1, 0, 425, () => {
-      L.clear(); endNavigation();
+    const start = () => navRun(L, 1, 0, 425, phase, () => {
+      L.clear(); phase?.("после"); endNavigation();
     });
     if (!r?.then) { Promise.resolve().then(start); return; }
     let started = false;
@@ -3789,11 +3821,13 @@ window.__appStart = () => {
     if (!prev || !prev.snap || navRM() || document.hidden) return back();
     navBusy = returningNow = true;
     haptic("light");
+    const phase = traceNavigation("Назад кнопкой");
     const L = navLayers(prev);
     L.set(0);
-    navRun(L, 0, 1, 375, () => {
+    navRun(L, 0, 1, 375, phase, () => {
+      phase?.("восстановление");
       // настоящий прошлый экран рисуем, пока его закрывает снимок, и только потом убираем снимок
-      Promise.resolve().then(() => back(true)).catch(() => {}).then(() => requestAnimationFrame(() => { L.clear(true); endNavigation(); }));
+      Promise.resolve().then(() => back(true)).catch(() => {}).then(() => requestAnimationFrame(() => { L.clear(true); phase?.("после"); endNavigation(); }));
     });
   }
   function back(instant) {
@@ -5820,7 +5854,7 @@ window.__appStart = () => {
     if (!index) app.innerHTML = skeletonHTML();
     try {
       if (!index) index = await fetchJSON("data/index.json").catch(() => null);
-      await load("g").catch(() => null);
+      if (!mem.g) await load("g").catch(() => null);
       if (!index && rawGroup) index = {group:rawGroup.name, teachers:[]};
       if (!index) throw new Error("Расписание недоступно");
     } catch (e) {
@@ -7145,6 +7179,33 @@ window.__appStart = () => {
     cardShadows.set(shadowStr, value);
     return value;
   }
+  // Только пустые, одноразовые узлы вне документа. Ни содержимое пары,
+  // ни геометрия, ни живые слои между нажатиями не переносятся.
+  const cardKits = [];
+  let kitTimer = 0;
+  function makeCardBox() {
+    const e = document.createElement("div");
+    e.setAttribute("aria-hidden", "true");
+    Object.assign(e.style, { position:"absolute", pointerEvents:"none", boxSizing:"border-box" });
+    return e;
+  }
+  function makeCardKit(warm) {
+    const stage = document.createElement("div");
+    stage.dataset.fx = "bubble";
+    stage.style.cssText = "display:grid;grid-template-columns:minmax(0,1fr);min-width:0;position:relative;isolation:isolate;transform-origin:0 0";
+    return {stage, boxes:warm ? Array.from({length:8}, makeCardBox) : []};
+  }
+  function warmCardKit() {
+    if (cardKits.length < 2) cardKits.push(makeCardKit(true));
+  }
+  function refillCardKits() {
+    clearTimeout(kitTimer);
+    kitTimer = setTimeout(() => {
+      if (document.hidden || busyFrames() || navBusy || scrolling || pagerTouch || !pagerEl()) return;
+      warmCardKit();
+      if (cardKits.length < 2) refillCardKits();
+    }, 450);
+  }
   function prepareCards(pg) {
     const c = curPos(), page = currentPage(pg);
     if (!c || !page || REDUCED || document.hidden || busyFrames()) return;
@@ -7157,6 +7218,7 @@ window.__appStart = () => {
       while (cursor < rows.length) {
         const row = rows[cursor++], item = lessons.get(+row.dataset.row);
         if (!row.isConnected || !item?.compact || cardStates.has(row) || row.__motion) continue;
+        warmCardKit();
         alternateBody(row, item, teacher, true);
         return cursor < rows.length;
       }
@@ -7327,9 +7389,7 @@ window.__appStart = () => {
     if (entering) list.classList.remove("enter");
     // Стекло, контур, обе версии текста и окно обрезки масштабируются вместе.
     // Время и шкала сохраняют свои размеры в соседних колонках сетки.
-    const stage = document.createElement("div");
-    stage.dataset.fx = "bubble";
-    stage.style.cssText = "display:grid;grid-template-columns:minmax(0,1fr);min-width:0;position:relative;isolation:isolate;transform-origin:0 0";
+    const {stage, boxes} = cardKits.pop() || makeCardKit(false);
     stage.appendChild(body);
     oldBody.replaceWith(stage);
     if (it.st === "live") queueFrame("card-now-" + it.i, () => {
@@ -7407,8 +7467,9 @@ window.__appStart = () => {
       // форма углов как у карточки: где браузер умеет «сквиркл» (corner-shape), обычная дуга того же радиуса
       // выходит заметно круглее — кромка и свечение шли бы по другой линии, чем край карточки
       const shape = shapeStr;
-      const box = (st) => { const e = document.createElement("div"); e.setAttribute("aria-hidden", "true");
-        Object.assign(e.style, { position: "absolute", pointerEvents: "none", boxSizing: "border-box" }, st);
+      const box = (st) => {
+        const e = boxes.pop() || makeCardBox();
+        Object.assign(e.style, st);
         if (shape && shape !== "round") e.style.setProperty("corner-shape", shape);
         return e; };
       // сдвиг слоя так, чтобы его низ совпадал с текущим низом карточки (слой высотой hh, нижний край — при hMax)
@@ -7560,6 +7621,7 @@ window.__appStart = () => {
       const cleanStart = cardWork && cardWork === timing ? performance.now() : null;
       win.clock.oncancel = win.clock.onfinish = null;
       if (traceCard) traceCard.end = performance.now();
+      refillCardKits();
       delete row.__motion;
       if (d < 0) motionPage.__folding--;
       restoreTrack?.();
@@ -8675,6 +8737,7 @@ window.__appStart = () => {
   const navbar = document.querySelector(".navbar"), nbTitle = navbar && navbar.querySelector(".nb-title");
   let nbOn = false, fadeTimer = 0;
   let nbHeading = null, nbThreshold = 0, nbDirty = true;
+  let nbBottom = null, nbWaiting = false;
   function invalidateNavbar() { nbDirty = true; nbQueue(); }
   const headingForView = () => (view === "schedule" || view === "teacher") ? null :
     app.querySelector(":scope > .top h1, :scope > .cabinet > .top h1");
@@ -8682,12 +8745,19 @@ window.__appStart = () => {
     if (nbHeading === h1) return;
     if (nbSize && nbHeading) nbSize.unobserve(nbHeading);
     nbHeading = h1;
+    nbWaiting = !!(nbSize && h1);
     if (nbSize && h1) nbSize.observe(h1);
   }
   // Новый заголовок измеряем после раскладки, до показа кадра.
   // Не запускаем второй замер в rAF вслед за первым уведомлением о размере.
   const nbSize = typeof ResizeObserver === "function" ? new ResizeObserver(entries => {
-    if (!entries.some(e => e.target === navbar || e.target === nbHeading)) return;
+    const resized = entries.find(e => e.target === navbar);
+    if (!resized && !entries.some(e => e.target === nbHeading)) return;
+    if (resized) {
+      const height = resized.borderBoxSize?.[0]?.blockSize;
+      nbBottom = height ? height - (parseFloat(getComputedStyle(navbar).paddingBottom) || 0) : null;
+    }
+    nbWaiting = false;
     frameJobs.delete("navbar");
     nbDirty = true;
     const apply = syncNavbar();
@@ -8697,17 +8767,19 @@ window.__appStart = () => {
     return timing ? timed("Верхняя панель", syncNavbarBody) : syncNavbarBody();
   }
   function syncNavbarBody() {
-    if (!navbar) return;
+    if (!navbar || (nbWaiting && nbHeading?.isConnected)) return;
+    const y = scrollY;
     if (nbDirty || !nbSize || (nbHeading && !nbHeading.isConnected)) {
       nbDirty = false;
       const h1 = nbHeading?.isConnected && app.contains(nbHeading) ? nbHeading : headingForView();
       trackHeading(h1);
       if (h1) {
-        const bottom = navbar.getBoundingClientRect().height - (parseFloat(getComputedStyle(navbar).paddingBottom) || 0);
-        nbThreshold = h1.getBoundingClientRect().bottom + scrollY - bottom - 2;
+        if (nbBottom === null || !nbSize)
+          nbBottom = navbar.getBoundingClientRect().height - (parseFloat(getComputedStyle(navbar).paddingBottom) || 0);
+        nbThreshold = h1.getBoundingClientRect().bottom + y - nbBottom - 2;
       }
     }
-    const on = !!nbHeading && scrollY > nbThreshold;
+    const on = !!nbHeading && y > nbThreshold;
     const back = on && !!stack.length;
     const title = on ? nbHeading.textContent : "";
     if (on === nbOn && ROOT.classList.contains("nb-back-on") === back &&
@@ -8732,7 +8804,7 @@ window.__appStart = () => {
     navbar.classList.remove("nb-fading");
   });
   if (nbSize && navbar) nbSize.observe(navbar, {box:"border-box"});
-  window.addEventListener("resize", invalidateNavbar, { passive: true });
+  window.addEventListener("resize", () => { nbBottom = null; invalidateNavbar(); }, { passive: true });
   // смена экрана — заголовок новый, решаем заново (экран мог открыться уже прокрученным)
   onAppDom((recs) => {
     if (!recs.some(r => r.target === app || r.target.classList?.contains("cabinet") || r.target === nbHeading)) return;
@@ -9412,22 +9484,18 @@ window.__appStart = () => {
   // и выезжает навстречу. Отпустили — решаем по пройденному пути и скорости броска.
   if (!inTG) {
     let dx = 0, mode = 0, lockedPager = null, under = null, dim = null, vx = 0, animating = false;
-    let swipeWidth = 1, lastSwipeProgress = -1;
+    let swipeWidth = 1, lastSwipeProgress = -1, edgePhase = null;
     const unlockPager = () => { if (lockedPager) { lockedPager.style.overflowX = ""; lockedPager = null; } };
     function begin() {
       fadingSnapshot?.remove();
       perfAct("свайп назад");
       ROOT.classList.add("swiping");
       const e = stack[stack.length - 1];
-      under = document.createElement("div");
-      under.className = "under";
-      under.setAttribute("aria-hidden", "true");
-      under.inert = true;
-      if (e && e.snap) under.appendChild(e.snap);
-      dim = document.createElement("div");
-      dim.className = "under-dim";
+      ({under, dim} = snapshotLayers(e));
+      setP(Math.min(1, Math.max(0, dx) / swipeWidth));
       document.body.append(under, dim);
       restoreSnapshotScroll(under, e);
+      edgePhase?.("под пальцем");
     }
     function setP(p) {   // 0 — экран на месте, 1 — уехал целиком
       if (lastSwipeProgress === p) return;
@@ -9442,14 +9510,17 @@ window.__appStart = () => {
       app.style.transform = appBg.style.transform = "";
       if (under) { releaseSnapshot(under, returning); under = null; }
       if (dim) { dim.remove(); dim = null; }
+      edgePhase?.("после"); edgePhase = null;
     }
     function settle(goBack) {
+      edgePhase?.(goBack ? "доезд" : "отмена");
       animating = true;
       const w = swipeWidth, p0 = Math.max(0, Math.min(1, dx / w)), to = goBack ? 1 : 0;
       // общая физика доезда (fling): экран продолжает движение со скоростью пальца и мягко встаёт
       const f = fling((to - p0) * w, vx, { full: w, tMin: 140, tMax: 330 });
       const finish = () => {
         if (!goBack) { cleanup(); animating = false; endNavigation(); return; }
+        edgePhase?.("восстановление");
         Promise.resolve().then(() => back(true)).catch(() => {}).then(() => requestAnimationFrame(() => { cleanup(true); animating = false; endNavigation(); }));
       };
       if (REDUCED || !app.animate || Math.abs(p0 - to) < .001) {
@@ -9474,13 +9545,15 @@ window.__appStart = () => {
         if (Math.abs(ddx) < 6 && Math.abs(ddy) < 6) return 0;
         return ddx > 0 && ddx >= Math.abs(ddy) ? 1 : -1;
       },
-      claim(st) {
+      claim(st, point) {
+        edgePhase = traceNavigation("Свайп назад");
+        dx = point.x - st.sx;
         // Блокировать ленту имеет смысл лишь после распознавания «назад».
         swipeWidth = navigationWidth();
         if (st.pg) { lockedPager = st.pg; st.pg.style.overflowX = "hidden"; }
         mode = 1;
         navBusy = returningNow = true;
-        if (!under) { begin(); setP(0); }
+        if (!under) begin();
       },
       move(st, p) { dx = p.x - st.sx; setP(Math.min(1, Math.max(0, dx) / swipeWidth)); },
       end(st, info) {
@@ -9555,6 +9628,18 @@ window.__appStart = () => {
       }
       return L.frames;
     }
+    // Подготовка траекторий не требует ни чтения DOM, ни запущенной анимации.
+    if (canAnim) {
+      const prime = () => {
+        if (document.hidden || busyFrames() || navBusy) return;
+        const spec = LIGHTS.find(l => !l.frames);
+        if (!spec) return;
+        frames(spec);
+        if (LIGHTS.some(l => !l.frames)) setTimeout(prime, 100);
+      };
+      if (window.requestIdleCallback) requestIdleCallback(prime);
+      else setTimeout(prime, 1200);
+    }
     // общее «время света»: идёт, пока свет виден; новый блок подхватывает его с того же места
     const t0 = performance.now();
     // Для каждой карточки запускаем только её собственные видимые слои.
@@ -9571,6 +9656,7 @@ window.__appStart = () => {
       if (state.resume) { clearTimeout(state.resume); state.resume = 0; }
       if (state.running === run) return;
       state.running = run;
+      if (canAnim) runningLights += run ? 1 : -1;
       for (const layer of state.layers) {
         try {
           if (!run) {
@@ -9625,6 +9711,7 @@ window.__appStart = () => {
       if (tracked.size && recs.some(r => r.removedNodes.length)) {
         for (const [h, state] of tracked) if (!app.contains(h)) {
           clearTimeout(state.resume);
+          if (canAnim && state.running) runningLights--;
           tracked.delete(h);
           io?.unobserve(h);
           if (h.dataset.k && h.classList.contains("cab-hero")) {
@@ -9672,6 +9759,61 @@ window.__appStart = () => {
   // В покое замер не работает вообще; во время движения — один requestAnimationFrame на кадр.
   // Короткий локальный тест. В отчёт попадают только числовые метрики и фиксированные названия.
   // Сохраняем только границы жестов. Разбор интервалов и процентили — после теста.
+  // Метки только на время теста. Завершение старого перехода не может
+  // закрыть новый, даже если его анимация была прервана.
+  function traceNavigation(kind) {
+    if (!swipeTrace) return null;
+    const phases = swipeTrace.navigation;
+    let current = phases[phases.length - 1];
+    const mark = name => {
+      if (swipeTrace?.navigation !== phases || phases[phases.length - 1] !== current) return;
+      const now = performance.now();
+      if (current && current.end > now) {
+        current.end = now;
+        current.complete = current.kind === kind && name !== "подготовка";
+      }
+      current = {kind, name, begin:now, end:name === "после" ? now + 100 : Infinity};
+      phases.push(current);
+    };
+    mark("подготовка");
+    return mark;
+  }
+  function navigationSummary(r, list) {
+    const phases = r.trace.navigation, durations = {}, gaps = {};
+    if (!phases.length) return;
+    for (const p of phases) {
+      if (p.complete && p.name !== "после")
+        (durations[p.kind+" / "+p.name] ||= []).push(p.end-p.begin);
+    }
+    let j = 0;
+    for (let i=0; i<r.ends.length; ++i) {
+      const end = r.ends[i];
+      while (j < phases.length && phases[j].end <= end) j++;
+      const p = phases[j];
+      if (!p) break;
+      if (end >= p.begin) (gaps[p.kind+" / "+p.name] ||= []).push(r.all[i]);
+    }
+    list("Длительность завершённых фаз навигации, мс", durations);
+    list("Интервалы rAF по фазе в конце интервала · после завершения до 100 мс", gaps, true);
+  }
+  function effectFlags() {
+    // Только состояние эффектов, без getComputedStyle и замеров геометрии в кадре.
+    const top = !diagnosticOff.has("blur") && (nbOn || navbar?.classList.contains("nb-fading")
+      || (barEl?.isConnected && ROOT.classList.contains("glass") && (barEl.__stuck || barEl.classList.contains("bar-fading"))));
+    const lights = !diagnosticOff.has("aurora") && runningLights > 0;
+    return (top ? 1 : 0) | (lights ? 2 : 0);
+  }
+  function effectSummary(r) {
+    const groups = {}, effects = {};
+    r.effects.forEach((flags,i) => {
+      if (flags < 0) return;
+      const key = r.labels[i]+" · верхняя панель "+(flags & 1 ? "+" : "−")+" · Aurora "+(flags & 2 ? "+" : "−");
+      (groups[key] ||= []).push(r.all[i]);
+    });
+    for (const [k,v] of Object.entries(groups))
+      if (v.length >= 10 || v.some(d => d > 25)) effects[k] = v;
+    return effects;
+  }
   function createSwipeTrace() {
     const gestures = [], cards = [];
     let active = null, pending = null, tail = null;
@@ -9681,7 +9823,7 @@ window.__appStart = () => {
       active = pending = tail = null;
     };
     return {
-      gestures, cards, targets:[], cardTimes:[], areas:[],
+      gestures, cards, navigation:[], targets:[], cardTimes:[], areas:[],
       cancel() { end(performance.now()); },
       down(pg, stamp, touch) {
         const now = performance.now();
@@ -9846,6 +9988,7 @@ window.__appStart = () => {
         const label=r.prev<r.until ? r.action : idleLabel();
         r.ends.push(t);
         r.labels.push(label);
+        r.effects.push(r.detail ? effectFlags() : -1);
         if (r.compare) r.mode.push(r.detail);
       }
       r.prev=t;
@@ -9969,7 +10112,7 @@ window.__appStart = () => {
       const r=run={start:performance.now(),prev:null,all:[],by:{},slow:[],clicks:{},queue:[],updates:{},draws:{},until:0};
       PERF.pause();
       r.trace = swipeTrace = createSwipeTrace();
-      r.ends = []; r.labels = [];
+      r.ends = []; r.labels = []; r.effects = [];
       enableTest(r);
       if (!r.light && !r.compare) r.stopCounter = startCounter(badge);
       document.body.append(badge);
@@ -10046,6 +10189,12 @@ window.__appStart = () => {
           "Остальные 900 мс тех же секунд · "+stats(rest,true));
       }
       list("Интервалы по действиям (до 500 мс, фиксация дня отдельно)",r.by,true);
+      navigationSummary(r, list);
+      const effects = effectSummary(r);
+      if (Object.keys(effects).length) {
+        list("Стекло верхней панели и анимация Aurora · состояние в конце интервала (+/−) · от 10 интервалов или с задержкой >25 мс", effects, true);
+        lines.push("Другие стёкла не учитываются. Это совпадение по времени, нагрузка GPU не измеряется.");
+      }
       if (r.compare) {
         const pairs=new Map();
         for (let i=0; i<r.all.length; i++) {
