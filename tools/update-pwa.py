@@ -19,7 +19,8 @@ API = f"https://storage.yandexcloud.net/{BUCKET}/"
 REPO = "https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/"
 MIME = {"cabinet.js": "application/javascript; charset=utf-8", "index.html": "text/html; charset=utf-8", "sw.js": "application/javascript",
         "version.json": "application/json"}
-VERSION = "f469fe676ff3"
+VERSION = "195f63288e34"
+BEFORE_FRAME = "f469fe676ff3"
 BEFORE_SEEN = "4f7df170d8aa"
 BEFORE_COURSES = "3f8add60b587"
 BEFORE_PROFILE = "74a89db3c81d"
@@ -168,11 +169,17 @@ BEFORE_HERO_HASH = {
     "version.json": "e6173d214a11f4ae527f295e0b36cf8ad43f5df38e36d6f4e4454056b583c80a"
 }
 
-HASH = {
+BEFORE_FRAME_HASH = {
     "cabinet.js": "f469fe676ff38d542cb676c0da9c195496e983071ccdc614449868f84a725ecc",
     "index.html": "83a68c170ceb13c329f74458be091d79260dc71558a3a608f61ec2f544296e77",
     "sw.js": "ae340ee903f0a912b3c1c122ca2880e2650c26db9083ebdf535790e95b2e5059",
     "version.json": "154a9d0a8b08818bc62a65deea13344565e393aa218055c8b138d293941d3fae"
+}
+HASH = {
+    "cabinet.js": "f469fe676ff38d542cb676c0da9c195496e983071ccdc614449868f84a725ecc",
+    "index.html": "8b1f73cce0dc57714286d3585dfdcd87d4cd16faa48d5d8379053e49023a8e1c",
+    "sw.js": "20d75633142f233a55e3cfc6ad74ecd89407cb6f7fd04b7e229153b41857a1f2",
+    "version.json": "e35ff0bbf2dd624065426abc73bcf7328dee0542a7b8cb7145fb223e7878d9e3"
 }
 BEFORE_SEEN_HASH = {
     "cabinet.js": "4f7df170d8aade8ade1b36594cb91e2e13db2254356a9ef59ed1b0b145a67636",
@@ -387,10 +394,10 @@ def prepare_pwa(rev, backup, new):
     for folder in (local, cloud):
         version = json.loads((folder/"version.json").read_bytes())["v"]
         print(folder.name, version, flush=True)
-        if version not in (LEGACY_VERSION, PREVIOUS, INTERMEDIATE, LAST_VERSION, PRIOR, CARDS, TABS, PRESS, MOTION, UNIFIED, UNIFIED_FIX, AUDIT, OPT_PREVIOUS, NOTIFY_PREVIOUS, CLIP_PREVIOUS, CORNER_PREVIOUS, SCROLL_PREVIOUS, GESTURE_PREVIOUS, BEFORE_HERO, BEFORE_INPUT, BEFORE_PROFILE, BEFORE_COURSES, BEFORE_SEEN, VERSION):
+        if version not in (LEGACY_VERSION, PREVIOUS, INTERMEDIATE, LAST_VERSION, PRIOR, CARDS, TABS, PRESS, MOTION, UNIFIED, UNIFIED_FIX, AUDIT, OPT_PREVIOUS, NOTIFY_PREVIOUS, CLIP_PREVIOUS, CORNER_PREVIOUS, SCROLL_PREVIOUS, GESTURE_PREVIOUS, BEFORE_HERO, BEFORE_INPUT, BEFORE_PROFILE, BEFORE_COURSES, BEFORE_SEEN, BEFORE_FRAME, VERSION):
             raise RuntimeError("Другая версия, установка остановлена")
         for n in MIME:
-            if digest((folder/n).read_bytes()) not in (OLD[n], LEGACY[n], INTERMEDIATE_HASH[n], LAST_HASH[n], PRIOR_HASH[n], CARDS_HASH[n], TABS_HASH[n], PRESS_HASH[n], MOTION_HASH[n], UNIFIED_HASH[n], UNIFIED_FIX_HASH[n], AUDIT_HASH[n], OPT_PREVIOUS_HASH[n], NOTIFY_PREVIOUS_HASH[n], CLIP_PREVIOUS_HASH[n], CORNER_PREVIOUS_HASH[n], SCROLL_PREVIOUS_HASH[n], GESTURE_PREVIOUS_HASH[n], BEFORE_HERO_HASH[n], BEFORE_INPUT_HASH[n], BEFORE_PROFILE_HASH[n], BEFORE_COURSES_HASH[n], BEFORE_SEEN_HASH[n], HASH[n]):
+            if digest((folder/n).read_bytes()) not in (OLD[n], LEGACY[n], INTERMEDIATE_HASH[n], LAST_HASH[n], PRIOR_HASH[n], CARDS_HASH[n], TABS_HASH[n], PRESS_HASH[n], MOTION_HASH[n], UNIFIED_HASH[n], UNIFIED_FIX_HASH[n], AUDIT_HASH[n], OPT_PREVIOUS_HASH[n], NOTIFY_PREVIOUS_HASH[n], CLIP_PREVIOUS_HASH[n], CORNER_PREVIOUS_HASH[n], SCROLL_PREVIOUS_HASH[n], GESTURE_PREVIOUS_HASH[n], BEFORE_HERO_HASH[n], BEFORE_INPUT_HASH[n], BEFORE_PROFILE_HASH[n], BEFORE_COURSES_HASH[n], BEFORE_SEEN_HASH[n], BEFORE_FRAME_HASH[n], HASH[n]):
                 raise RuntimeError(f"Файл отличается от известных сборок: {folder.name}/{n}")
     return auth, web, local, cloud
 
