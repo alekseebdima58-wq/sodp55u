@@ -62,15 +62,26 @@
     const key = id + ":" + pageArg;
     const saved = sectionViews.get(key);
     sectionViews.delete(key);
-    if (reuse && saved?.markup === markup && saved.nodes.every(n => !n.isConnected)) {
-      root.replaceChildren(...saved.nodes);
-    } else if (!(reuse && saved?.markup === markup && saved.nodes.length === root.childNodes.length &&
-        saved.nodes.every((n,i) => n === root.childNodes[i]))) {
-      root.innerHTML = markup;
+    const same = reuse && saved?.markup === markup;
+    if (same && saved.nodes.length === root.childNodes.length &&
+        saved.nodes.every((n,i) => n === root.childNodes[i])) {
+      // Не пересобираем массив узлов и не сбрасываем положение списка.
+      if (!root.querySelector("form, input, dialog, textarea, select, [contenteditable], [data-folding]")) sectionViews.set(key,saved);
+      return;
     }
+    const restored = same && saved.nodes.every(n => !n.isConnected);
+    if (restored) root.replaceChildren(...saved.nodes);
+    else root.innerHTML = markup;
     if (reuse && markup.length < 180000 && !root.querySelector("form, input, dialog, textarea, select, [contenteditable], [data-folding]")) {
-      sectionViews.set(key, {markup, nodes:[...root.childNodes]});
-      if (sectionViews.size > 2) sectionViews.delete(sectionViews.keys().next().value);
+      sectionViews.set(key, restored ? saved : {markup, nodes:[...root.childNodes]});
+      // Умещаем цепочку «раздел → предмет → детали» с общим лимитом разметки.
+      let size = 0;
+      for (const entry of sectionViews.values()) size += entry.markup.length;
+      while (sectionViews.size > 3 || size > 360000) {
+        const oldest = sectionViews.keys().next().value;
+        size -= sectionViews.get(oldest).markup.length;
+        sectionViews.delete(oldest);
+      }
     }
   }
   let pollTimer = 0, lastVerified = 0;
