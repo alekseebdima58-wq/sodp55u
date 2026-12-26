@@ -58,7 +58,7 @@
     // Полный HTML учитывает дату, оценки, выбор семестра и актуальность данных.
     const reuse = data && !loadError && !reauthenticating &&
       !["expired","pending","error"].includes(data.status) &&
-      ["session","grades","plan","subject","orders"].includes(id);
+      ["session","grades","plan","subject","orders","trajectory","profile"].includes(id);
     const key = id + ":" + pageArg;
     const saved = sectionViews.get(key);
     sectionViews.delete(key);
@@ -1395,17 +1395,9 @@
     // Возврат из раздела. Узлы относятся к конкретному аккаунту и снимку.
     // Дату, конец экзамена и выбор фамилии проверяем до показа, статус обновляем отдельно.
     const cached = current === "home" && homeCache;
-    if (cached && cached.data === data && cached.account === connection &&
-        !loadError && !reauthenticating && cached.day === +today() && nowMs() < cached.until &&
-        cached.group === app().groupSchedule?.() && cached.me === chosenMe() &&
-        cached.nodes.every(node => !node.isConnected)) {
+    if (validHome(cached)) {
       root.replaceChildren(...cached.nodes);
-      const status = root.querySelector("[data-cabinet-status]");
-      const text = cabinetStatus();
-      if (status && status.textContent !== text) {
-        status.textContent = text;
-        cached.markup = null;
-      }
+      syncHomeStatus(cached);
       return;
     }
     const markup = current === "home" ? homeHTML() : current === "subject" ? (data ? subjectHTML(pageArg) : headerHTML("Дисциплина", true) + `<div class="sk" style="height:220px;margin-top:22px"></div>`)
@@ -1772,6 +1764,8 @@
       haptic("light");
       const i = +el.dataset.arg, open = el.getAttribute("aria-expanded") === "true";
       if (open) { openSteps.delete(i); closedSteps.add(i); } else { closedSteps.delete(i); openSteps.add(i); }
+      // Узлы семестра изменены на месте и уже не соответствуют сохранённому HTML.
+      sectionViews.delete("trajectory:" + pageArg);
       toggleStep(el, !open, event);
     } else if (act === "me") {
       const p = people()[+el.dataset.arg];
@@ -1844,7 +1838,48 @@
     }
     return [...terms];
   }
+  function createCabinetRoot() {
+    const node = document.createElement("div");
+    node.className = "cabinet";
+    node.addEventListener("click", onClick);
+    // строки-кнопки (div role="button") — и с клавиатуры
+    node.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.matches?.('[role="button"][data-cab]')) { e.preventDefault(); e.target.click(); } });
+    node.addEventListener("input", (event) => {
+      if (event.target.dataset?.cab === "search") {
+        searchText = event.target.value;
+        if (peopleFrame) return;
+        peopleFrame = requestAnimationFrame(() => {
+          peopleFrame = 0;
+          if (root?.isConnected && page === "group" && pageArg === "") filterPeople();
+        });
+      }
+    });
+    return node;
+  }
+  // Во время доезда готовим только отключённые от документа узлы.
+  // Данные, дату и срок действия проверяем повторно в момент показа.
+  function syncHomeStatus(saved) {
+    const status = root.querySelector("[data-cabinet-status]");
+    const text = cabinetStatus();
+    if (status && status.textContent !== text) {
+      status.textContent = text;
+      saved.markup = null;
+    }
+  }
+  function validHome(saved) {
+    return saved && saved.data === data && saved.account === connection &&
+      !loadError && !reauthenticating && saved.day === +today() && nowMs() < saved.until &&
+      saved.group === app().groupSchedule?.() && saved.me === chosenMe() &&
+      saved.nodes.every(node => !node.isConnected);
+  }
+  function prepareReturn(target) {
+    if (target !== "cab" || !homeCache || homeCache.shell || !validHome(homeCache)) return;
+    const shell = createCabinetRoot();
+    shell.append(...homeCache.nodes);
+    homeCache.shell = shell;
+  }
   window.studentCabinet = {
+    prepareReturn,
     teachingTerms,
     refresh,
     scheduleChanged() {
@@ -1875,24 +1910,27 @@
         loadOnMount();
         return;
       }
+      const prepared = next === "home" && homeCache?.shell && validHome(homeCache);
       page = next;
       pageArg = arg;
+      if (prepared) {
+        clearTimeout(pendingDraw);
+        centeredChip = null;
+        root = homeCache.shell;
+        homeCache.shell = null;
+        syncHomeStatus(homeCache);
+        lastView = "1|home||";
+        homeDirty = false;
+        homeDay = homeCache.day;
+        container.replaceChildren(root);
+        scheduleExamChange();
+        homeCache.until = examDeadline;
+        app().preparedCabinet?.();
+        loadOnMount();
+        return;
+      }
       if (root?.parentNode !== container) {
-        root = document.createElement("div");
-        root.className = "cabinet";
-        root.addEventListener("click", onClick);
-        // строки-кнопки (div role="button") — и с клавиатуры
-        root.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.matches?.('[role="button"][data-cab]')) { e.preventDefault(); e.target.click(); } });
-        root.addEventListener("input", (event) => {
-          if (event.target.dataset?.cab === "search") {
-            searchText = event.target.value;
-            if (peopleFrame) return;
-            peopleFrame = requestAnimationFrame(() => {
-              peopleFrame = 0;
-              if (root?.isConnected && page === "group" && pageArg === "") filterPeople();
-            });
-          }
-        });
+        root = createCabinetRoot();
         // Позицию при новом подключении экрана восстанавливает навигация.
         lastView = "";
         container.replaceChildren(root);
