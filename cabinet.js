@@ -1341,6 +1341,7 @@
     homeDay = +today();
     acknowledgeGrades();
     scheduleExamChange();
+    if (page === "home" && homeCache) homeCache.until = examDeadline;
     const newHero = oldHero && root.querySelector(".cab-hero");
     if (newHero && newHero.dataset.k === oldHero.dataset.k && newHero !== oldHero) {
       newHero.replaceWith(oldHero);
@@ -1363,7 +1364,10 @@
       }
     }
     if (!chip) centeredChip = null;
-    if (resetY) window.scrollTo({ top: keepY, behavior: "instant" });
+    if (resetY) {
+      if (app().restoreScroll) app().restoreScroll(keepY);
+      else window.scrollTo({ top: keepY, behavior: "instant" });
+    }
     if (focusKey && !root.contains(document.activeElement)) {
       const again = root.querySelector(focusKey);
       if (again) { again.focus({ preventScroll: true }); if (caret) try { again.setSelectionRange(...caret); } catch (e) { /* не текстовое поле */ } }
@@ -1388,6 +1392,22 @@
     }
     const requestedPage = page === "subject" || pages.some(([id]) => id === page) ? page : "home";
     const current = !data && loadError ? "home" : requestedPage;
+    // Возврат из раздела. Узлы относятся к конкретному аккаунту и снимку.
+    // Дату, конец экзамена и выбор фамилии проверяем до показа, статус обновляем отдельно.
+    const cached = current === "home" && homeCache;
+    if (cached && cached.data === data && cached.account === connection &&
+        !loadError && !reauthenticating && cached.day === +today() && nowMs() < cached.until &&
+        cached.group === app().groupSchedule?.() && cached.me === chosenMe() &&
+        cached.nodes.every(node => !node.isConnected)) {
+      root.replaceChildren(...cached.nodes);
+      const status = root.querySelector("[data-cabinet-status]");
+      const text = cabinetStatus();
+      if (status && status.textContent !== text) {
+        status.textContent = text;
+        cached.markup = null;
+      }
+      return;
+    }
     const markup = current === "home" ? homeHTML() : current === "subject" ? (data ? subjectHTML(pageArg) : headerHTML("Дисциплина", true) + `<div class="sk" style="height:220px;margin-top:22px"></div>`)
       : current === "group" && pageArg !== "" ? personHTML(pageArg) : sectionHTML(current);
     if (current === "home") {
@@ -1428,7 +1448,10 @@
           } else root.replaceChildren(fragment.content);
         } else root.innerHTML = markup;
       }
-      if (ready && !root.querySelector("form, input, dialog")) homeCache = { markup, nodes: [...root.childNodes] };
+      if (ready && !root.querySelector("form, input, dialog")) homeCache = {
+        markup, nodes:[...root.childNodes], data, account:connection, day:+today(),
+        group:app().groupSchedule?.(), me:chosenMe(), until:0
+      };
     } else paintSection(current, markup);
     if (current === "home" && reauthenticating && data?.status === "expired") {
       const card = root.querySelector(".cab-warn") || root.querySelector(".tcard");
