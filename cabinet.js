@@ -76,10 +76,22 @@
   let pollTimer = 0, lastVerified = 0;
   // Переходы между разделами не запускают новый запрос к одной и той же копии.
   // Ручное обновление, повтор после ошибки и опрос ожидающих данных остаются отдельными.
+  let verifyMountTimer = 0;
   function loadOnMount() {
+    clearTimeout(verifyMountTimer);
     if (lastVerified && data && !loadError && !["expired","pending","error"].includes(data.status) &&
         Date.now() - lastVerified < 15000) {
       schedulePoll();
+      return;
+    }
+    if (connection && data && !loadError && !["expired","pending","error"].includes(data.status) &&
+        app().interacting?.() && !request && !refreshRequest) {
+      const account = connection, snapshot = data, verified = lastVerified;
+      // Не начинать фоновый запрос прямо во время замены экрана.
+      verifyMountTimer = setTimeout(() => {
+        if (root?.isConnected && !document.hidden && account === connection && snapshot === data &&
+            lastVerified === verified && !refreshRequest && !request) load();
+      }, 500);
       return;
     }
     load();
@@ -147,6 +159,7 @@
     });
   }
   function replaceConnection(value) {
+    clearTimeout(verifyMountTimer);
     lastVerified = 0;
     examsCache = controlsCache = kindsCache = null;
     clearTimeout(pendingDraw);
@@ -1313,7 +1326,12 @@
     homeDirty = true;
     if (!root?.isConnected) return;
     if (document.hidden) return;
-    if (!app().interacting?.() && !root.querySelector("[data-folding]")) { draw(); return; }
+    if (!app().interacting?.() && !root.querySelector("[data-folding]")) {
+      const measure = app().backgroundWork;
+      if (measure) measure("обновление кабинета", draw);
+      else draw();
+      return;
+    }
     clearTimeout(pendingDraw);
     // Сразу ждём известный остаток паузы после прокрутки, затем снова проверяем жест.
     pendingDraw = setTimeout(drawWhenIdle, Math.max(120, app().quietDelay?.() || 0));
