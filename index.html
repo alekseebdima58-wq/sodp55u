@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="c6cff11e8c47">
+<meta name="app-ver" content="fd5dbf4e61c3">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -71,7 +71,7 @@
 <!-- Шрифты лежат рядом (fonts/); если скачать их не удалось, fonts.css подтягивает Google Fonts -->
 <!-- не задерживает первый кадр: правила шрифтов подключаются, как только загрузятся (текст и так рисуется с подменой) -->
 <link rel="preload" href="cabinet.css" as="style">
-<link rel="preload" href="cabinet.js?v=c6cff11e8c47" as="script" integrity="sha256-xs/xHoxHYlTi2Oa9nXgj30I2kApPUFGHF+LWnyYdO/I=">
+<link rel="preload" href="cabinet.js?v=fd5dbf4e61c3" as="script" integrity="sha256-/V2/TmHDPiXnT0JXUHMeoDiiCf95QqVVsTF3cVMzpK4=">
 <link rel="stylesheet" href="fonts/fonts.css" media="print" onload="this.media='all'" onerror="this.media='all'">
 <noscript><link rel="stylesheet" href="fonts/fonts.css"></noscript>
 <script>
@@ -2132,7 +2132,7 @@ html.d3[data-lv="static"] .hero .hglow, html.d3[data-lv="static"] .hero .hstreak
   </div>
 </nav>
 
-<script src="cabinet.js?v=c6cff11e8c47" integrity="sha256-xs/xHoxHYlTi2Oa9nXgj30I2kApPUFGHF+LWnyYdO/I="></script>
+<script src="cabinet.js?v=fd5dbf4e61c3" integrity="sha256-/V2/TmHDPiXnT0JXUHMeoDiiCf95QqVVsTF3cVMzpK4="></script>
 <script>
 window.__appStart = () => {
   "use strict";
@@ -2965,8 +2965,16 @@ window.__appStart = () => {
     throw new Error(lastNetError);
   }
   const pending = {};
+  const fallbackExpired = data => data?.groupOnly && Number.isFinite(data._fallbackAt) &&
+    Date.now() - data._fallbackAt >= 600000;
   function load(id) {
-    if (mem[id]) return Promise.resolve(mem[id]);
+    const cached = mem[id];
+    if (cached && (!fallbackExpired(cached) || navigator.onLine === false)) return Promise.resolve(cached);
+    // При повторной загрузке частичной ленты сохраняем дату, а не индекс недели.
+    const retainWeek = () => {
+      if (cached?.groupOnly && pos[id] && !keepMonday[id])
+        keepMonday[id] = cached.weeks[pos[id].w]?.monday;
+    };
     if (id.startsWith("local-")) {
       const data = groupOnlySchedule(id);
       if (!data) return Promise.reject(new Error("Преподаватель отсутствует в расписании"));
@@ -2979,12 +2987,18 @@ window.__appStart = () => {
           if (id !== "g" && j.name && teacherName(id) && normTeacher(j.name) !== normTeacher(teacherName(id))) {
             throw new Error("Справочник преподавателей обновляется");
           }
-          return mem[id] = visibleSchedule(j);
+          const visible = visibleSchedule(j);
+          if (id !== "g" && !visible.weeks.length) throw new Error("Нет актуальных недель преподавателя");
+          retainWeek();
+          return mem[id] = visible;
         })
         .catch(err => {
           const fallback = id !== "g" && groupOnlySchedule(id);
           if (!fallback) throw err;
-          return fallback;
+          retainWeek();
+          // Та же лента нужна не только renderSchedule, но и curPos, кнопкам и свайпам.
+          // Повторяем запрос отдельной ленты позже, не на каждом касании.
+          return mem[id] = {...fallback, _fallbackAt:Date.now()};
         })
         .finally(() => { delete pending[id]; });
     }
@@ -6152,7 +6166,20 @@ window.__appStart = () => {
       pos[id] = w >= 0 ? { w, d: pos[id].d } : pickDefault(data);
     }
     delete keepMonday[id];
-    if (!pos[id]) pos[id] = pickDefault(data);
+    if (!pos[id]) {
+      pos[id] = pickDefault(data);
+      // В резервной ленте только занятия нашей группы. При первом входе
+      // показываем ближайшее известное занятие вместо пустой недели.
+      if (isTeacher && data.groupOnly) {
+        const today = samaraNow().date;
+        outer: for (let wi=0; wi<data.weeks.length; wi++)
+          for (let di=0; di<7; di++)
+            if (addDays(data.weeks[wi].monday,di) >= today && lessonsOf(data.weeks[wi],di).length) {
+              pos[id] = {w:wi,d:di};
+              break outer;
+            }
+      }
+    }
     const p = pos[id];
     p.w = Math.min(Math.max(0, p.w), data.weeks.length - 1);
 
@@ -7547,7 +7574,7 @@ window.__appStart = () => {
         return JSON.stringify(clean(a)) === JSON.stringify(clean(b));
       };
       const date = samaraNow().date;
-      if (mem.g && loadedDate === date && same(g,mem.g) && same(i,index) && !(view === "teacher" && (force || mem[target]?._offline))) {
+      if (mem.g && loadedDate === date && same(g,mem.g) && same(i,index) && !(view === "teacher" && (force || mem[target]?._offline || fallbackExpired(mem[target])))) {
         const updated = !same(mt,meta), feedChanged = !same(ch,changes);
         delete mem.g._offline;
         if (index && !i?._offline) delete index._offline;
@@ -7595,7 +7622,7 @@ window.__appStart = () => {
   // ---------------- раскрытие карточки пары ----------------
   // Меняем только эту карточку и плавно тянем её высоту — остальной экран не перерисовываем
   // У строки две версии содержимого. Время и шкала не заменяются при нажатии.
-  const cardStates = new WeakMap(), cardMetrics = new WeakMap();
+  const cardStates = new WeakMap();
   const cardSign = (it, expanded) => [expanded, it.key, it.st, it.statusText, it.room, it.room0, it.col, it.subject, it.extra, it.teacher?.id, it.ctl?.text, roomOwner()].join("|");
   function alternateBody(row, it, teacher, expanded, tapped = false) {
     return timing ? timed("Карточка · подготовка содержимого", alternateBodyImpl, row, it, teacher, expanded, tapped) : alternateBodyImpl(row, it, teacher, expanded);
@@ -7798,29 +7825,7 @@ window.__appStart = () => {
       ? new DOMMatrixReadOnly(pressed).a : 1;
     const zoom = ratio > 0.9 && ratio < 1.1 ? ratio : 1;
     const h0 = ob.height / zoom, unscaledWidth = ob.width / zoom;
-    const oldTitle = oldBody.querySelector("h3");
-    const textBox = oldTitle?.getBoundingClientRect();
     const oldFace = oldBody.querySelector(".lesson-face");
-    const oldHeader = !expanded && oldFace?.querySelector(".hd");
-    const oldHeaderEnd = oldHeader ? oldHeader.getBoundingClientRect().bottom : 0;
-    const t0 = !textBox || zoom === 1 ? textBox : {
-      width:textBox.width/zoom, height:textBox.height/zoom,
-      left:ob.left+(ob.width-unscaledWidth)/2+(textBox.left-ob.left)/zoom,
-      top:ob.top+(ob.height-h0)/2+(textBox.top-ob.top)/zoom
-    };
-    // Размер окна один и тот же до и после замены содержимого.
-    const viewport = [innerWidth, ROOT.style.getPropertyValue("--fs"), window.devicePixelRatio].join("|");
-    const geometry = (el, title, rect) => {
-      if (!title || !rect) return {font:0, lines:0};
-      const stamp = rect.width + "|" + rect.height + "|" + viewport;
-      const prev = cardMetrics.get(el);
-      if (prev?.stamp === stamp) return prev;
-      const style = getComputedStyle(title), font = parseFloat(style.fontSize);
-      const measured = {stamp, font, lines: Math.round(rect.height / (parseFloat(style.lineHeight) || font * 1.3))};
-      cardMetrics.set(el, measured);
-      return measured;
-    };
-    const {font:f0, lines:n0} = geometry(oldBody, oldTitle, t0);
     const oldSeg = it.last && it.st === "past" ? null : row.querySelector(".seg");
     const s0 = oldSeg ? oldSeg.getBoundingClientRect().height : 0;
     // где стояли пары ниже — потом они плавно доедут до новых мест
@@ -7864,18 +7869,7 @@ window.__appStart = () => {
     const shift = rb.height - frR.height;
     const seg = oldSeg;
     const s1 = seg && s0 ? seg.getBoundingClientRect().height || 1 : 1;
-    const title = body.querySelector("h3");
-    const t1 = title && t0 ? title.getBoundingClientRect() : null;
     const face = body.querySelector(".lesson-face");
-    const {font:f1, lines:n1} = geometry(body, title, t1);
-    const fullFace = expanded ? face : oldFace;
-    const header = expanded ? fullFace?.querySelector(".hd") : oldHeader;
-    const headerEnd = expanded ? header?.getBoundingClientRect().bottom || 0 : oldHeaderEnd;
-    const room = expanded ? body.querySelector(".rmedit") : null;
-    const roomRect = room?.getBoundingClientRect();
-    const metaEnd = roomRect && (face?.querySelector(".meta")?.getBoundingClientRect().bottom || roomRect.top);
-    const roomLift = roomRect ? Math.max(0, Math.min(9, roomRect.top - metaEnd - 2)) : 0;
-    const roomAt = roomRect && d > .5 ? Math.max(0, Math.min(.98, (roomRect.bottom - roomLift - brR.top - h0) / d)) : 0;
     if (timing) recordTime("Карточка · замена и новая геометрия", afterRead);
 
     const opt = foldOptions(expanded), dur = opt.duration;
@@ -8031,7 +8025,6 @@ window.__appStart = () => {
       left: `${ob.left - frR.left + (ob.width-unscaledWidth)/2}px`, width: `${unscaledWidth}px`,
       height: `${h0}px`, margin: "0", pointerEvents: "none",
     });
-    const morph = n0 !== n1;
     // Фон карточки возвращаем без плавного перехода (иначе после сворачивания он ещё 0,2 с «проявляется»)
     // «Окно» карточки: показывает её только до текущего нижнего края. Сделано двумя встречными сдвигами
     // (окно с overflow:hidden едет вверх, содержимое внутри — на столько же вниз), а не маской clip-path:
@@ -8089,7 +8082,7 @@ window.__appStart = () => {
       ghost.inert = false;
       ghost.removeAttribute("aria-hidden");
       ghost.dataset.act = "open";
-      for (const el of [body, ghost, face, oldFace, title, oldTitle])
+      for (const el of [body, ghost, face, oldFace])
         if (el?.style.length) el.style.cssText = "";
       // Возврат штатного контура не должен запускать ещё один CSS-переход.
       if (resting.classList.contains("cc")) {
@@ -8136,62 +8129,19 @@ window.__appStart = () => {
       stage.appendChild(hit);
       play(hit, [{transform:"none"},{transform:`scaleY(${h1/h0})`}], opt);
     }
-    if (face && oldFace && t1) {
+    if (face && oldFace) {
       (d >= 0 ? body : ghost).style.overflow = "hidden";
-      const full = expanded ? title : oldTitle, small = expanded ? oldTitle : title;
-      const smallFace = expanded ? oldFace : face;
-      if (n0 && n1 && f0 > 0 && f1 > 0 && full.textContent === small.textContent) {
-        const smallBox = expanded ? t0 : t1, fullBox = expanded ? t1 : t0;
-        const ratio = expanded ? f0 / f1 : f1 / f0;
-        const dx = smallBox.left - fullBox.left, dy = smallBox.top - fullBox.top;
-        const cut = morph ? Math.max(0, fullBox.height - smallBox.height / ratio) : 0;
-        // Одна траектория в обоих направлениях. При смене переноса
-        // оставляем заголовок видимым и закрываем только лишние строки.
-        const along = (el, keys) => play(el, expanded ? keys :
-          keys.reverse().map(k => ({...k, offset:1-k.offset})), opt);
-        const arrival = .92;
-        const pose = (offset,p) => {
-          const k = {offset,transform:p ? `translate(${dx*p}px,${dy*p}px) scale(${1+(ratio-1)*p})` : "none"};
-          if (cut > .5) k.clipPath = `inset(0 0 ${cut*p}px 0)`;
-          return k;
-        };
-        full.style.transformOrigin = "0 0";
-        if (morph) {
-          // На границе движения сохраняем исходный перенос и многоточие.
-          // Суммарная непрозрачность двух вариантов всегда равна единице.
-          along(full,[{...pose(0,1),opacity:0},{...pose(.18,.79),opacity:1},
-            {...pose(.60,.28),opacity:1},{...pose(arrival,0),opacity:1},{...pose(1,0),opacity:1}]);
-        } else {
-          small.style.visibility = "hidden";
-          along(full,[pose(0,1),pose(.60,.28),pose(arrival,0),pose(1,0)]);
-        }
-        // У компактной карточки заголовок начинается в левом верхнем углу.
-        smallFace.style.transformOrigin = "0 0";
-        const line = (offset, opacity) => ({offset, opacity,
-          transform:`translate(${-dx*offset}px,${-dy*offset}px) scale(${1+(1/ratio-1)*offset})`});
-        along(smallFace,morph
-          ? [line(0,1),{...line(.21,0),offset:.18},line(1,0)]
-          : [line(0,1),line(.19,1),line(.435,0),line(1,0)]);
-        for (const child of fullFace.children) {
-          if (child === full || child === room) continue;
-          const isHeader = child === header;
-          const start = isHeader && dy < 0
-            ? Math.max(.32, Math.min(.74, arrival * (headerEnd + 2 - smallBox.top) / -dy))
-            : .35;
-          const from = {opacity:0,transform:isHeader ? "translateY(3px)" : "translateY(-6px)"};
-          const to = {opacity:1,transform:"none"};
-          along(child,[{offset:0,...from},{offset:start,...from},
-            {offset:isHeader ? start+.25 : .91,...to},{offset:1,...to}]);
-        }
-      } else {
-        // Разные предметы или ещё не измеренный текст.
-        play(oldFace,[{opacity:1},{opacity:0}], opt);
-        play(face,[{opacity:0},{opacity:1}], opt);
-      }
-      if (room) {
-        const lifted = `translateY(${-roomLift}px)`;
-        play(room,[{opacity:0,transform:lifted},{offset:roomAt,opacity:0,transform:lifted},{opacity:1,transform:"none"}],opt);
-      }
+      // Не перемещаем и не масштабируем текст между двумя разными переносами.
+      // Каждая версия остаётся в своей штатной геометрии, высоту задаёт
+      // существующее окно раскрытия. Синхронно меняем только прозрачность
+      // двух лиц: и при закрытии, и при обратном ходе от повторного тапа.
+      // Клип, пружина всей карточки, контур и движение соседних пар сохранены.
+      play(oldFace, [
+        {opacity:1}, {offset:.18,opacity:1}, {offset:.66,opacity:0}, {opacity:0}
+      ], opt);
+      play(face, [
+        {opacity:0}, {offset:.18,opacity:0}, {offset:.66,opacity:1}, {opacity:1}
+      ], opt);
     }
     if (swipeTrace) {
       swipeTrace.cards.push(effects.length+1);

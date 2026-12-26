@@ -1861,13 +1861,13 @@ test('PWA: при медленном ответе сохраняется пос�
   assert.equal(saved.min,30);
 });
 
-async function openRefreshTest(t) {
+async function openRefreshTest(t, reducedMotion = "reduce") {
   const app = staticApp(resolve(indexFile));
   const url = await address(app);
   const browser = await launchBrowser();
   t.after(async () => { await browser.close(); await new Promise(done => app.close(done)); });
   const page = await browser.newPage({ viewport:{width:402,height:874}, deviceScaleFactor:3, isMobile:true,
-    hasTouch:true, serviceWorkers:'block', reducedMotion:'reduce' });
+    hasTouch:true, serviceWorkers:'block', reducedMotion });
   page.setDefaultTimeout(5000);
   const lesson = (start,end,subject) => ({ number:'1', time:start+'–'+end, start,end,subject,type:'Лекция',room:'101',extra:'' });
   const state = {reads:0, saves:[], fail:true, data:{
@@ -1904,6 +1904,90 @@ async function openRefreshTest(t) {
   return {page,state};
 }
 
+test('PWA: текст пары при раскрытии и закрытии сохраняет свой перенос и положение', {timeout:25000}, async t=>{
+  const {page,state}=await openRefreshTest(t,"no-preference");
+  for (const day of state.data['/data/g.json'].weeks[0].days)
+    for (const lesson of day.lessons) lesson.subject='Эксплуатационные основы систем и устройств железнодорожной автоматики';
+  assert(await page.evaluate(()=>window.sodp.refreshGroupSchedule()));
+  const card=page.locator('[data-cur] .cc').first();
+  await card.waitFor();
+  const rowKey=await card.evaluate(e=>e.closest(".row").dataset.row);
+  const row=page.locator('[data-cur] .row[data-row="'+rowKey+'"]');
+  const normal=()=>row.evaluate(e=>{
+    const f=e.querySelector('.cc .lesson-face'), h=f.querySelector('h3'), r=h.getBoundingClientRect(), c=f.getBoundingClientRect();
+    return {text:h.textContent,width:r.width,height:r.height,x:r.left-c.left,y:r.top-c.top};
+  });
+  const initial=await normal();
+  async function sample() {
+    await row.locator('[data-fx=bubble]').waitFor();
+    const seen=await row.evaluate(async e=>{
+      let samples=[];
+      for(let i=0;i<8;i++){
+        await new Promise(requestAnimationFrame);
+        const stage=e.querySelector('[data-fx=bubble]');
+        if(!stage)break;
+        const faces=[...stage.querySelectorAll('.lesson-face')];
+        samples.push(faces.map(f=>({transform:getComputedStyle(f).transform,title:getComputedStyle(f.querySelector('h3')).transform,opacity:+getComputedStyle(f).opacity})));
+      }
+      return samples;
+    });
+    assert(seen.length>=3, JSON.stringify(seen));
+    for (const faces of seen) {
+      assert.equal(faces.length,2);
+      for (const f of faces) {assert.equal(f.transform,'none');assert.equal(f.title,'none');}
+      assert(Math.abs(faces[0].opacity+faces[1].opacity-1)<.02,JSON.stringify(faces));
+    }
+  }
+  await row.locator(".cc").evaluate(e=>e.click());
+  await sample();
+  await row.locator('[data-fx=bubble]').waitFor({state:'detached'});
+  await row.locator('.opened').evaluate(e=>e.click());
+  await sample();
+  await row.locator('[data-fx=bubble]').waitFor({state:'detached'});
+  assert.deepEqual(await normal(),initial);
+  // Резкий обратный тап тоже не запускает морфинг надписи.
+  await row.locator(".cc").evaluate(e=>e.click());
+  await row.locator('[data-fx=bubble]').waitFor();
+  await page.waitForTimeout(70);
+  await row.locator('.opened').evaluate(e=>e.click());
+  await sample();
+  await row.locator('[data-fx=bubble]').waitFor({state:'detached'});
+  assert.deepEqual(await normal(),initial);
+});
+
+test('PWA: пустой файл преподавателя — резервная лента и повтор получения', {timeout:30000}, async t=>{
+  const {page,state}=await openRefreshTest(t);
+  const name='Смирнова Лариса Борисовна';
+  const l={number:'1',time:'12:10–13:40',start:'12:10',end:'13:40',subject:'Эксплуатационные основы',type:'Экзамен',room:'1204',extra:name};
+  const w={monday:'2026-12-21',url:'x',days:[{idx:0,name:'',date:'',lessons:[l]}]};
+  state.data['/data/index.json'].teachers=[{id:'t10',name,subjects:[l.subject]}];
+  state.data['/data/g.json'].weeks.push(w);
+  state.data['/data/t10.json']={type:'teacher',name,weeks:[]};
+  assert(await page.evaluate(()=>window.sodp.refreshGroupSchedule()));
+  await page.locator('.tabs .tab[data-tab=teachers]').tap();
+  await page.locator('[data-act=teacher][data-t=t10]').tap();
+  await page.locator('.tcard').getByText('Только занятия группы',{exact:false}).waitFor();
+  await page.locator('[data-cur]').getByText(l.subject,{exact:true}).first().waitFor();
+  // Первый вход сразу на ближайшее известное занятие, смена недель работает.
+  await page.locator('[data-act=week][data-dir="-1"]').tap();
+  await page.waitForFunction(()=>+document.querySelector('[data-cur]')?.dataset.i<7);
+  await page.locator('[data-act=week][data-dir="1"]').tap();
+  await page.waitForFunction(()=>+document.querySelector('[data-cur]')?.dataset.i>=7);
+  await page.locator('.day[data-d="0"]').tap();
+  await page.locator('[data-cur]').getByText(l.subject,{exact:true}).first().waitFor();
+  await page.locator('.top [data-act="back"]').tap();
+  await page.locator('[data-act=teacher][data-t=t10]').waitFor();
+  state.data['/data/t10.json']={type:'teacher',name,weeks:[{...w,days:[{...w.days[0],lessons:[{...l,subject:'Другой предмет',extra:'Другая группа'}]}]}]};
+  // Через десять минут следующий вход должен повторить запрос, а не навсегда
+  // хранить частичную ленту даже если групповой JSON остался прежним.
+  await page.evaluate(()=>{const now=Date.now.bind(Date);Date.now=()=>now()+601000;});
+  await page.locator('[data-act=teacher][data-t=t10]').tap();
+  await page.locator('[data-cur]').getByText('Другой предмет',{exact:true}).first().waitFor();
+  assert.equal(await page.locator('.tcard').getByText('Только занятия группы',{exact:false}).count(),0);
+  state.data['/data/t10.json'].weeks[0].days[0].lessons[0].subject='Обновлённый предмет';
+  assert(await page.evaluate(()=>window.sodp.refreshGroupSchedule()));
+  await page.locator('[data-cur]').getByText('Обновлённый предмет',{exact:true}).first().waitFor();
+});
 test('PWA: обновление расписания без изменений и потеря сети сохраняют раскрытую пару', {timeout:25000}, async t=>{
   const {page,state}=await openRefreshTest(t);
   await page.locator('[data-cur] .cc').first().evaluate(el=>el.click());
