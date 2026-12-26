@@ -1669,18 +1669,47 @@
     const parse = (el) => (el && /^\d+(,\d+)?$/.test(el.textContent.trim()) ? parseFloat(el.textContent.replace(",", ".")) : NaN);
     const a = parse(oldNum), b = parse(num);
     if (!Number.isFinite(a) || !Number.isFinite(b) || a === b) return;
-    const final = num.textContent, digits = final.includes(",") ? 1 : 0, start = performance.now();
-    // Новая карточка уже в DOM. До первого кадра оставляем видимое значение
-    // предыдущей, в том числе при обновлении во время пересчёта.
+    const final = num.textContent, digits = final.includes(",") ? 1 : 0;
+    const duration = 900, start = performance.now(), factor = 10 ** digits, dir = Math.sign(b-a);
+    let timer = 0, closed = false;
+    // Число не относится к композитным свойствам CSS: меняем текст только
+    // тогда, когда изменяется округлённое значение. Кольцо продолжает WAAPI.
+    // Та же кубическая кривая, длительность и начальное видимое значение.
     num.textContent = oldNum.textContent;
-    const step = (now) => {
-      if (!num.isConnected || document.hidden || reduced()) { num.textContent = final; return; }
-      const t = Math.max(0, Math.min(1, (now - start) / 900)), e = 1 - Math.pow(1 - t, 3);
-      const value = t < 1 ? (a + (b - a) * e).toFixed(digits).replace(".", ",") : final;
-      if (num.textContent !== value) num.textContent = value;
-      if (t < 1) requestAnimationFrame(step);
+    const finish = (writeFinal = true) => {
+      if (closed) return;
+      closed = true; clearTimeout(timer);
+      document.removeEventListener("visibilitychange", visibility);
+      reducedQuery?.removeEventListener?.("change", preference);
+      if (writeFinal && num.isConnected && num.textContent !== final) num.textContent = final;
     };
-    requestAnimationFrame(step);
+    const visibility = () => { if (document.hidden) finish(); };
+    const preference = () => { if (reduced()) finish(); };
+    // Момент пересечения следующей границы округления для ease-out cubic.
+    // В больших диапазонах ограничиваем частоту текстовых обновлений ~60/с,
+    // но при обычном изменении оценки будим JS только несколько раз.
+    const schedule = (elapsed) => {
+      const shown = Number(num.textContent.replace(",", "."));
+      if (!Number.isFinite(shown) || num.textContent === final) { finish(); return; }
+      const boundary = shown + dir * 0.5/factor;
+      const progress = (boundary-a)/(b-a);
+      const at = duration * (1-Math.cbrt(1-Math.max(0,Math.min(1,progress))));
+      const wait = Math.max(1, Math.min(duration-elapsed, Math.max(16,at-elapsed+1)));
+      timer = setTimeout(step, wait);
+    };
+    function step() {
+      if (!num.isConnected) { finish(false); return; }
+      if (document.hidden || reduced()) { finish(); return; }
+      const elapsed = Math.max(0, performance.now()-start);
+      if (elapsed >= duration) { finish(); return; }
+      const t=elapsed/duration, e=1-Math.pow(1-t,3);
+      const value=(a+(b-a)*e).toFixed(digits).replace(".",",");
+      if (num.textContent !== value) num.textContent=value;
+      schedule(elapsed);
+    }
+    document.addEventListener("visibilitychange", visibility);
+    reducedQuery?.addEventListener?.("change", preference);
+    schedule(0);
   }
   function toggleStep(head, open, event) {
     const step = head.closest(".cab-step"), body = step?.querySelector(".cab-fbody");
