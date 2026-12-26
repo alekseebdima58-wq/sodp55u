@@ -2008,3 +2008,5 @@
     }
   });
 })();
+
+/* PWA release: isolated input control, 2026-12-26. */

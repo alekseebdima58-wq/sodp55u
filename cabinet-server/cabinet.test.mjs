@@ -1936,3 +1936,66 @@ test('PWA: после дальнего сдвига ленты день и об�
   assert.equal(await page.locator('#nmin').inputValue(),'15');
   assert.equal(await page.locator('#ncard').count(),1);
 });
+
+test('PWA: четыре режима контрольного опыта касаний, отчёт и отзыв доступа', {timeout: 90000}, async t => {
+  const app = staticApp(indexFile);
+  const url = await address(app) + '/';
+  const browser = await launchBrowser();
+  t.after(async () => { await browser.close(); await new Promise(done=>app.close(done)); });
+  const ctx=await browser.newContext({viewport:{width:402,height:874},deviceScaleFactor:3,hasTouch:true,serviceWorkers:'block'});
+  const marker='};\nwindow.__boot();';
+  const html=await readFile(join(indexFile,'index.html'),'utf8');
+  assert(html.includes(marker));
+  // Только в маршруте локального теста: не включаем owner-доступ в выпущенном приложении.
+  const source=html.replace(marker,'\nwindow.__controlFixture={ grant(){ adminStats={today:1,daily:[]};go("stats"); }, revoke(){adminStats=null;controlTest.revoke();phoneTest.revoke();go("settings");}, active:controlTest.active };\n'+marker);
+  await ctx.route('**/*', route=>{
+    const loc=route.request().url();
+    if(loc===url) return route.fulfill({status:200,contentType:'text/html',body:source});
+    if(loc.startsWith(url))return route.continue();
+    return route.abort();
+  });
+  const page=await ctx.newPage(),errors=[];
+  page.on('pageerror',e=>errors.push(String(e)));
+  await page.goto(url,{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>!!window.__controlFixture);
+  await page.waitForTimeout(1800);
+  if(await page.locator('.onb-skip').count()){await page.locator('.onb-skip').click();await page.waitForTimeout(550);}
+  assert.equal(await page.locator('[data-control-test]').count(),0);
+  await page.evaluate(()=>window.__controlFixture.grant());
+  await page.locator('[data-control-test]').waitFor();
+  await page.locator('[data-control-test]').click();
+  for(const mode of ['blank','static','gesture','live']){
+    await page.locator('[data-ct=mode]').selectOption(mode);
+    if(mode==='gesture'){
+      await page.locator('[data-ct=events]').selectOption('pointer');
+      await page.locator('[data-ct=scope]').selectOption('global');
+      await page.locator('[data-ct=nav]').selectOption('transform');
+    }
+    await page.locator('[data-ct=start]').click();
+    await page.waitForFunction(()=>document.getElementById('control-stop')?.textContent.includes('покой'));
+    await page.waitForTimeout(5400);
+    if(mode==='gesture'){
+      await page.frameLocator('#control-frame').locator('[data-dir="1"]').tap();
+      await page.waitForTimeout(350);
+      await page.frameLocator('#control-frame').locator('[data-dir="-1"]').tap();
+    } else await page.touchscreen.tap(200,350);
+    await page.waitForTimeout(250);
+    await page.locator('#control-stop').click();
+    await page.locator('#control-test').waitFor();
+    assert.match(await page.locator('#control-test textarea').inputValue(),/После 5 с · .*n=\d+/);
+    assert.equal(await page.locator('#control-frame').count(),0);
+    assert.equal(await page.evaluate(()=>window.__controlFixture.active()),false);
+  }
+  await page.locator('[data-ct=mode]').selectOption('blank');
+  await page.locator('[data-ct=start]').click();
+  await page.locator('#control-stop').click();
+  await page.locator('#control-test').waitFor();
+  assert.equal(await page.locator('#control-frame').count(),0);
+  await page.locator('[data-ct=start]').click();
+  await page.evaluate(()=>window.__controlFixture.revoke());
+  await page.locator('[data-control-test]').waitFor({state:'hidden'});
+  assert.equal(await page.locator('#control-frame').count(),0);
+  assert.equal(await page.locator('#control-test').count(),0);
+  assert.equal(await page.evaluate(()=>window.__controlFixture.active()),false);
+  assert.deepEqual(errors,[]);
+});

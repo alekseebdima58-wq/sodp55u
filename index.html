@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="f4b360c17552">
+<meta name="app-ver" content="289ac5b16267">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -71,7 +71,7 @@
 <!-- Шрифты лежат рядом (fonts/); если скачать их не удалось, fonts.css подтягивает Google Fonts -->
 <!-- не задерживает первый кадр: правила шрифтов подключаются, как только загрузятся (текст и так рисуется с подменой) -->
 <link rel="preload" href="cabinet.css" as="style">
-<link rel="preload" href="cabinet.js?v=f4b360c17552" as="script" integrity="sha256-9LNgwXVSpzGZjlXaX1+3gTKWwYaCGN/VWfFw/B2bQAY=">
+<link rel="preload" href="cabinet.js?v=289ac5b16267" as="script" integrity="sha256-KJrFsWJnbMKHa1cohj0L2fcI6MQTYW7xFt3j6hBaPEc=">
 <link rel="stylesheet" href="fonts/fonts.css" media="print" onload="this.media='all'" onerror="this.media='all'">
 <noscript><link rel="stylesheet" href="fonts/fonts.css"></noscript>
 <script>
@@ -2046,6 +2046,21 @@ html.d3[data-lv="static"] .hero .hglow, html.d3[data-lv="static"] .hero .hstreak
 </style>
 <link rel="stylesheet" href="cabinet.css">
 <style>
+#control-frame{position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2147483645;background:#101a2b}
+#control-stop{position:fixed;z-index:2147483646;top:calc(max(env(safe-area-inset-top),var(--safe-top,0px)) + 4px);left:50%;transform:translateX(-50%);border:1px solid #fff4;background:#9c193d;color:white;border-radius:24px;padding:10px 16px;font:600 14px system-ui;white-space:nowrap}
+#control-test{margin:auto;padding:20px;box-sizing:border-box;width:min(92vw,410px);max-height:84dvh;overflow:auto;overscroll-behavior:contain;color:#eff4ff;background:#121d30;border:1px solid #ffffff24;border-radius:24px;font:15px/1.35 system-ui}
+#control-test::backdrop{background:#020811aa}
+#control-test h2{margin:0;font:700 21px system-ui}
+#control-test p{margin:10px 0;color:#c7d3e6}
+#control-test label{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px}
+#control-test select{max-width:60%;font:16px system-ui;background:#243553;color:white;padding:7px;border-radius:9px}
+#control-test input{appearance:auto;width:20px;height:20px;accent-color:#338aff}
+#control-test fieldset{margin:10px 0;border:1px solid #ffffff24;border-radius:12px;padding:8px}
+#control-test button{width:100%;margin-top:7px;padding:12px;border-radius:14px;color:#eaf2ff;background:#243553;font:600 16px system-ui}
+#control-test [hidden]{display:none}
+#control-test [data-ct=start],#control-test [data-ct=copy]{background:#1563ce;color:white}
+#control-test textarea{width:100%;box-sizing:border-box;margin-top:12px;padding:10px;height:150px;background:#071121;color:white;font:16px/1.25 monospace;border:0;border-radius:12px;user-select:text;-webkit-user-select:text}
+#control-test [role=status]{color:#9bead6}
 #phone-stop{position:fixed;z-index:2147483646;top:calc(max(env(safe-area-inset-top),var(--safe-top,0px)) + var(--top-gap,0px) + 4px);left:50%;transform:translateX(-50%);border:1px solid #fff4;background:#9c193d;color:white;border-radius:24px;padding:10px 16px;font:600 14px system-ui;font-variant-numeric:tabular-nums}
 #phone-test{margin:auto;padding:20px;box-sizing:border-box;width:min(92vw,410px);max-height:84dvh;overflow:auto;overscroll-behavior:contain;color:#eff4ff;background:#121d30;border:1px solid #ffffff24;border-radius:24px;text-align:left;font:15px/1.35 system-ui}
 #phone-test::backdrop{background:#020811aa}
@@ -2112,7 +2127,7 @@ html.d3[data-lv="static"] .hero .hglow, html.d3[data-lv="static"] .hero .hstreak
   </div>
 </nav>
 
-<script src="cabinet.js?v=f4b360c17552" integrity="sha256-9LNgwXVSpzGZjlXaX1+3gTKWwYaCGN/VWfFw/B2bQAY="></script>
+<script src="cabinet.js?v=289ac5b16267" integrity="sha256-KJrFsWJnbMKHa1cohj0L2fcI6MQTYW7xFt3j6hBaPEc="></script>
 <script>
 window.__appStart = () => {
   "use strict";
@@ -4887,7 +4902,10 @@ window.__appStart = () => {
     html += `<div class="list" style="margin-top:10px"><button type="button" class="item" data-phone-test aria-haspopup="dialog">
         <span class="sic sic-blue" aria-hidden="true">${svg('<path d="M3 18a10 10 0 1 1 18 0M12 14l5-6"/><circle cx="12" cy="14" r="1.5"/>', 18)}</span>
         <span class="body"><span class="nm">Проверка плавности</span><span class="sub wrap">Замер на 60 секунд и отчёт</span></span>
-        <span class="chev" aria-hidden="true">${I.chev}</span></button></div>` + perfHTML();
+        <span class="chev" aria-hidden="true">${I.chev}</span></button>
+        <button type="button" class="item" data-control-test aria-haspopup="dialog">
+        <span class="sic sic-blue" aria-hidden="true">${svg('<path d="M3 18a10 10 0 1 1 18 0M12 14l5-6"/><circle cx="12" cy="14" r="1.5"/>',18)}</span>
+        <span class="body"><span class="nm">Контроль касаний</span><span class="sub wrap">4 режима · 20 секунд каждый</span></span><span class="chev" aria-hidden="true">${I.chev}</span></button></div>` + perfHTML();
     const n = (v) => +v || 0;
     const dev = (k) => plural(k, "устройство", "устройства", "устройств");
     const daily = (x.daily || []).slice(-statsRange);
@@ -5624,6 +5642,7 @@ window.__appStart = () => {
       adminStats=null;
       store.set("isAdmin","0");
       phoneTest.revoke();
+      controlTest.revoke();
       if (view === "stats") go("settings");
     }
     clearTimeout(saveTimer);
@@ -7088,7 +7107,7 @@ window.__appStart = () => {
   let awayFromTop = window.scrollY > 0;
   let fingerTarget = null;
   function endScreenTouch(e) {
-    if (e.touches?.length) return;
+    if (e.touches?.length || !fingerTarget) return;
     fingerTarget = null;
     noteMotion();
   }
@@ -9731,7 +9750,7 @@ window.__appStart = () => {
   let tickTimer = 0;
   function tickWhenQuiet() {
     clearTimeout(tickTimer);
-    if (document.hidden) return;
+    if (document.hidden || controlTest.isolated()) return;
     if (motionActive()) { tickTimer = setTimeout(tickWhenQuiet, 160); return; }
     backgroundWork("обновление времени", tick);
   }
@@ -10613,7 +10632,7 @@ window.__appStart = () => {
       }
     }
     function start() {
-      if (!adminStats || run) return;
+      if (!adminStats || run || controlTest.active()) return;
       panel.close();
       badge=document.createElement("button");
       badge.id="phone-stop";
@@ -10873,7 +10892,7 @@ window.__appStart = () => {
       else openPanel();
     }
     function openPanel() {
-      if (!adminStats || run || panel?.open) return;
+      if (!adminStats || run || panel?.open || controlTest.active()) return;
       pending=false;
       if (!panel) {
         panel=document.createElement("dialog");
@@ -10964,7 +10983,275 @@ window.__appStart = () => {
       }
       r.touchPending.push({label,now});
     }
-    return {note,settled,beginTouch,revoke};
+    return {note,settled,beginTouch,revoke,active:()=>!!run};
+  })();
+  // Контрольный опыт: изолируем обработчики приложения, не меняя обычный интерфейс.
+  // Все результаты локальны, без пользовательских данных, и не являются FPS дисплея.
+  const controlTest = (() => {
+    const build = document.querySelector('meta[name="app-ver"]').content;
+    const key = "sodp.control.v1."+build;
+    const modes = {blank:"Пустой экран",static:"Статичный макет расписания",gesture:"Макет с обработчиками",live:"Реальное приложение"};
+    let panel, run, reports = [], pending = false;
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(key) || "[]");
+      if (Array.isArray(saved)) reports = saved.filter(x=>typeof x==="string").slice(-16);
+    } catch {}
+    const round = x=>Math.round(x*10)/10;
+    function stats(a, frames=false) {
+      if (!a.length) return "нет данных";
+      const s=a.slice().sort((x,y)=>x-y), n=s.length;
+      return (frames?round(1000/(a.reduce((x,y)=>x+y,0)/n))+" Гц rAF · ":"")+
+        "n="+n+" · медиана "+round(s[Math.floor((n-1)/2)])+" · p95 "+round(s[Math.ceil(n*.95)-1])+
+        " · макс. "+round(s[n-1])+" мс"+(frames?" · >25 мс "+s.filter(v=>v>25).length+"/"+n:"");
+    }
+    function resultText() {
+      return "СОДП-55у · контроль касаний · "+build+"\n"+
+        "Интервалы rAF, не физическая частота дисплея. Изолированный макет не содержит обработчиков приложения, но делит ресурсы с открытой PWA.\n"+
+        "Сравнивайте одинаковые условия, число касаний и действия; совпадения не доказывают причину.\n\n"+reports.join("\n\n");
+    }
+    function open() {
+      if (!adminStats || run || phoneTest.active() || panel?.open) return;
+      pending=false;
+      if (!panel) {
+        panel=document.createElement("dialog");
+        panel.id="control-test";
+        panel.className="control-panel";
+        panel.setAttribute("aria-labelledby","control-test-title");
+        panel.innerHTML=`<h2 id="control-test-title">Контроль касаний</h2>
+          <p>Каждый опыт 20 секунд. Сначала 5 секунд не касайся экрана, затем раз в секунду нажимай в одном месте, пока не закончится запись. Повтори все четыре режима. Для отдельной проверки свайпов и кнопок выбери макет с обработчиками и повтори одинаковые движения.</p>
+          <label>Экран <select data-ct="mode">${Object.entries(modes).map(([v,s])=>`<option value="${v}">${s}</option>`).join("")}</select></label>
+          <fieldset data-ct="variants"><legend>Параметры только изолированного макета</legend>
+          <label>Обработчики макета <select data-ct="events"><option value="touch">Touch Events</option><option value="pointer">Pointer Events</option></select></label>
+          <label>Область обработчиков <select data-ct="scope"><option value="local">Лента</option><option value="global">Документ</option></select></label>
+          <label>touch-action <select data-ct="action"><option value="manipulation">manipulation</option><option value="auto">auto</option><option value="pan-x pan-y">pan-x pan-y</option></select></label>
+          <label><input data-ct="press" type="checkbox" checked> Отклик :active</label>
+          <label><input data-ct="contain" type="checkbox"> CSS contain (layout paint)</label>
+          <label><input data-ct="layer" type="checkbox"> Подсказка слоя (will-change)</label>
+          <label>Переход кнопкой <select data-ct="nav"><option value="smooth">Нативный smooth scroll</option><option value="instant">Мгновенный (контроль)</option><option value="transform">WAAPI transform (макет)</option></select></label></fieldset>
+          <label><input data-ct="light" type="checkbox"> Только rAF, без наблюдателей ввода</label>
+          <p>В реальном приложении настройки эффектов не меняются. «Только rAF» нужен для оценки накладных расходов измерения; касания в таком опыте не подсчитываются.</p>
+          <button data-ct="start">Начать 20 с</button>
+          <textarea readonly aria-label="Отчёт контрольного теста"></textarea>
+          <button data-ct="copy">Скопировать всё</button><button data-ct="clear">Удалить отчёты</button>
+          <div role="status"></div><button data-ct="close">Закрыть</button>`;
+        document.body.append(panel);
+        panel.onchange=sync;
+        panel.onclick=async e=>{
+          const a=e.target.dataset.ct;
+          if (!adminStats) return;
+          if (a==="start") start();
+          else if(a==="close") panel.close();
+          else if(a==="clear") {reports=[]; save(); refresh();}
+          else if(a==="copy") {
+            const ta=panel.querySelector("textarea");
+            try {await navigator.clipboard.writeText(ta.value);panel.querySelector("[role=status]").textContent="Скопировано";}
+            catch {ta.focus();ta.select();ta.setSelectionRange(0,ta.value.length);panel.querySelector("[role=status]").textContent="Скопируй выделенный текст.";}
+          }
+        };
+      }
+      sync(); refresh(); panel.showModal(); panel.scrollTop=0;
+    }
+    function sync(){
+      const mode=panel.querySelector('[data-ct=mode]').value;
+      const fs=panel.querySelector('[data-ct=variants]');
+      fs.hidden=mode==="live"||mode==="blank";
+      for(const k of ["events","scope","nav"]) panel.querySelector('[data-ct='+k+']').disabled=mode!=="gesture";
+    }
+    function refresh(){
+      panel.querySelector("textarea").value=reports.length?resultText():"";
+      panel.querySelector("textarea").hidden=!reports.length;
+      for(const k of ["copy","clear"]) panel.querySelector('[data-ct='+k+']').hidden=!reports.length;
+      panel.querySelector("[role=status]").textContent="";
+    }
+    function save(){try{sessionStorage.setItem(key,JSON.stringify(reports.slice(-16)));}catch{}}
+    function options(){
+      const val=k=>panel.querySelector('[data-ct='+k+']').value;
+      const chk=k=>panel.querySelector('[data-ct='+k+']').checked;
+      return {mode:val("mode"),events:val("events"),scope:val("scope"),action:val("action"),
+        press:chk("press"),contain:chk("contain"),layer:chk("layer"),nav:val("nav"),light:chk("light")};
+    }
+    function markup(o){
+      const blank=o.mode==="blank";
+      const card=i=>`<article><b>${String(i+8).padStart(2,"0")}:30</b><button type="button" class="card">Учебная пара ${i+1}<small>Аудитория · Преподаватель</small></button></article>`;
+      const days=Array.from({length:3},(_,n)=>`<section class="day-page"><p>День ${n+1}</p>${[0,1,2,3].map(card).join("")}</section>`).join("");
+      return `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+        *{box-sizing:border-box;touch-action:${blank?"manipulation":o.action};-webkit-tap-highlight-color:transparent}
+        html,body{height:100%;margin:0;background:#101a2b;color:#eff4ff;font:16px system-ui;overflow:hidden}
+        main{height:100%;padding:70px 16px 16px;background:radial-gradient(ellipse at 70% 8%,#32568a,#101a2b 70%);display:flex;flex-direction:column;gap:12px}
+        h1{margin:0;font:700 29px system-ui}p{margin:6px 0}
+        button{font:600 16px system-ui;color:inherit;background:#243553;border:1px solid #ffffff24;border-radius:15px;padding:13px;transition:transform .12s}
+        .week{display:flex;gap:8px;align-items:center;justify-content:space-between}
+        .week button{min-width:52px}
+        .pager{display:flex;overflow:auto;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:none;flex:1}
+        .pager::-webkit-scrollbar{display:none}
+        .day-page{flex:0 0 100%;min-width:0;scroll-snap-align:start;scroll-snap-stop:always;padding:4px 2px;overflow:auto}
+        article{display:flex;align-items:center;gap:8px;margin:9px 0}.card{width:100%;text-align:left;background:#ffffff13;box-shadow:0 4px 12px #0003}
+        small{display:block;font:13px system-ui;color:#b9c9de;margin-top:8px}
+        ${o.press&&!blank?"button:active{transform:scale(.97)}":""}
+        ${o.contain&&!blank?".day-page{contain:layout paint}":""}
+        ${o.layer&&!blank?".card{will-change:transform}":""}
+        </style><body>${blank?"":`<main><h1>Расписание</h1><div class="week"><button data-dir="-1" aria-label="Назад">‹</button><b>Учебная неделя</b><button data-dir="1" aria-label="Вперёд">›</button></div><div class="pager">${days}</div></main>`}</body></html>`;
+    }
+    function start(){
+      if(run||!adminStats||phoneTest.active())return;
+      const o=options();
+      panel.close();
+      const r=run={o,originView:view,originY:window.scrollY,intervals:[],touches:[],pending:[],cleanup:[],
+        last:null,scrolls:0,settles:[],handler:[],paintStart:[],buttonLatency:[],scrollAt:0,first:false};
+      PERF.pause();
+      const stop=r.stop=document.createElement("button");
+      stop.id="control-stop";stop.textContent="Стоп · подготовка";stop.onclick=()=>finish("Остановлено вручную");
+      document.body.append(stop);
+      r.prepare=setTimeout(()=>finish("Не удалось подготовить экран"),5000);
+      if(o.mode==="live"){
+        go("schedule",null,true);
+        r.warm=setTimeout(()=>begin(r,window,document),1000);
+      }else{
+        const frame=r.iframe=document.createElement("iframe");
+        frame.id="control-frame";frame.title="Изолированный контрольный экран";
+        frame.onload=()=>{
+          if(run!==r||!frame.contentDocument||!frame.contentWindow)return;
+          frame.onload=null;
+          const doc=frame.contentDocument, w=frame.contentWindow;
+          if(o.mode==="gesture") bindMock(r,doc,w);
+          r.warm=setTimeout(()=>begin(r,w,doc),400);
+        };
+        frame.srcdoc=markup(o);
+        document.body.append(frame);
+      }
+    }
+    function listen(r,target,type,fn,opts){
+      target.addEventListener(type,fn,opts);
+      r.cleanup.push(()=>target.removeEventListener(type,fn,opts));
+    }
+    function bindMock(r,doc,w){
+      const o=r.o, pg=doc.querySelector(".pager"), target=o.scope==="global"?doc:pg;
+      let active=false, lastNav=0, slide=null;
+      const event=o.events==="pointer"?"pointer":"touch";
+      function down(e){const t=w.performance.now();slide?.cancel();slide=null;active=event==="pointer"?e.isPrimary!==false:e.touches.length===1;
+        if(!o.light)r.handler.push(w.performance.now()-t);}
+      function move(){if(!active)return;const t=w.performance.now();if(!o.light)r.handler.push(w.performance.now()-t);}
+      function up(){active=false;}
+      listen(r,target,event+(event==="pointer"?"down":"start"),down,{passive:true});
+      listen(r,target,event+"move",move,{passive:true});
+      for(const a of event==="pointer"?["pointerup","pointercancel"]:["touchend","touchcancel"])
+        listen(r,doc,a,up,{passive:true});
+      listen(r,doc,"click",e=>{
+        const dir=e.target.closest("[data-dir]")?.dataset.dir;
+        if(!dir)return;
+        const t=w.performance.now();
+        const x=pg.clientWidth, dest=Math.max(0,Math.min(2,Math.round(pg.scrollLeft/x)+Number(dir)));
+        const before=pg.scrollLeft;
+        lastNav=dest*x!==before?t:0;
+        slide?.cancel(); {
+          if(o.nav!=="transform"||!pg.animate||dest*x===before){
+            pg.scrollTo({left:dest*x,behavior:o.nav==="smooth"?"smooth":"auto"});
+          } else {
+          pg.scrollTo({left:dest*x,behavior:"instant"});
+          const page=pg.children[dest];
+          slide=page.animate([{transform:"translateX("+(dest*x-before)+"px)"},{transform:"translateX(0)"}],
+            {duration:300,easing:"cubic-bezier(.26,.08,.28,1)"});
+          }
+        }
+        if(!o.light)w.requestAnimationFrame(()=>{if(run===r&&r.first)r.buttonLatency.push(w.performance.now()-t);});
+        if(r.first&&!o.light)r.handler.push(w.performance.now()-t);
+      },{passive:true});
+      if(!o.light)listen(r,pg,"scroll",()=>{
+        if(!r.first)return;
+        const t=w.performance.now();
+        r.scrolls++;r.scrollAt=t;
+        if(lastNav){if(t-lastNav<1000)r.paintStart.push(t-lastNav);lastNav=0;}
+      },{passive:true});
+      if(!o.light)listen(r,pg,"scrollend",()=>{if(r.first&&r.scrollAt){r.settles.push(w.performance.now()-r.scrollAt);r.scrollAt=0;}},{passive:true});
+    }
+    function begin(r,w,doc){
+      if(run!==r||!adminStats||document.hidden){if(run===r)finish("Замер прерван");return;}
+      clearTimeout(r.prepare);
+      r.w=w;r.doc=doc;r.start=w.performance.now();r.first=true;r.handler=[];
+      r.stop.textContent="Стоп · первые 5 сек покой";
+      const capture=e=>{
+        if(!r.first||!e.isTrusted||r.stop.contains(e.target))return;
+        if(e.type==="touchstart"&&e.touches.length!==1)return;
+        if(e.type==="pointerdown"&&(!e.isPrimary||e.pointerType==="touch"))return;
+        const now=w.performance.now(), stamp=e.timeStamp;
+        const t=stamp>0&&now>=stamp&&now-stamp<60000?stamp:null;
+        const record={at:now,stamp:t,type:e.type,next:null};
+        r.touches.push(record);r.pending.push(record);
+      };
+      if(!r.o.light){
+        for(const t of ["touchstart","pointerdown"])listen(r,doc,t,capture,{capture:true,passive:true});
+      }
+      // Одинаковый rAF-сборщик во всех режимах, без обновления DOM на кадр.
+      function frame(t){
+        if(run!==r)return;
+        const now=w.performance.now();
+        if(r.last!==null&&t>r.last)r.intervals.push({begin:r.last,end:t,ms:t-r.last});
+        r.last=t;
+        for(const p of r.pending)p.next=now;
+        r.pending.length=0;
+        r.raf=w.requestAnimationFrame(frame);
+      }
+      r.raf=w.requestAnimationFrame(frame);
+      r.phase=setTimeout(()=>{if(run===r)r.stop.textContent="Стоп · касайся экрана";},5000);
+      r.timer=setTimeout(()=>finish("20 секунд"),20000);
+    }
+    function finish(reason, silent=false){
+      const r=run;if(!r)return;
+      run=null;
+      for(const t of [r.prepare,r.warm,r.phase,r.timer])clearTimeout(t);
+      if(r.raf)r.w.cancelAnimationFrame(r.raf);
+      for(const f of r.cleanup)f();
+      r.iframe?.remove();r.stop?.remove();
+      if(r.first&&!silent&&adminStats){
+        const o=r.o, end=r.w===window?performance.now():r.intervals.at(-1)?.end??r.start;
+        const idle=r.intervals.filter(x=>x.end<r.start+4800).map(x=>x.ms);
+        const motion=r.intervals.filter(x=>x.begin>r.start+5200);
+        const taps=r.touches.filter(t=>t.at>=r.start+5200);
+        const crossing=[], nearby=[];
+        for(const f of motion){
+          if(taps.some(t=>(t.stamp??t.at)<f.end&&t.at>=f.begin))crossing.push(f.ms);
+          else if(!taps.some(t=>Math.abs(t.at-f.end)<150))nearby.push(f.ms);
+        }
+        const label=o.mode==="blank"||o.mode==="live"?"": "\nПараметры макета · touch-action "+o.action+" · :active "+o.press+" · contain "+o.contain+" · will-change "+o.layer+
+          (o.mode==="gesture"?" · "+o.events+" · "+o.scope+" · кнопки "+o.nav:"");
+        reports.push(modes[o.mode]+" · "+reason+" · "+round(Math.max(0,end-r.start)/1000)+" с · "+(o.light?"только rAF":"rAF + ввод")+label+
+          "\nПокой (первые 5 с, без перехода) · "+stats(idle,true)+"\nПосле 5 с · "+stats(motion.map(x=>x.ms),true)+
+          (o.light?"":"\nНачал касаний/нажатий · "+taps.length+" (в покое "+r.touches.filter(t=>t.at<r.start+4800).length+")"+
+          "\nМетка события → обработчик · "+stats(taps.filter(t=>t.stamp!==null).map(t=>t.at-t.stamp))+
+          "\nОбработчик → следующий вызов rAF · "+stats(taps.filter(t=>t.next!==null).map(t=>t.next-t.at))+
+          "\nИнтервалы, пересекающие приход ввода · "+stats(crossing,true)+"\nВне окна ±150 мс от обработчика · "+stats(nearby,true))+
+          (o.mode==="gesture"&&!o.light?"\nОбработчики макета · "+stats(r.handler)+"\nКнопка → следующий вызов rAF · "+stats(r.buttonLatency)+
+          "\nКнопка → первый scroll · "+stats(r.paintStart)+"\nПоследний scroll → scrollend · "+stats(r.settles)+" · событий scroll "+r.scrolls:"")+
+          (o.light||taps.length>=8?"":"\nМало касаний: повтори для сравнения."));
+        reports=reports.slice(-16);save();
+      }
+      if(silent||!adminStats)return;
+      if(document.hidden||reason==="Уход со страницы"){pending=true;return;}
+      if(oLive(r) && view!=="stats"){
+        if(stack[stack.length-1]?.view==="stats")goBack();
+        else {go("settings");go("stats",null,true);}
+      }
+      open();
+    }
+    function oLive(r){return r.o.mode==="live";}
+    app.addEventListener("click",e=>{
+      if(!adminStats||view!=="stats"||!e.target.closest("[data-control-test]"))return;
+      if(run||phoneTest.active()){toast("Сначала останови текущий замер.");return;}
+      open();
+    });
+    document.addEventListener("visibilitychange",()=>{
+      if(document.hidden)finish("Приложение свёрнуто");
+      else if(pending&&!run){
+        if(view!=="stats"){
+          if(stack[stack.length-1]?.view==="stats")goBack();
+          else {go("settings");go("stats",null,true);}
+        }
+        open();
+      }
+    });
+    window.addEventListener("pagehide",()=>finish("Уход со страницы"));
+    function revoke(){finish("Доступ отозван",true);pending=false;reports=[];panel?.close();panel?.remove();panel=null;try{sessionStorage.removeItem(key);}catch{}}
+    return {active:()=>!!run,isolated:()=>!!run&&run.o.mode!=="live",revoke};
   })();
   const PERF = (() => {
     const KEY = "perf3";
@@ -11007,7 +11294,7 @@ window.__appStart = () => {
     const scr = () => (typeof view === "string" ? view : "?");
     function act(label, now = performance.now()) {
       if (swipeTrace) { phoneTest.note(label, now); return; }
-      if (document.hidden || !window.requestAnimationFrame) return;
+      if (document.hidden || !window.requestAnimationFrame || controlTest.active()) return;
       if (cur && now - (lastTs ?? cur.t0) >= FRAME_PAUSE_MS) framePause();
       until = Math.max(until, now + 450);
       if (cur && RANK.indexOf(label) > RANK.indexOf(cur.label)) cur.label = label;
