@@ -1337,15 +1337,16 @@
   // Поступившие оценки сохраняем сразу. Обновление уже открытого экрана ждёт паузы в жесте.
   function drawWhenIdle() {
     homeDirty = true;
-    if (!root?.isConnected) return;
-    if (document.hidden) return;
-    if (!app().interacting?.() && !root.querySelector("[data-folding]")) {
+    // Несколько ответов во время прокрутки объединяем в одно обновление.
+    clearTimeout(pendingDraw);
+    pendingDraw = 0;
+    if (!root?.isConnected || document.hidden) return;
+    if (!app().interacting?.() && !root.querySelector("[data-folding]") && !app().deferSlice?.()) {
       const measure = app().backgroundWork;
       if (measure) measure("обновление кабинета", draw);
       else draw();
       return;
     }
-    clearTimeout(pendingDraw);
     // Сразу ждём известный остаток паузы после прокрутки, затем снова проверяем жест.
     pendingDraw = setTimeout(drawWhenIdle, Math.max(120, app().quietDelay?.() || 0));
   }

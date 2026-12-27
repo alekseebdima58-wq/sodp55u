@@ -1,8 +1,8 @@
 // Service worker расписания: приложение открывается с главного экрана даже без сети.
 // HTML и файлы кабинета меняются вместе при установке сборки. Значки и шрифты
 // берём из кэша. Офлайн-копией расписания (data/*.json) управляет сама страница.
-const CACHE = "shell-v127-fd5dbf4e61c3";
-const cabinetHash = "fd5dbf4e61c33e25e74f425750731ea038a209ff7942a555b13177715333a4ae";
+const CACHE = "shell-v128-510ecd21693e";
+const cabinetHash = "510ecd21693e7d8880dd1e01837f013cd373093915bccd6475908b9049ca922f";
 async function checkCabinet(response) {
   if (!response.ok || response.redirected || response.status === 206) throw new Error("Кабинет недоступен");
   const buffer = await response.clone().arrayBuffer();

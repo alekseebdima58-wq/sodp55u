@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="fd5dbf4e61c3">
+<meta name="app-ver" content="510ecd21693e">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -71,7 +71,7 @@
 <!-- Шрифты лежат рядом (fonts/); если скачать их не удалось, fonts.css подтягивает Google Fonts -->
 <!-- не задерживает первый кадр: правила шрифтов подключаются, как только загрузятся (текст и так рисуется с подменой) -->
 <link rel="preload" href="cabinet.css" as="style">
-<link rel="preload" href="cabinet.js?v=fd5dbf4e61c3" as="script" integrity="sha256-/V2/TmHDPiXnT0JXUHMeoDiiCf95QqVVsTF3cVMzpK4=">
+<link rel="preload" href="cabinet.js?v=510ecd21693e" as="script" integrity="sha256-UQ7NIWk+fYiA3R4Bg38BPNNzCTkVvM1kdZCLkEnKki8=">
 <link rel="stylesheet" href="fonts/fonts.css" media="print" onload="this.media='all'" onerror="this.media='all'">
 <noscript><link rel="stylesheet" href="fonts/fonts.css"></noscript>
 <script>
@@ -2132,7 +2132,7 @@ html.d3[data-lv="static"] .hero .hglow, html.d3[data-lv="static"] .hero .hstreak
   </div>
 </nav>
 
-<script src="cabinet.js?v=fd5dbf4e61c3" integrity="sha256-/V2/TmHDPiXnT0JXUHMeoDiiCf95QqVVsTF3cVMzpK4="></script>
+<script src="cabinet.js?v=510ecd21693e" integrity="sha256-UQ7NIWk+fYiA3R4Bg38BPNNzCTkVvM1kdZCLkEnKki8="></script>
 <script>
 window.__appStart = () => {
   "use strict";
@@ -2174,7 +2174,19 @@ window.__appStart = () => {
     if (!uiFrame) uiFrame = requestAnimationFrame(flushFrame);
   }
   // Активный счётчик уже получает все интервалы. Не запускаем второй цикл rAF.
+  const frame120 = 1000 / 120;
+  let fastFrames = 0, lastSlice = -Infinity;
+  // Разносим необязательные задачи. Не создаём постоянный цикл rAF.
+  function deferSlice() {
+    const now = performance.now();
+    if (now - lastSlice < frame120 || navigator.scheduling?.isInputPending?.()) return true;
+    lastSlice = now;
+    return false;
+  }
   function observeGap(stamp, gap) {
+    fastFrames = Math.max(0, Math.min(20, fastFrames + (gap > 0 && gap < 12 ? 1 : -2)));
+    if (fastFrames >= 6 && gap > 2 * frame120 + 1)
+      calmAfter = Math.max(calmAfter, stamp + 180);
     if (gap <= 0 || gap >= 120) { misses = 0; return; }
     misses = Math.max(0, Math.min(6, misses + (gap > 25 ? 2 : -1)));
     if (misses >= 3 || gap >= 40) calmAfter = stamp + 650;
@@ -2253,7 +2265,8 @@ window.__appStart = () => {
     lastMarkup = html;
     countRestore(saved?.html === html, saved ? "разметка изменилась" : null);
     if (saved && saved.html === html) {
-      app.replaceChildren(...saved.nodes);
+      if (saved.fragment) app.replaceChildren(saved.fragment);
+      else app.replaceChildren(...saved.nodes);
     } else app.innerHTML = html;
   }
   function restoreSchedule(data, p) {
@@ -2560,19 +2573,19 @@ window.__appStart = () => {
       const t = e.touches[0];
       sx = t.clientX; sy = t.clientY;
       // Большинство касаний внутри списка полностью обслуживает браузер.
-      let p;
+      let p, prevent = false;
       for (const g of list) {
         if (g.hit && !g.hit(sx)) continue;
         p ||= { x: sx, y: sy, target: e.target, e };
         let st = null;
         try { st = g.start(p); } catch (err) { st = null; }
-        if (st) live.push({ g, st, cx: sx, cy: sy });
+        if (st) { live.push({ g, st, cx: sx, cy: sy }); prevent ||= g.prevent !== false; }
       }
       if (!live.length) return;
       firstStamp = e.timeStamp > 0 && Math.abs(now-e.timeStamp) < 1000 ? e.timeStamp : now;
       last = null;
       // Единственный пассивный кандидат — обновление потягиванием.
-      if (live.some(c => c.g.prevent !== false)) bindTarget(e.target);
+      if (prevent) bindTarget(e.target);
     }
     function onMove(e) {
       if (!live.length) return;
@@ -3738,7 +3751,9 @@ window.__appStart = () => {
         fadingSnapshot = disposeFadingSnapshot = null;
         noteMotion();
       }
-      layer.firstChild?.remove(); layer.remove();
+      // Снимаем всё поддерево за одну операцию. Для повторного свайпа
+      // снимок остаётся внутри отключённой оболочки записи стека.
+      layer.remove();
       releaseScreenPromotion();
     };
     const session = timing;
@@ -3813,6 +3828,7 @@ window.__appStart = () => {
       spareLayers = null;
     }
     const {under, dim} = entry.layers;
+    if (entry.view === "teachers") under.style.contain = "layout paint";
     under.style.transform = dim.style.opacity = "";
     if (entry.y > 0 && !entry.offsetSnapshot &&
         ["cabinet","stats","teachers","settings","notif"].includes(entry.view)) {
@@ -3821,7 +3837,7 @@ window.__appStart = () => {
       entry.snap.style.top = -entry.y + "px";
       entry.offsetSnapshot = true;
     }
-    under.appendChild(entry.snap);
+    if (entry.snap.parentNode !== under) under.appendChild(entry.snap);
     return entry.layers;
   }
   function createSnapshotLayers() {
@@ -3833,6 +3849,38 @@ window.__appStart = () => {
     dim.className = "under-dim";
     return {under, dim};
   }
+  // У списка нет движущегося света. Держим одну отключённую копию,
+  // только пока DOM, положение и размер области просмотра совпадают.
+  let listPreview = null;
+  function forgetPreview() {
+    listPreview?.observer.disconnect();
+    listPreview = null;
+  }
+  function prepareListPreview(token) {
+    if (listPreview || token !== renderToken || view !== "teachers" || navRM() ||
+        !window.MutationObserver || document.fonts?.status === "loading" ||
+        app.querySelector(".hglow,.hstreak,video") || document.activeElement?.id === "q") return;
+    const y = scrollY, snap = snapshotBody();
+    if (!snap) return;
+    const entry = {view, y, snap};
+    snapshotLayers(entry);
+    const observer = new MutationObserver(forgetPreview);
+    observer.observe(app,{childList:true, subtree:true, attributes:true, characterData:true});
+    listPreview = {entry, token, observer, width:innerWidth, height:innerHeight};
+  }
+  function takePreview(y) {
+    const p = listPreview;
+    if (!p) return null;
+    const valid = p.token === renderToken && view === "teachers" && p.entry.y === y &&
+      p.width === innerWidth && p.height === innerHeight && !p.observer.takeRecords().length &&
+      document.activeElement?.id !== "q" && !tabFade && !query;
+    forgetPreview();
+    if (!valid) return null;
+    if (timing && swipeTrace) swipeTrace.previewHits++;
+    return p.entry;
+  }
+  window.addEventListener("resize", forgetPreview, {passive:true});
+  document.fonts?.addEventListener?.("loading", forgetPreview);
   function navLayers(entry, initial) {
     dropFadingSnapshot();
     perfAct("переход");
@@ -3862,7 +3910,8 @@ window.__appStart = () => {
       delete screen.__entryOpacity;
     }
     const clear = (returning = false) => {
-      if (returning) handoffScreen();
+      // Оставляем слой экрана до следующего кадра и при движении вперёд.
+      handoffScreen();
       ROOT.classList.remove("swiping", "nav-anim");
       app.style.transform = appBg.style.transform = app.style.opacity = appBg.style.opacity = "";
       releaseSnapshot(under, returning); dim.remove();
@@ -3933,11 +3982,16 @@ window.__appStart = () => {
     cancelReturnPrep();
     // Снимок нужен для движения, а живые узлы — для возврата после него.
     const originY = window.scrollY;
-    const entry = push ? { view, target, y: originY, snap: snapshot() } : null;
-    if (anim && entry.snap) snapshotLayers(entry);
+    const preview = anim && takePreview(originY);
+    const entry = push ? { view, target, y: originY, snap: preview?.snap || snapshot(), layers:preview?.layers,
+      offsetSnapshot:preview?.offsetSnapshot } : null;
+    if (anim && entry.snap && !entry.layers) snapshotLayers(entry);
     tabFade?.cancel();
     tabFade = null;
     saveTab(originY);
+    // Сброс до изменения классов и подключения слоёв не требует
+    // раскладки только что вставленного снимка. Всё в одной задаче.
+    if (anim && entry.snap && originY) scrollWindow(0);
     const atTop = !push && originY === 0;
     if (push) stack.push(entry);
     else stack = [];
@@ -3983,9 +4037,7 @@ window.__appStart = () => {
     // Готовую разметку показываем сразу. Медленная сеть не задерживает начало движения.
     navBusy = true;
     const L = navLayers(entry, 1);
-    // Подложка уже стоит на прежней позиции. Сбрасываем прокрутку до
-    // вставки нового содержимого, чтобы его шапка сразу измерялась при y=0.
-    if (entry.y) scrollWindow(0);
+
     let r;
     try { r = render(); }
     catch (error) { L.clear(); endNavigation(); throw error; }
@@ -4034,20 +4086,28 @@ window.__appStart = () => {
   function scheduleReturnPrep() {
     cancelReturnPrep();
     const prev = stack[stack.length - 1];
-    if (prev?.view !== "cabinet" || prev.target !== "cab") return;
+    if (prev?.view !== "teachers" && (prev?.view !== "cabinet" || prev.target !== "cab")) return;
     let attempts = 0;
     const run = () => {
       returnPrepTimer = 0;
       if (document.hidden || stack[stack.length - 1] !== prev) return;
-      if (motionActive() || busyFrames()) {
+      if (motionActive(200) || busyFrames() || deferSlice()) {
         if (++attempts < 12) returnPrepTimer = setTimeout(run, 250);
         return;
       }
       backgroundWork("подготовка возврата", prepareBack, prev);
     };
-    returnPrepTimer = setTimeout(run, 500);
+    returnPrepTimer = setTimeout(run, 220);
   }
   function prepareBack(prev) {
+    if (prev?.view === "teachers") {
+      const saved = tabNodes.get("teachers");
+      if (saved?.nodes && !saved.fragment && saved.nodes.every(n=>!n.isConnected)) {
+        saved.fragment = document.createDocumentFragment();
+        saved.fragment.append(...saved.nodes);
+      }
+      return;
+    }
     if (prev?.view !== "cabinet" || !window.studentCabinet?.prepareReturn) return;
     const prepare = () => window.studentCabinet.prepareReturn(prev.target);
     try {
@@ -4092,7 +4152,8 @@ window.__appStart = () => {
     if (!prev) { if (view !== "schedule") go("schedule", "g", false); return Promise.resolve(); }   // открыли не из расписания — просто туда
     if (!instant) haptic("light");
     // Читаем до смены DOM. При нулевой позиции экран уже на месте.
-    const topReturn = instant && !prev.y && window.scrollY === 0;
+    const topReturn = instant && !prev.y;
+    if (topReturn && window.scrollY !== 0) scrollWindow(0);
     view = prev.view;
     target = prev.target;
     enterNext = false;
@@ -4104,7 +4165,7 @@ window.__appStart = () => {
     const token = renderToken;
     return Promise.resolve(ready).then(() => {
       if (token !== renderToken) return;
-      if (topReturn && !ready?.then) {
+      if (topReturn && (!ready?.then || (prev.view === "teachers" && app.querySelector("#tlists")))) {
         if (timing && swipeTrace && started !== null) {
           (swipeTrace.restores["верх без ожидания раскладки"] ||= []).push(performance.now()-started);
           afterNavigationFrame("Восстановление экрана и позиции");
@@ -4474,8 +4535,9 @@ window.__appStart = () => {
   }
   const teacherPages = new WeakMap();
   const teacherShells = new Map();
+  const shellLimit = 6;
   function prepareTeacherShell(data, ready) {
-    if (teacherShells.size >= 3 || teacherShells.has(ready) || data.weeks.length > 32) return;
+    if (teacherShells.size >= shellLimit || teacherShells.has(ready) || data.weeks.length > 32) return;
     const template = document.createElement("template");
     let html = '<div class="pager" data-pager>';
     for (let i=0; i<data.weeks.length*7; ++i) {
@@ -4518,13 +4580,19 @@ window.__appStart = () => {
   function warmTeachers(token) {
     // Только уже загруженные данные. Не запрашиваем ничего при наведении или поиске.
     clearTimeout(teacherTimer);
-    let cursor = 0, retries = 0, buttons;
+    let cursor = 0, retries = 0, buttons, previewed = false;
     const later = delay => { teacherTimer = setTimeout(step,delay); };
     const step = () => backgroundWork("страница преподавателя", build);
     function build() {
       if (token !== renderToken || view !== "teachers" || document.hidden) return;
-      if (motionActive() || busyFrames()) {
-        later(250);
+      if (motionActive(175) || busyFrames() || deferSlice()) {
+        later(80);
+        return;
+      }
+      if (!previewed) {
+        previewed = true;
+        if (!query) prepareListPreview(token);
+        later(18);
         return;
       }
       if (!buttons) {
@@ -4533,7 +4601,7 @@ window.__appStart = () => {
         buttons = [...new Set([...visible,...all])];
         teacherPriority = visible.map(b=>b.dataset.t);
         // Оставляем только актуальные оболочки для первых видимых строк.
-        const keep = new Set(teacherPriority.slice(0,3).map(id=>teacherPages.get(mem[id])));
+        const keep = new Set(teacherPriority.slice(0,shellLimit).map(id=>teacherPages.get(mem[id])));
         for (const key of teacherShells.keys())
           if (!keep.has(key) || key.index !== index || key.rev !== cabinetRevision ||
               key.date !== samaraNow().date || key.owner !== roomOwner()) teacherShells.delete(key);
@@ -4547,9 +4615,9 @@ window.__appStart = () => {
         const ready = teacherPages.get(data);
         if (ready?.ci === ci && ready.date === now.date && ready.rev === cabinetRevision && ready.index === index &&
             ready.owner === roomOwner()) {
-          if (teacherShells.size < 3 && !teacherShells.has(ready) && data.weeks.length <= 32) {
+          if (teacherShells.size < shellLimit && !teacherShells.has(ready) && data.weeks.length <= 32) {
             prepareTeacherShell(data,ready);
-            later(90);
+            later(32);
             return;
           }
           continue;
@@ -4564,7 +4632,7 @@ window.__appStart = () => {
         const prepared = { ci, date:now.date, rev:cabinetRevision, index, owner:roomOwner(), days, bar:barParts(data, p, true) };
         teacherPages.set(data,prepared);
         prepareTeacherShell(data,prepared);
-        later(90);
+        later(32);
         return;
       }
       // Первое открытие списка может опередить фоновую загрузку JSON.
@@ -4573,7 +4641,7 @@ window.__appStart = () => {
         later(700);
       }
     }
-    later(450);
+    later(190);
   }
   function scheduleHTML(data, id, isTeacher) {
     const p = pos[id];
@@ -4613,6 +4681,7 @@ window.__appStart = () => {
     return measureScreen ? measureScreen(drawScreen) : drawScreen();
   }
   function drawScreen() {
+    forgetPreview();
     ncOpenW = null;
     clearTimeout(teacherTimer);
     clearTimeout(teacherScrollTimer);
@@ -4644,6 +4713,7 @@ window.__appStart = () => {
     preparedCabinet() { if (timing && swipeTrace) swipeTrace.prepared++; },
     get measureCabinet() { return timing ? fn => timed("Кабинет · разметка и список", fn) : null; },
     interacting: () => motionActive() || busyFrames(),
+    deferSlice,
     quietDelay: () => Math.ceil(Math.max(calmAfter, lastMotion + 420) - performance.now()),
     go: (v, t, push) => go(v, t, push), back: () => goBack(), haptic, hue, initials, fmtAgo, inTG, toast: (text) => toast(text),
     // Уведомления о кабинете идут через бота: метка из личного ключа (сам ключ кабинету не передаём) и канал бота
@@ -4982,7 +5052,7 @@ window.__appStart = () => {
     if (!x) { app.innerHTML = html + `<div class="empty"><div class="h">Сводки пока нет</div><div class="p">Бот выкладывает её раз в полчаса. Потяните экран вниз, чтобы проверить.</div></div>`; return; }
     html += `<div class="list" style="margin-top:10px"><button type="button" class="item" data-phone-test aria-haspopup="dialog">
         <span class="sic sic-blue" aria-hidden="true">${svg('<path d="M3 18a10 10 0 1 1 18 0M12 14l5-6"/><circle cx="12" cy="14" r="1.5"/>', 18)}</span>
-        <span class="body"><span class="nm">Проверка плавности</span><span class="sub wrap">Замер на 60 секунд и отчёт</span></span>
+        <span class="body"><span class="nm">Проверка плавности</span><span class="sub wrap">Контроль 120 Гц · 60 секунд и отчёт</span></span>
         <span class="chev" aria-hidden="true">${I.chev}</span></button>
         <button type="button" class="item" data-control-test aria-haspopup="dialog">
         <span class="sic sic-blue" aria-hidden="true">${svg('<path d="M3 18a10 10 0 1 1 18 0M12 14l5-6"/><circle cx="12" cy="14" r="1.5"/>',18)}</span>
@@ -6274,7 +6344,7 @@ window.__appStart = () => {
     const prepare = () => {
       teacherPrep = 0;
       if (view === "teachers" || document.hidden || tabNodes.has("teachers")) return;
-      if (!index || !roster.length || !mem.g || motionActive() || busyFrames()) {
+      if (!index || !roster.length || !mem.g || motionActive() || busyFrames() || deferSlice()) {
         if (++attempts < 8) teacherPrep = setTimeout(prepare, 400);
         return;
       }
@@ -6284,9 +6354,9 @@ window.__appStart = () => {
       const html = teachersMarkup();
       const tpl = document.createElement("template");
       tpl.innerHTML = html;
-      tabNodes.set("teachers", {html, nodes:[...tpl.content.childNodes]});
+      tabNodes.set("teachers", {html, fragment:tpl.content});
     };
-    teacherPrep = setTimeout(prepare, 900);
+    teacherPrep = setTimeout(prepare, 480);
   }
   async function renderTeachers(token) {
     if (!prefetched) setTimeout(prefetchTeachers, 550);
@@ -6303,15 +6373,16 @@ window.__appStart = () => {
     }
     if (token !== renderToken) return;
     if (!roster.length || rosterDay !== samaraNow().date) updateRoster();
-    mountList(teachersMarkup());
+    const resultsHTML = teacherListsHTML();
+    mountList(teachersMarkup(resultsHTML));
     const results = app.querySelector("#tlists");
-    if (results) results.__results = teacherListsHTML();
+    if (results) results.__results = resultsHTML;
     warmTeachers(token);
   }
-  function teachersMarkup() {
+  function teachersMarkup(results = teacherListsHTML()) {
     return `<div class="top"><div><div class="eyebrow">${esc((index && index.group) || "СОДП-55у")}</div><h1>Преподаватели</h1></div></div>
       <label class="search">${I.search}<input id="q" name="teacher-search" type="search" inputmode="search" enterkeyhint="search" autocorrect="off" spellcheck="false" placeholder="Поиск по фамилии" aria-label="Поиск преподавателя" autocomplete="off" value="${esc(query)}"></label>
-      <div id="tlists">${teacherListsHTML()}</div>`;
+      <div id="tlists">${results}</div>`;
   }
   // ---------------- установка на главный экран ----------------
   const STANDALONE = (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
@@ -6740,7 +6811,7 @@ window.__appStart = () => {
     const prepare = deadline => {
       settingsPrep = 0;
       if (view === "settings" || document.hidden) return;
-      if (motionActive() || busyFrames() || (deadline && deadline.timeRemaining() < 5)) {
+      if (motionActive() || busyFrames() || (deadline && deadline.timeRemaining() < 5) || deferSlice()) {
         if (++attempts < 12) settingsPrep = setTimeout(schedule, 300);
         return;
       }
@@ -6751,7 +6822,7 @@ window.__appStart = () => {
       if (settingsReady?.html === html || tabNodes.get("settings")?.html === html) return;
       const tpl = document.createElement("template");
       tpl.innerHTML = html;
-      settingsReady = {html, nodes:[...tpl.content.childNodes]};
+      settingsReady = {html, fragment:tpl.content};
     };
     function schedule() {
       if (window.requestIdleCallback) requestIdleCallback(prepare, {timeout:800});
@@ -7214,6 +7285,7 @@ window.__appStart = () => {
   }
   function onWindowScrollBody() {
     const y = window.scrollY;
+    if (listPreview) forgetPreview();
     if (view === "teachers" && !teacherScrollTimer) {
       const token = renderToken;
       teacherScrollTimer = setTimeout(() => {
@@ -7510,7 +7582,7 @@ window.__appStart = () => {
       else go("schedule", "g", false);
     } else if (view === t) {
       // уже открыта эта вкладка — не перерисовываем заново, просто наверх
-      scrollWindow(0, REDUCED ? "auto" : "smooth");
+      if (window.scrollY !== 0) scrollWindow(0, REDUCED ? "auto" : "smooth");
     } else go(t, t === "cabinet" ? "cab" : null, false);
   }));
 
@@ -8434,7 +8506,8 @@ window.__appStart = () => {
       // Соседние слои нужны уже для следующего свайпа. В короткой паузе
       // после остановки готовим только их, без сборки новых карточек и дней.
       const early = !layersReady && touchPager && !REDUCED && !pg.__rapid;
-      if (motionActive(early ? 160 : 420) || busyFrames()) {
+      const earlyCard = layersReady && !cardsReady && cardTurn && !pg.__rapid;
+      if (motionActive(early ? 160 : earlyCard ? 240 : 420) || busyFrames() || deferSlice()) {
         fillTimer = setTimeout(step, early ? 100 : 250);
         return;
       }
@@ -8452,12 +8525,16 @@ window.__appStart = () => {
         preparePagerLayers(pg, ci);
         layersReady = true;
         if (pg.__warmLayers?.length || motionActive()) {
-          fillTimer = setTimeout(step, Math.max(48, 420 - (performance.now() - lastMotion)));
+          fillTimer = setTimeout(step, Math.max(48, (cardTurn ? 240 : 420) - (performance.now() - lastMotion)));
           return;
         }
       }
       // Соседи ±1 уже есть. Подготовим первую карточку до дальних дней,
       // остальные чередуем с ними, не собирая два фрагмента за один проход.
+      if (earlyCard && currentPage(pg)?.querySelector("[data-fx]")) {
+        fillTimer = setTimeout(step, 80);
+        return;
+      }
       if (!cardsReady && cardTurn) {
         cardSlice ||= prepareCards(pg);
         cardsReady = !cardSlice?.();
@@ -10367,7 +10444,7 @@ window.__appStart = () => {
     };
     return {
       gestures, cards, navigation:[], navWaits:{}, restores:{}, prepared:0,
-      cardReady:0, cardStarts:0, teacherReady:0, teacherStarts:0, teacherWait:{}, teacherDOM:[], warmReused:0, targets:[], cardTimes:[], areas:[],
+      cardReady:0, cardStarts:0, teacherReady:0, teacherStarts:0, teacherWait:{}, teacherDOM:[], warmReused:0, previewHits:0, targets:[], cardTimes:[], areas:[],
       cancel() { end(performance.now()); },
       down(pg, stamp, touch) {
         const now = performance.now();
@@ -10683,14 +10760,15 @@ window.__appStart = () => {
         return () => clearInterval(timer);
       }
     }
-    function start() {
+    function start(control120 = false) {
       if (!adminStats || run || controlTest.active()) return;
+      if (control120) panel.querySelectorAll("input").forEach(el => { el.checked=false; });
       panel.close();
       badge=document.createElement("button");
       badge.id="phone-stop";
       badge.textContent="Стоп";
       badge.onclick=()=>finish("Остановлено вручную");
-      const r=run={start:performance.now(),prev:null,all:[],by:{},slow:[],clicks:{},queue:[],updates:{},draws:{},until:0};
+      const r=run={control120,start:performance.now(),prev:null,all:[],by:{},slow:[],clicks:{},queue:[],updates:{},draws:{},until:0};
       PERF.pause();
       r.trace = swipeTrace = createSwipeTrace();
       r.ends = []; r.labels = []; r.effects = [];
@@ -10818,6 +10896,29 @@ window.__appStart = () => {
         "Эффекты · "+(r.off.length ? "выключены на время теста — "+r.off.join(", ") : "обычный режим"),
         "Замер · "+(r.compare ? "сравнение режимов" : r.light ? "облегчённый" : "подробный")+" · фоновый счётчик приостановлен",
         "Весь тест · "+stats(r.all,true)];
+      if (r.control120) {
+        lines.push("", "Контроль 120 Гц · ориентир 8,33 мс · допуск до 10 мс");
+        const budget = a => a.length ? "n="+a.length+" · ≤10 мс "+num(100*a.filter(d=>d<=10).length/a.length)+
+          "% · >16,67 мс "+a.filter(d=>d>16.67).length+" · >25 мс "+a.filter(d=>d>25).length : "нет данных";
+        lines.push("Все интервалы · "+budget(r.all));
+        if (r.all.length >= 100 && r.all.filter(d=>d<12).length < r.all.length * .1)
+          lines.push("Менее 10% интервалов короче 12 мс. Сравнивай с тестом при той же частоте rAF.");
+        const stages = [[],[],[],[]];
+        r.ends.forEach((t,i)=>stages[Math.max(0,Math.min(3,Math.floor((t-r.start)/15000)))].push(r.all[i]));
+        stages.forEach((a,i)=>lines.push((15*i)+"–"+(15*i+15)+" с · "+budget(a)));
+        const starts = {};
+        let prep;
+        for (const p of r.trace.navigation) {
+          if (p.name==="подготовка") prep=p;
+          if (!prep || prep.kind!==p.kind || !["движение","проявление","под пальцем"].includes(p.name)) continue;
+          (starts[p.kind] ||= []).push(p.begin-prep.begin);
+          prep=null;
+        }
+        lines.push("От начала навигации до запуска движения в JS, мс");
+        if (!Object.keys(starts).length) lines.push("нет данных");
+        for (const [k,v] of Object.entries(starts)) lines.push(k+" · "+stats(v));
+        if (!summary.starts.length) lines.push("Свайп по дням не зафиксирован");
+      }
       const list=(heading,obj,frames=false)=>{
         lines.push("",heading);
         if (!Object.keys(obj).length) lines.push("нет данных");
@@ -10845,7 +10946,8 @@ window.__appStart = () => {
           "Пары преподавателя · готовая лента · "+r.trace.teacherReady+"/"+r.trace.teacherStarts);
         list("Пары преподавателя · ожидание данных по источнику, мс",r.trace.teacherWait);
         lines.push("Пары преподавателя · сборка после получения данных, мс · "+stats(r.trace.teacherDOM),
-          "Переходы с уже подготовленной подложкой · "+r.trace.warmReused);
+          "Готовый снимок списка преподавателей · "+r.trace.previewHits,
+          "Новый экран уже прошёл кадр во время ожидания данных · "+r.trace.warmReused);
         reportTouches(r,lines);
       }
       const effects = effectSummary(r);
@@ -10962,6 +11064,8 @@ window.__appStart = () => {
           <label style="display:flex;align-items:center;gap:12px;min-height:44px"><input type="checkbox" data-compare style="appearance:auto;width:20px;height:20px;accent-color:#338aff">Сравнить подробный и облегчённый замеры за минуту</label>
           <p>Для сравнения повторяй одинаковые действия всю минуту. Режимы сменятся автоматически, по 30 секунд на каждый.</p>
           <button data-p="start">Начать запись</button>
+          <button data-p="hz120">Контроль 120 Гц · 60 с</button>
+          <p>Обычные эффекты, подробный замер. По 15 секунд на этап. 1. Полистай дни пальцем и раскрой пары. 2. Открой преподавателя и вернись кнопкой. 3. Повтори со свайпом назад. 4. Прокрути кабинет и открой раздел.</p>
           <section><textarea readonly aria-label="Отчёт о плавности"></textarea>
           <button data-p="copy">Скопировать отчёт</button><button data-p="share">Поделиться</button>
           <button data-p="delete">Удалить отчёт</button></section>
@@ -10979,6 +11083,7 @@ window.__appStart = () => {
           if (!adminStats) return;
           const action=e.target.dataset.p, status=panel.querySelector('[role=status]'), area=panel.querySelector("textarea");
           if (action==="start") start();
+          if (action==="hz120") start(true);
           if (action==="close") panel.close();
           if (action==="delete") {
             result=area.value="";
