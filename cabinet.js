@@ -2069,3 +2069,5 @@
 /* PWA release: isolated input control, 2026-12-26. */
 
 /* PWA release: clipped cabinet Aurora handoff. */
+
+/* PWA release: WebKit motion and release controls; isolate performance recorder. */

@@ -2064,7 +2064,7 @@ test('PWA: после дальнего сдвига ленты день и об�
   assert.equal(await page.locator('#ncard').count(),1);
 });
 
-test('PWA: четыре режима контрольного опыта касаний, отчёт и отзыв доступа', {timeout: 90000}, async t => {
+test('PWA: контроль касаний и движения, отчёт и отзыв доступа', {timeout: 90000}, async t => {
   const app = staticApp(indexFile);
   const url = await address(app) + '/';
   const browser = await launchBrowser();
@@ -2099,8 +2099,8 @@ test('PWA: четыре режима контрольного опыта кас�
       await page.locator('[data-ct=nav]').selectOption('transform');
     }
     await page.locator('[data-ct=start]').click();
-    await page.waitForFunction(()=>document.getElementById('control-stop')?.textContent.includes('покой'));
-    await page.waitForTimeout(5400);
+    await page.waitForFunction(()=>document.getElementById('control-stop')?.textContent.includes('5 с покоя'));
+    await page.waitForFunction(()=>/касайся \d+\/15/.test(document.getElementById('control-stop')?.textContent ?? ''));
     if(mode==='gesture'){
       await page.frameLocator('#control-frame').locator('[data-dir="1"]').tap();
       await page.waitForTimeout(350);
@@ -2110,6 +2110,29 @@ test('PWA: четыре режима контрольного опыта кас�
     await page.locator('#control-stop').click();
     await page.locator('#control-test').waitFor();
     assert.match(await page.locator('#control-test textarea').inputValue(),/После 5 с · .*n=\d+/);
+    assert.equal(await page.locator('#control-frame').count(),0);
+    assert.equal(await page.evaluate(()=>window.__controlFixture.active()),false);
+  }
+  // Отдельный макет движения: визуальные полосы, реальные и программные касания.
+  for(const kind of ['real','synthetic']){
+    await page.locator('[data-ct=mode]').selectOption('motion');
+    await page.locator('[data-ct=motion-input]').selectOption(kind);
+    await page.locator('[data-ct=start]').click();
+    await page.waitForFunction(()=>/касайся \d+\/15/.test(document.getElementById('control-stop')?.textContent ?? ''));
+    const frame=page.frameLocator('#control-frame');
+    assert.equal(await frame.locator('.motion-dot').count(),3);
+    const positions=await frame.locator('.motion-dot').evaluateAll(nodes=>nodes.map(el=>getComputedStyle(el).transform));
+    await page.waitForTimeout(120);
+    assert.notDeepEqual(await frame.locator('.motion-dot').evaluateAll(nodes=>nodes.map(el=>getComputedStyle(el).transform)),positions);
+    if(kind==='real') await frame.locator('.motion-target').tap();
+    await page.waitForTimeout(250);
+    assert.match(await page.locator('#control-stop').innerText(),/✓1 ◎1/);
+    if(kind==='real') await page.locator('#control-stop').click();
+    await page.locator('#control-test').waitFor({timeout:25000});
+    const report=(await page.locator('#control-test textarea').inputValue()).split('\n\n').at(-1);
+    assert.match(report,new RegExp('программный ввод '+(kind==='synthetic'?'включён':'выключен')));
+    assert.match(report,kind==='synthetic'?/Отпускание → обработчик · n=15\b/:/Отпускание → обработчик · n=1\b/);
+    assert.match(report,/Порог 1.5× медианы покоя/);
     assert.equal(await page.locator('#control-frame').count(),0);
     assert.equal(await page.evaluate(()=>window.__controlFixture.active()),false);
   }
