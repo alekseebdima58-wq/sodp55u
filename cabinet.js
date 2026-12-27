@@ -1579,7 +1579,12 @@
   }
   const setStatus = () => { const el = root?.querySelector("[data-cabinet-status]"); if (el) {
     const text = cabinetStatus();
-    if (el.textContent !== text) { el.textContent = text; homeCache = null; }
+    if (el.textContent !== text) {
+      el.textContent = text;
+      // Статус обновляется и при возврате. Сами данные, аккаунт и срок
+      // действия проверяет validHome перед подключением экрана.
+      if (homeCache) homeCache.markup = null;
+    }
   } };
   const say = (text) => { try { app().toast?.(text); } catch (e) { /* без подсказки */ } };
   async function refresh() {
@@ -1970,6 +1975,19 @@
         setStatus();
         loadOnMount();
         return;
+      }
+      // Сохраняем собранную главную страницу целиком. Для раздела
+      // создаём отдельный корень, поэтому не нужно собирать её после свайпа.
+      if (page === "home" && next !== "home" && root?.parentNode === container &&
+          homeCache && !homeCache.shell && !homeDirty && homeCache.data === data &&
+          homeCache.account === connection && !loadError && !reauthenticating &&
+          root.childNodes.length === homeCache.nodes.length &&
+          homeCache.nodes.every((n,i) => n === root.childNodes[i]) &&
+          !root.querySelector("form,input,textarea,select,dialog,[data-folding]")) {
+        homeCache.shell = root;
+        root = createCabinetRoot();
+        container.replaceChildren(root);
+        lastView = "";
       }
       const prepared = next === "home" && homeCache?.shell && validHome(homeCache);
       page = next;
