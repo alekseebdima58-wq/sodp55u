@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="b172fcba6d41">
+<meta name="app-ver" content="e47ad7cf6e91">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -165,7 +165,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 svg { flex: none; }
 #app, .snap {
   max-width: 520px; margin: 0 auto; min-height: 100vh; min-height: 100dvh; overflow-x: clip;
-  padding: calc(16px + var(--safe-top, 0px) + var(--top-gap, 0px)) var(--side) calc(92px + max(env(safe-area-inset-bottom), var(--safe-bottom, 0px)));
+  padding: calc(16px + var(--safe-top, 0px) + var(--top-gap, 0px)) var(--side) calc(110px + max(env(safe-area-inset-bottom), var(--safe-bottom, 0px)));
 }
 .fade { animation: fade .25s ease both; }
 @keyframes fade { from { opacity: 0; } }
@@ -341,7 +341,7 @@ h1 { margin: 6px 0 0;  font-weight: 700; letter-spacing: -.02em; line-height: 1.
 .pager {
   /* fitPager задаёт высоту содержимого. Тень последней пары выходит за неё,
      но место до панели и длина прокрутки остаются прежними. */
-  --shadow-room: 28px;
+  --shadow-room: 52px;
   box-sizing: content-box; padding-bottom: var(--shadow-room);
   display: flex; margin: 0 calc(-1 * var(--side)) calc(-1 * var(--shadow-room));
   overflow-x: auto; overflow-y: hidden;
@@ -514,8 +514,6 @@ html.swiping #app { will-change: transform; }
   background: var(--bg); box-shadow: -1px 0 0 rgba(255, 255, 255, .04), -14px 0 32px rgba(0, 0, 0, .28); }
 html[data-theme="light"] #appbg { box-shadow: -14px 0 30px rgba(0, 0, 0, .14); }
 html.swiping #appbg { display: block; will-change: transform; }
-/* В подложке нет повторного размытия. Блики карточки сохраняют положение и яркость. */
-.under *, .under *::before, .under *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 /* уехавший вбок экран не расширяет страницу (иначе телефон «отъезжает» и прыгает нижняя панель).
    Всегда, а не только во время жеста — смена overflow у <html> перекладывала и перерисовывала всю страницу */
 html, body { overflow-x: clip; }
@@ -1956,8 +1954,10 @@ html.d3 .hero h3 { font-size: calc(19px * var(--fs, 1)); font-weight: 700; lette
    рвалось на куски «Математи-ческое мо-делирова…» и обрезалось на 3-й строке */
 @media (max-width: 360px) { html.d3 .hero h3 { font-size: calc(16.5px * var(--fs, 1)); -webkit-line-clamp: 4; } }
 html.d3 .hr b { font-size: calc(28px * var(--fs, 1)); font-weight: 800; letter-spacing: -.03em; }
-/* «ауд. 1304» — одной строкой: при крупном шрифте на узком экране номер уезжал на следующую строку и обрезался */
-.hr b:not(.none) { white-space: nowrap; }
+/* Номер помещается в одну строку при обычной ширине. Длинное название переносим внутри карточки. */
+.hr b:not(.none) { white-space: normal; max-width: 100%; overflow-wrap: anywhere; }
+html.d3 .hero .hr b.lg { font-size: calc(17px * var(--fs, 1)); line-height: 1.2; }
+.hero .hr, .hero .hr span, .hero .hl { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 400px) { html.d3 .hr b:not(.none) { font-size: min(calc(28px * var(--fs, 1)), 9.4vw); } }
 html.d3.glass .hero { background: linear-gradient(150deg, rgba(var(--k-rgb), .58), rgba(var(--k-rgb), .16) 62%, rgba(255, 255, 255, .05));
   box-shadow: var(--g-edge), 0 26px 60px -18px rgba(var(--k-rgb), .85); }
@@ -2058,19 +2058,19 @@ html.d3[data-lv="static"] .hero .hglow, html.d3[data-lv="static"] .hero .hstreak
 <style>
 #control-frame{position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2147483645;background:#101a2b}
 #control-stop{position:fixed;z-index:2147483646;top:calc(max(env(safe-area-inset-top),var(--safe-top,0px)) + 4px);left:50%;transform:translateX(-50%);border:1px solid #fff4;background:#9c193d;color:white;border-radius:24px;padding:10px 16px;font:600 14px system-ui;white-space:nowrap}
-#control-test{margin:auto;padding:20px;box-sizing:border-box;width:min(92vw,410px);max-height:84dvh;overflow:auto;overscroll-behavior:contain;color:#eff4ff;background:#121d30;border:1px solid #ffffff24;border-radius:24px;font:15px/1.35 system-ui}
-#control-test::backdrop{background:#020811aa}
-#control-test h2{margin:0;font:700 21px system-ui}
-#control-test p{margin:10px 0;color:#c7d3e6}
-#control-test label{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px}
-#control-test select{max-width:60%;font:16px system-ui;background:#243553;color:white;padding:7px;border-radius:9px}
-#control-test input{appearance:auto;width:20px;height:20px;accent-color:#338aff}
-#control-test fieldset{margin:10px 0;border:1px solid #ffffff24;border-radius:12px;padding:8px}
-#control-test button{width:100%;margin-top:7px;padding:12px;border-radius:14px;color:#eaf2ff;background:#243553;font:600 16px system-ui}
-#control-test [hidden]{display:none}
-#control-test [data-ct=start],#control-test [data-ct=copy]{background:#1563ce;color:white}
-#control-test textarea{width:100%;box-sizing:border-box;margin-top:12px;padding:10px;height:150px;background:#071121;color:white;font:16px/1.25 monospace;border:0;border-radius:12px;user-select:text;-webkit-user-select:text}
-#control-test [role=status]{color:#9bead6}
+:is(#control-test,#light-test){margin:auto;padding:20px;box-sizing:border-box;width:min(92vw,410px);max-height:84dvh;overflow:auto;overscroll-behavior:contain;color:#eff4ff;background:#121d30;border:1px solid #ffffff24;border-radius:24px;font:15px/1.35 system-ui}
+:is(#control-test,#light-test)::backdrop{background:#020811aa}
+:is(#control-test,#light-test) h2{margin:0;font:700 21px system-ui}
+:is(#control-test,#light-test) p{margin:10px 0;color:#c7d3e6}
+:is(#control-test,#light-test) label{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px}
+:is(#control-test,#light-test) select{max-width:60%;font:16px system-ui;background:#243553;color:white;padding:7px;border-radius:9px}
+:is(#control-test,#light-test) input{appearance:auto;width:20px;height:20px;accent-color:#338aff}
+:is(#control-test,#light-test) fieldset{margin:10px 0;border:1px solid #ffffff24;border-radius:12px;padding:8px}
+:is(#control-test,#light-test) button{width:100%;margin-top:7px;padding:12px;border-radius:14px;color:#eaf2ff;background:#243553;font:600 16px system-ui}
+:is(#control-test,#light-test) [hidden]{display:none}
+:is(#control-test,#light-test) [data-ct=start],:is(#control-test,#light-test) [data-ct=copy]{background:#1563ce;color:white}
+:is(#control-test,#light-test) textarea{width:100%;box-sizing:border-box;margin-top:12px;padding:10px;height:150px;background:#071121;color:white;font:16px/1.25 monospace;border:0;border-radius:12px;user-select:text;-webkit-user-select:text}
+:is(#control-test,#light-test) [role=status]{color:#9bead6}
 #phone-stop{position:fixed;z-index:2147483646;top:calc(max(env(safe-area-inset-top),var(--safe-top,0px)) + var(--top-gap,0px) + 4px);left:50%;transform:translateX(-50%);border:1px solid #fff4;background:#9c193d;color:white;border-radius:24px;padding:10px 16px;font:600 14px system-ui;font-variant-numeric:tabular-nums}
 #phone-test{margin:auto;padding:20px;box-sizing:border-box;width:min(92vw,410px);max-height:84dvh;overflow:auto;overscroll-behavior:contain;color:#eff4ff;background:#121d30;border:1px solid #ffffff24;border-radius:24px;text-align:left;font:15px/1.35 system-ui}
 #phone-test::backdrop{background:#020811aa}
@@ -3601,6 +3601,8 @@ window.__appStart = () => {
   function snapshot() {
     return timing ? timed("Копия экрана", snapshotBody) : snapshotBody();
   }
+  // В ленте есть соседние дни. Фазу передаём только активной странице.
+  const lightKey = h => h.hasAttribute("data-hero") ? "schedule" : h.dataset.k || "";
   function snapshotBody() {
     try {
       // Плывущий свет на видимых карточках («Сейчас», «Успеваемость») копируем застывшим в текущем положении:
@@ -3615,9 +3617,9 @@ window.__appStart = () => {
         heroRects.set(hero, r);
         if (r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth) continue;
         const cs = getComputedStyle(el);
-        const key = (hero.dataset.k || "") + "/" + el.className;
+        const key = lightKey(hero) + "/" + el.className;
         lights.set(key, {transform:cs.transform, opacity:cs.opacity, animation:"none", willChange:"auto"});
-        if (hero.classList.contains("cab-hero")) {
+        if (lightKey(hero)) {
           const time = el.getAnimations?.()[0]?.currentTime;
           if (Number.isFinite(time)) auroraPhases.set(key,time);
         }
@@ -3698,7 +3700,7 @@ window.__appStart = () => {
       c.querySelectorAll("[id]").forEach((e) => e.removeAttribute("id"));
       c.querySelectorAll("video").forEach(e => e.remove());
       for (const el of c.querySelectorAll(".hglow, .hstreak")) {
-        const key = (el.closest(".hero").dataset.k || "") + "/" + el.className;
+        const key = lightKey(el.closest(".hero")) + "/" + el.className;
         const style = lights.get(key);
         if (style) Object.assign(el.style, style);
         else el.remove();
@@ -3799,7 +3801,7 @@ window.__appStart = () => {
     if (!returning || !layer.animate || navRM() || document.hidden) {
       dispose(); return;
     }
-    if (!layer.querySelector(".cab-hero")) {
+    if (!layer.firstElementChild?.__auroraPhases?.size && !layer.querySelector(".cab-hero")) {
       // После успешного возврата запись уже извлечена из стека.
       layer.style.visibility = "hidden";
       // По возможности удаляем скрытое дерево в паузе после показа экрана.
@@ -5140,7 +5142,11 @@ window.__appStart = () => {
         <span class="chev" aria-hidden="true">${I.chev}</span></button>
         <button type="button" class="item" data-control-test aria-haspopup="dialog">
         <span class="sic sic-blue" aria-hidden="true">${svg('<path d="M3 18a10 10 0 1 1 18 0M12 14l5-6"/><circle cx="12" cy="14" r="1.5"/>',18)}</span>
-        <span class="body"><span class="nm">Контроль касаний</span><span class="sub wrap">Сравнение экранов и обработчиков · 20 с на этап</span></span><span class="chev" aria-hidden="true">${I.chev}</span></button></div>` + perfHTML();
+        <span class="body"><span class="nm">Контроль касаний</span><span class="sub wrap">Сравнение экранов и обработчиков · 20 с на этап</span></span><span class="chev" aria-hidden="true">${I.chev}</span></button>
+        <button type="button" class="item" data-light-test aria-haspopup="dialog">
+        <span class="sic sic-blue" aria-hidden="true">${svg('<circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',18)}</span>
+        <span class="body"><span class="nm">Диагностика подсветки</span><span class="sub wrap">Свечение, границы карточек и вкладки · 60 с</span></span>
+        <span class="chev" aria-hidden="true">${I.chev}</span></button></div>` + perfHTML();
     const n = (v) => +v || 0;
     const dev = (k) => plural(k, "устройство", "устройства", "устройств");
     const daily = (x.daily || []).slice(-statsRange);
@@ -5880,6 +5886,7 @@ window.__appStart = () => {
       store.set("isAdmin","0");
       phoneTest.revoke();
       controlTest.revoke();
+      lightTest.revoke();
       if (view === "stats") go("settings");
     }
     clearTimeout(saveTimer);
@@ -8127,14 +8134,18 @@ window.__appStart = () => {
       // кромка — той же тенью, что у карточки (не рамкой), чтобы выглядела точь-в-точь: неподвижный верх + едущий низ
       let edge = null;
       if (ring.length) {
-        const sh = ring.join(", "), topH = Math.max(R, hMin - R);
+        const sh = ring.join(", ");
         // внутренняя тень рисуется ВНУТРИ рамки (у карточки рамка 1px, хоть и прозрачная) — кромку ставим так же,
         // иначе она на 1 точку снаружи настоящей: контур двоился, а в конце «перепрыгивал» на место
         const bw = bwPx;
-        const rIn = `${Math.max(0, R - bw)}px`;
         edge = box({ left: `${L + bw}px`, top: `${T + bw}px`, width: `${Wd - 2 * bw}px`, height: `${hMax - 2 * bw}px`, zIndex: "3" });
         edge.dataset.fx = "edge";
         const iMin = hMin - 2 * bw, iMax = hMax - 2 * bw;   // высоты внутри рамки
+        // Стык проходит по прямому участку внутри рамки. Даже у низкой
+        // карточки обе дуги целиком остаются в своих окнах.
+        const insetRadius = Math.min(Math.max(0, R - bw), iMin / 2);
+        const rIn = `${insetRadius}px`;
+        const topH = px(iMin / 2);
         const topWin = box({ left: "0", top: "0", width: "100%", height: `${topH}px`, overflow: "hidden" });
         topWin.appendChild(box({ left: "0", top: "0", width: "100%", height: `${iMin}px`, borderRadius: rIn, boxShadow: sh }));
         const win = box({ left: "0", top: `${topH}px`, width: "100%", height: `${iMax - topH}px`, overflow: "hidden" });
@@ -8280,7 +8291,7 @@ window.__appStart = () => {
       if (resting.classList.contains("cc")) {
         resting.style.transition = "none";
         requestAnimationFrame(() => requestAnimationFrame(() => {
-          if (!row.__motion && resting.isConnected) resting.style.transition = "";
+          if (!row.__motion && resting.style.transition === "none") resting.style.transition = "";
         }));
       }
       stage.replaceWith(resting);
@@ -8340,6 +8351,7 @@ window.__appStart = () => {
       if (targets) swipeTrace.targets.push(targets.size+1);
     }
     const motion = row.__motion = {
+      finish: cleanup,
       reverse(nextTrace) {
         if (traceCard) traceCard.end = performance.now();
         traceCard = nextTrace;
@@ -8414,7 +8426,7 @@ window.__appStart = () => {
     // Первое уведомление после observe обычно повторяет только что измеренную высоту.
     const box = entry.borderBoxSize?.[0] || entry.borderBoxSize;
     if (box && Number.isFinite(box.blockSize)) {
-      const height = Math.round(box.blockSize);
+      const height = Math.ceil(box.blockSize);
       if (height === page.__measuredHeight) return;
       // До конца сворачивания лента сохраняет старую высоту. Финальный
       // замер запланирован cleanup, в середине движения он не нужен.
@@ -8423,7 +8435,13 @@ window.__appStart = () => {
         // Размер уже получен в текущей раскладке. Не перечитываем offsetHeight в rAF.
         clearTimeout(fitTimer);
         if (frameJobs.get("height") === pendingHeight) frameJobs.delete("height");
-        applyPagerHeight(pg, page, height, false);
+        // Высота родителя меняет наблюдаемый контейнер. Записываем её после
+        // выхода из ResizeObserver, не создавая цикл уведомлений.
+        queueFrame("height", () => {
+          if (pagerGeo?.pg !== pg || measuredPage !== page || !page.hasAttribute("data-cur")) return;
+          if (pagerTouch || scrolling) { fitQuiet(pg); return; }
+          return applyPagerHeight(pg, page, height, true);
+        });
         return;
       }
     }
@@ -8453,7 +8471,7 @@ window.__appStart = () => {
   function applyPagerHeight(pg, cur, height, defer) {
     const visible = window.innerHeight - pagerGeo.top - pagerGeo.pad;
     cur.__measuredHeight = height;
-    const h = `${Math.max(cur.__measuredHeight, Math.round(visible))}px`;
+    const h = `${Math.max(cur.__measuredHeight, Math.ceil(visible))}px`;
     // ResizeObserver видит конечную высоту раньше первого кадра сворачивания.
     // Не обрезаем нижние строки и не сдвигаем прокрутку до конца движения.
     if (cur.__folding && parseFloat(h) < parseFloat(pg.style.height)) return;
@@ -8603,6 +8621,7 @@ window.__appStart = () => {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       clearTimeout(fillTimer);
+      for (const row of app.querySelectorAll(".row")) row.__motion?.finish();
       const pg = pagerGeo?.pg;
       if (pg?.__timeline) unlinkPill(pg, pg.scrollLeft / pagerW(pg));
       preparePagerLayers(pg);
@@ -8745,6 +8764,7 @@ window.__appStart = () => {
       pagerTouch = true;
       if (e.touches?.length === 1) swipeTrace?.down(pg, e.timeStamp, t);
       else swipeTrace?.cancel();
+      if (pgAnim) pgAnim.interrupted = true;
       if (pgAnim && pgAnim.autoPill) {
         pgAnim.autoPill = false;
         pillAnims.forEach(a => a.cancel());
@@ -8927,6 +8947,15 @@ window.__appStart = () => {
     else checkStop();
   }
   function pagerSettle(pg, i, delta, scrollEnd, x, corrected) {
+    // При задержке первого кадра WebKit может завершить прокрутку на
+    // исходной странице. Однократно повторяем цель, только пока нет жеста.
+    if (pgAnim && !pgAnim.interrupted && !pgAnim.retried && tapGoal == null &&
+        i === curIndex(pg) && i !== pgAnim.goal.w * 7 + pgAnim.goal.d) {
+      pgAnim.retried = true;
+      pg.scrollTo({left:(pgAnim.goal.w * 7 + pgAnim.goal.d) * pagerW(pg), behavior:REDUCED ? "auto" : "smooth"});
+      armSettle(pg, 350);
+      return;
+    }
     if (tapGoal != null && i !== tapGoal) {   // браузер после нажатия встал не туда — доезжаем туда, куда ехали
       const g = tapGoal; tapGoal = null;
       pg.scrollTo({ left: g * pagerW(pg), behavior: REDUCED ? "auto" : "smooth" });
@@ -9155,13 +9184,15 @@ window.__appStart = () => {
     const el = pillEl(), r = pillAt(f);
     if (!el || !r) return;
     const x = snap(startX ?? r.x), w = `${Math.round(r.w)}px`;   // Целые точки — при листании ширина не пишется каждый кадр
-    if (el.__px === x && el.__pw === w) return;
+    if (el.__px === x && el.__pw === w && el.__digits?.parentNode === el.parentNode &&
+        el.__digits.firstElementChild === el.__innerDigits) return;
     el.__px = x; el.__pw = w;
     if (el.style.width !== w) el.style.width = w;
     el.style.transform = `translate3d(${x}px,0,0)`;
     // «окно» таблетки с белыми цифрами едет вместе с ней, а строка цифр внутри — навстречу:
     // цифры стоят на месте, окно скользит по ним (два трансформа — всё на видеокарте)
-    const on = el.__digits || (el.__digits = el.parentNode.querySelector(".days-on"));
+    const on = el.__digits = el.__digits?.parentNode === el.parentNode ? el.__digits : el.parentNode.querySelector(".days-on");
+    el.__innerDigits = on?.firstElementChild;
     if (on) {
       if (on.style.width !== w) on.style.width = w;
       on.style.transform = `translate3d(${x}px,0,0)`;
@@ -9188,7 +9219,7 @@ window.__appStart = () => {
     inn.style.padding = grid.padding;
     inn.style.columnGap = grid.gap;
     putPill(c.p.d);
-    el.classList.add("ready");
+    el.classList.toggle("ready", !!pillPos[c.p.d]?.[1]);
     if (pg) {
       unlinkPill(pg);
       pg.__pillLayers = !REDUCED && window.ScrollTimeline && pillPos.length === 7
@@ -9415,11 +9446,16 @@ window.__appStart = () => {
     window.addEventListener("pointerup", e => {
       if (pointer !== e.pointerId) return;
       // Отпускание за пределами панели не должно оставлять ложную подсветку.
-      if (!bar.contains(e.target)) { restore(); return; }
+      if (!bar.contains(e.target) || (e.pointerType === "touch" &&
+          !bar.contains(document.elementFromPoint(e.clientX, e.clientY)))) { restore(); return; }
       fallback = setTimeout(restore, 100);
     }, {capture:true, passive:true});
     // Клик по пустому месту или по отключённой кнопке не меняет вкладку.
     bar.addEventListener("click", restore);
+    // Вне панели и при потере захвата у touch-события target может остаться кнопкой.
+    bar.addEventListener("lostpointercapture", e => {
+      if (pointer === e.pointerId && !fallback) restore();
+    });
     window.addEventListener("pagehide", restore);
     window.addEventListener("blur", restore);
     document.addEventListener("visibilitychange", restore);
@@ -10373,11 +10409,8 @@ window.__appStart = () => {
     let suspended = false;
     function sync(state) {
       const run = state.visible && !state.handoff && !suspended && !document.hidden && !diagnosticOff.has("aurora");
-      if (run && !state.running && busyFrames() && !state.resume && !state.layers[0]?.anim) {
-        state.resume = setTimeout(() => { state.resume = 0; sync(state); }, 180);
-        return;
-      }
-      if (state.resume) { clearTimeout(state.resume); state.resume = 0; }
+      // Видимость уже проверена наблюдателем. Не откладываем запуск
+      // на каждом медленном кадре, иначе свет замирает на всю прокрутку.
       // Короткое исчезновение при прокрутке не меняет слои карточки.
       if (run && state.release) { clearTimeout(state.release); state.release = 0; }
       if (!run && state.cabinet && state.running && !state.release) {
@@ -10387,9 +10420,10 @@ window.__appStart = () => {
             for (const layer of state.layers) layer.el.style.willChange = "auto";
         }, 600);
       }
-      if (state.running === run) return;
+      if (state.running === run && (!run || state.layers.every(l => l.anim?.playState === "running"))) return;
+      const changed = state.running !== run;
       state.running = run;
-      if (canAnim) runningLights += run ? 1 : -1;
+      if (canAnim && changed) runningLights += run ? 1 : -1;
       for (const layer of state.layers) {
         try {
           if (!run) {
@@ -10398,7 +10432,7 @@ window.__appStart = () => {
             continue;
           }
           layer.el.style.willChange = "";
-          if (!layer.anim) {
+          if (!layer.anim || layer.anim.playState === "idle") {
             layer.anim = layer.el.animate(frames(layer.spec), { duration: LOOP * 1000, iterations: Infinity, easing: "linear" });
             layer.anim.currentTime = (performance.now() - t0) % (LOOP * 1000);
           } else layer.anim.play();
@@ -10428,7 +10462,7 @@ window.__appStart = () => {
         box.prepend(el);
         let anim = null;
         const phase = lightPhase.get(h.dataset.k)?.get(spec.cls);
-        if (canAnim && (Number.isFinite(phase) || h.classList.contains("cab-hero"))) {
+        if (canAnim && (Number.isFinite(phase) || state.cabinet || h.closest("[data-cur]"))) {
           try {
             anim = el.animate(frames(spec), { duration:LOOP * 1000, iterations:Infinity, easing:"linear" });
             anim.pause();
@@ -10437,13 +10471,18 @@ window.__appStart = () => {
         }
         state.layers.push({ el, spec, anim });
       }
-      if (io) io.observe(h);
-      else if (canAnim) sync(state);
+      // WebKit может прислать первое пересечение уже после проявления
+      // вкладки. Для активного экрана начинаем сразу, без замера геометрии.
+      // Первое событие наблюдателя остановит невидимые карточки.
+      if (io) {
+        io.observe(h);
+        state.visible = state.cabinet || !!h.closest("[data-cur]");
+      }
+      if (canAnim && state.visible) sync(state);
     }
     onAppDom(recs => {
       if (tracked.size && recs.some(r => r.removedNodes.length)) {
-        for (const [h, state] of tracked) if (!app.contains(h)) {
-          clearTimeout(state.resume);
+        for (const [h, state] of [...tracked]) if (!app.contains(h) || state.layers.some(l => !h.contains(l.el))) {
           clearTimeout(state.release);
           if (canAnim && state.running) runningLights--;
           tracked.delete(h);
@@ -10455,6 +10494,7 @@ window.__appStart = () => {
           for (const layer of state.layers) { layer.anim?.cancel(); layer.el.remove(); }
           h.querySelector(":scope > .hlights:empty")?.remove();
           delete h.dataset.io;
+          if (app.contains(h)) attach(h);
         }
       }
       for (const r of recs) for (const n of r.addedNodes) {
@@ -10469,14 +10509,14 @@ window.__appStart = () => {
       holdSnapshotAurora = phases => {
         if (!phases?.size || diagnosticOff.has("aurora")) return () => {};
         const held = [], token = Symbol();
-        for (const hero of app.querySelectorAll(".cab-hero")) {
+        for (const hero of app.querySelectorAll(".cab-hero, [data-cur] [data-hero]")) {
           if (!tracked.has(hero)) attach(hero);
           const state = tracked.get(hero);
-          if (!state || !state.layers.some(l => phases.has((hero.dataset.k || "") + "/" + l.spec.cls))) continue;
+          if (!state || !state.layers.some(l => phases.has(lightKey(hero) + "/" + l.spec.cls))) continue;
           state.handoff = token;
           sync(state);
           for (const layer of state.layers) {
-            const time = phases.get((hero.dataset.k || "") + "/" + layer.spec.cls);
+            const time = phases.get(lightKey(hero) + "/" + layer.spec.cls);
             if (!Number.isFinite(time)) continue;
             try {
               if (!layer.anim) layer.anim = layer.el.animate(frames(layer.spec), { duration:LOOP * 1000, iterations:Infinity, easing:"linear" });
@@ -10495,7 +10535,10 @@ window.__appStart = () => {
         };
       };
       refreshLights = () => { for (const state of tracked.values()) sync(state); };
-      document.addEventListener("visibilitychange", refreshLights);
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) dropFadingSnapshot();
+        refreshLights();
+      });
       window.addEventListener("pagehide", () => { suspended = true; refreshLights(); });
       window.addEventListener("pageshow", () => {
         suspended = false;
@@ -10972,7 +11015,7 @@ window.__appStart = () => {
       }
     }
     function start(control120 = false) {
-      if (!adminStats || run || controlTest.active()) return;
+      if (!adminStats || run || controlTest.active() || lightTest.active()) return;
       if (control120) panel.querySelectorAll("input").forEach(el => { el.checked=false; });
       panel.close();
       badge=document.createElement("button");
@@ -11323,6 +11366,7 @@ window.__appStart = () => {
       else openPanel();
     }
     function openPanel() {
+      if (lightTest.active()) return toast("Сначала останови диагностику подсветки.");
       if (!adminStats || run || panel?.open || controlTest.active()) return;
       pending=false;
       if (!panel) {
@@ -11420,8 +11464,171 @@ window.__appStart = () => {
     }
     return {note,settled,beginTouch,revoke,active:()=>!!run};
   })();
-  // Контрольный опыт: изолируем обработчики приложения, не меняя обычный интерфейс.
-  // Все результаты локальны, без пользовательских данных, и не являются FPS дисплея.
+  // Только ручной локальный замер. Никаких ссылок на посещённые страницы в отчёте.
+  const lightTest = (() => {
+    const build = document.querySelector('meta[name="app-ver"]').content;
+    const names = {schedule:"Расписание",teachers:"Преподаватели",teacher:"Преподаватель",cabinet:"Кабинет",settings:"Настройки",stats:"Статистика",notif:"Уведомления"};
+    let run, panel, report = "";
+    const visible = el => {
+      const r = el.getBoundingClientRect();
+      return r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth && r.width && r.height;
+    };
+    function sample() {
+      const r = run;
+      if (!r || document.hidden || !adminStats) return;
+      const t = performance.now() - r.start, section = names[view] || "Другой экран";
+      const problems = new Set(), pending = new Map();
+      r.samples++;
+      r.views.add(section);
+      const note = (msg, confirm=false) => {
+        const key=section+" · "+msg;
+        if (confirm) {
+          pending.set(key,r.pending.get(key) ?? t);
+          if (!r.pending.has(key)) return;
+        }
+        problems.add(key);
+      };
+      function check(el, label, shadow=false) {
+        r.seen.add(label);
+        if (!el) { note(label+" · нет элемента"); return; }
+        const css = getComputedStyle(el);
+        if (css.display==="none" || css.visibility!=="visible" || +css.opacity < .03 ||
+            !el.offsetWidth || !el.offsetHeight) note(label+" · скрыт или нулевой размер");
+        else if (shadow && css.boxShadow==="none") note(label+" · нет тени");
+      }
+      if (!navBusy && !ROOT.classList.contains("swiping")) {
+        if (tabInner && visible(tabInner)) {
+          check(lens,"Вкладка");
+          check(lensGlass,"Стекло вкладки",true);
+          const active=tabInner.querySelector(".tab.on");
+          if (active && lens && performance.now()-lensStart > lensDuration+150 && !tabInner.matches(":active")) {
+            const a=active.getBoundingClientRect(), b=lens.getBoundingClientRect();
+            if (Math.abs(a.left+a.right-b.left-b.right)>8) note("Вкладка · смещение подсветки",true);
+          }
+        }
+        // Проверяем только рамки в покое. Прокрутка страницы за край
+        // окна и намеренные маски анимаций не считаются обрезанием.
+        if (!scrolling && !pagerTouch && !pgAnim && !app.querySelector("[data-fx],[data-folding],[data-nmotion]")) {
+          const boxes=new Map();
+          const rect=el=>{
+            if (!boxes.has(el)) boxes.set(el,el.getBoundingClientRect());
+            return boxes.get(el);
+          };
+          const cards=app.querySelectorAll("[data-cur] :is(.card,.cc,.hero),.cab-hero,.cab-card,.list,.tcard,.days,.st-hero");
+          for (const el of cards) {
+            const b=rect(el);
+            if (!b.width || !b.height || b.bottom<=0 || b.top>=innerHeight || el.closest(".page:not([data-cur])")) continue;
+            const label=el.matches(".card,.cc")?"Пара":el.matches(".hero")?"Aurora":el.matches(".days")?"Неделя":el.matches(".cab-card")?"Кабинет":el.matches(".list")?"Список":"Карточка";
+            r.seen.add("Границы");
+            for (let a=el.parentElement; a && a!==document.body; a=a.parentElement) {
+              const cs=getComputedStyle(a), box=rect(a);
+              const x=cs.overflowX!=="visible", y=cs.overflowY!=="visible";
+              const sides=[];
+              if (x && b.left<box.left-1) sides.push("слева");
+              if (x && b.right>box.right+1) sides.push("справа");
+              if (y && b.top<box.top-1) sides.push("сверху");
+              if (y && b.bottom>box.bottom+1) sides.push("снизу");
+              if (sides.length) { note(label+" · рамка обрезана "+sides.join(", "),true); break; }
+            }
+          }
+        }
+        const days=app.querySelector(".days");
+        if (days && visible(days)) {
+          const pill=days.querySelector(".pill"), digits=days.querySelector(".days-on");
+          check(pill,"День",true);
+          check(digits,"Цифры дня");
+          if (pill && digits && Math.abs(pill.getBoundingClientRect().left-digits.getBoundingClientRect().left)>2)
+            note("День · смещение цифр");
+        }
+        const header=app.querySelector(".sbar.stuck");
+        if (header && visible(header) && glassOn() && CSS.supports("backdrop-filter","blur(1px)")) {
+          r.seen.add("Стекло недели");
+          if (getComputedStyle(header,"::before").backdropFilter==="none") note("Стекло недели · без размытия");
+        }
+        for (const h of app.querySelectorAll("[data-cur] [data-hero],.cab-hero")) {
+          if (!visible(h)) continue;
+          check(h,"Карточка Aurora");
+          for (const [cls,label] of [[".hglow","Свечение"],[".hstreak","Блик"]]) {
+            const el=h.querySelector(cls);
+            check(el,label);
+            if (el && !fadingSnapshot && !REDUCED && ROOT.dataset.lv!=="static" && el.animate && el.getAnimations &&
+                !el.getAnimations().some(a=>a.playState==="running")) note(label+" · анимация остановлена",true);
+          }
+        }
+        for (const row of app.querySelectorAll("[data-cur] .row.live, [data-cur] .row.next")) {
+          if (!row.__motion && visible(row)) check(row.querySelector(".cc,.card"),"Карточка пары",true);
+        }
+      }
+      for (const issue of problems) {
+        if (!r.prev.has(issue)) {
+          r.total++;
+          if (r.log.length<80) r.log.push(((pending.get(issue) ?? t)/1000).toFixed(2)+" с · "+issue);
+        }
+      }
+      r.prev=problems; r.pending=pending;
+      const left=Math.max(0,Math.ceil(60-t/1000));
+      if (r.left!==left) { r.left=left; r.badge.textContent="Стоп · "+left+" с"; }
+    }
+    function finish(reason,show=true) {
+      const r=run;
+      if (!r) return;
+      run=null;
+      clearInterval(r.timer);
+      clearTimeout(r.end);
+      r.badge.remove();
+      report=["СОДП-55у · подсветка · "+build,reason+" · "+((performance.now()-r.start)/1000).toFixed(1)+" с · проверок "+r.samples,
+        [...r.views].join(", "),"Проверены элементы · "+([...r.seen].join(", ")||"нет"),
+        "Сигналов · "+r.total+(r.total>80?" (первые 80)":""),
+        ...r.log,"Проверка DOM и CSS каждые 200 мс. Паузы, обрезание и сдвиг вкладки отмечаются при двух последовательных наблюдениях. Возможны пропуски коротких вспышек и ошибок отрисовки GPU."].join("\n");
+      if (show && adminStats && !document.hidden) open();
+    }
+    function start() {
+      if (!adminStats || run || phoneTest.active() || controlTest.active()) return;
+      panel.close();
+      const badge=document.createElement("button");
+      badge.id="phone-stop";
+      badge.onclick=()=>finish("Остановлено вручную");
+      document.body.append(badge);
+      run={badge,start:performance.now(),samples:0,total:0,log:[],prev:new Set(),pending:new Map(),seen:new Set(),views:new Set(),
+        timer:setInterval(sample,200),end:setTimeout(()=>finish("Завершено"),60000)};
+      sample();
+    }
+    function open() {
+      if (!panel) {
+        panel=document.createElement("dialog");
+        panel.id="light-test";
+        panel.setAttribute("aria-labelledby","light-title");
+        panel.innerHTML=`<h2 id="light-title">Диагностика подсветки</h2>
+          <p>За 60 секунд полистай дни, раскрой пару, открой кабинет и вернись назад. Для досрочного завершения нажми «Стоп».</p>
+          <p>Отчёт хранится до перезагрузки приложения. Тест проверяет стили и анимации, экран не записывается.</p>
+          <textarea readonly aria-label="Отчёт"></textarea><button data-ct="copy">Скопировать отчёт</button>
+          <button data-ct="start">Начать проверку</button><button data-close>Закрыть</button>`;
+        document.body.append(panel);
+        panel.querySelector("[data-close]").onclick=()=>panel.close();
+        panel.querySelector("[data-ct=start]").onclick=start;
+        panel.querySelector("[data-ct=copy]").onclick=async e=>{
+          const btn=e.currentTarget;
+          try { await navigator.clipboard.writeText(report); btn.textContent="Скопировано"; }
+          catch { const ta=panel?.querySelector("textarea"); ta?.focus(); ta?.select(); btn.textContent="Выделено · скопируй вручную"; }
+        };
+      }
+      const ta=panel.querySelector("textarea"), copy=panel.querySelector("[data-ct=copy]");
+      ta.value=report;
+      copy.textContent="Скопировать отчёт";
+      copy.hidden=ta.hidden=!report;
+      if (!panel.open) panel.showModal();
+    }
+    app.addEventListener("click",e=>{
+      if (!adminStats || view!=="stats" || !e.target.closest("[data-light-test]")) return;
+      if (run || phoneTest.active() || controlTest.active()) return toast("Сначала останови текущий замер.");
+      open();
+    });
+    document.addEventListener("visibilitychange",()=>{ if (document.hidden) finish("Приложение свёрнуто",false); });
+    window.addEventListener("pagehide",()=>finish("Выход",false));
+    return {active:()=>!!run,revoke(){finish("",false); report=""; panel?.remove(); panel=null;}};
+  })();
+
+  // Контрольный опыт с изолированными обработчиками.
   const controlTest = (() => {
     const build = document.querySelector('meta[name="app-ver"]').content;
     const key = "sodp.control.v1."+build;
@@ -11567,7 +11774,7 @@ window.__appStart = () => {
         </style><body>${blank?"":motion?`<main><h1>Проверка движения</h1><p>CSS transform</p><div class="motion-lane"><div class="motion-dot motion-css"></div></div><p>WAAPI transform</p><div class="motion-lane"><div class="motion-dot motion-waapi"></div></div><p>JavaScript rAF</p><div class="motion-lane"><div class="motion-dot motion-js"></div></div><button class="motion-target">${o.motionInput==="synthetic"?"Программный ввод: не касайся экрана":"Касайся здесь раз в секунду"}</button><p>Сравни движение полос глазами. Измеряется только rAF, не кадры дисплея.</p></main>`:`<main><h1>Расписание</h1><div class="week"><button data-dir="-1" aria-label="Назад">‹</button><b>Учебная неделя</b><button data-dir="1" aria-label="Вперёд">›</button></div><div class="pager">${days}</div></main>`}</body></html>`;
     }
     function series(kind){
-      if(run || !adminStats || phoneTest.active()) return;
+      if(run || !adminStats || phoneTest.active() || lightTest.active()) return;
       const base = {mode:"gesture",events:"touch",scope:"local",action:"manipulation",
         press:true,contain:false,layer:false,nav:"smooth",light:false};
       const cases = kind==="pair" ?
@@ -11578,7 +11785,7 @@ window.__appStart = () => {
       start({kind,index:0,results:[],cases:cases.map(([name,opts])=>({...base,...opts,name}))});
     }
     function start(batch=null){
-      if(run||!adminStats||phoneTest.active()||document.hidden)return;
+      if(run||!adminStats||phoneTest.active()||lightTest.active()||document.hidden)return;
       const o=batch ? batch.cases[batch.index] : options();
       panel.close();
       const r=run={o,batch,originView:view,originY:window.scrollY,intervals:[],calls:[],touches:[],pending:[],cleanup:[],
@@ -11875,7 +12082,7 @@ window.__appStart = () => {
     function oLive(r){return r.o.mode==="live";}
     app.addEventListener("click",e=>{
       if(!adminStats||view!=="stats"||!e.target.closest("[data-control-test]"))return;
-      if(run||phoneTest.active()){toast("Сначала останови текущий замер.");return;}
+      if(run||phoneTest.active()||lightTest.active()){toast("Сначала останови текущий замер.");return;}
       open();
     });
     document.addEventListener("visibilitychange",()=>{
