@@ -422,6 +422,10 @@
   }
   // Меняем карточку и без нового снимка, в том числе при работе без сети.
   let examTimer = 0, examDeadline = Infinity;
+  function armExamTimer() {
+    if (Number.isFinite(examDeadline))
+      examTimer = setTimeout(drawWhenIdle, Math.max(0, examDeadline - nowMs()));
+  }
   function scheduleExamChange() {
     clearTimeout(examTimer);
     examDeadline = Infinity;
@@ -431,7 +435,7 @@
     const d = today();
     const midnight = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate() + 1, -4);
     examDeadline = Math.min(midnight, examEnd(next));
-    examTimer = setTimeout(drawWhenIdle, Math.max(0, examDeadline - nowMs()));
+    armExamTimer();
   }
   const kindClass = (kind) => /экзам/i.test(kind) ? "cab-bad" : /зач/i.test(kind) ? "k-prac" : "k-oth";
   // Оценка именно за это событие сессии: тот же предмет (без учёта ё, кавычек, пробелов) и тот же вид контроля,
@@ -2006,8 +2010,7 @@
         // Восстанавливаем тот же таймер без обхода зачётки в кадре возврата.
         clearTimeout(examTimer);
         examDeadline = homeCache.until;
-        if (Number.isFinite(examDeadline))
-          examTimer = setTimeout(drawWhenIdle, Math.max(0, examDeadline - nowMs()));
+        armExamTimer();
         app().preparedCabinet?.();
         loadOnMount();
         return;

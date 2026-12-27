@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="dadb7338277c">
+<meta name="app-ver" content="7511b378db6c">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -71,7 +71,7 @@
 <!-- Шрифты лежат рядом (fonts/); если скачать их не удалось, fonts.css подтягивает Google Fonts -->
 <!-- не задерживает первый кадр: правила шрифтов подключаются, как только загрузятся (текст и так рисуется с подменой) -->
 <link rel="preload" href="cabinet.css" as="style">
-<link rel="preload" href="cabinet.js?v=dadb7338277c" as="script" integrity="sha256-2ttzOCd8R50ii0nPLhux6ksgUBbSOJ28zvGkJ00Aeoo=">
+<link rel="preload" href="cabinet.js?v=7511b378db6c" as="script" integrity="sha256-dRGzeNtsBw3rs77xAUul5dv309a7gsS1D23e47DQmxo=">
 <link rel="stylesheet" href="fonts/fonts.css" media="print" onload="this.media='all'" onerror="this.media='all'">
 <noscript><link rel="stylesheet" href="fonts/fonts.css"></noscript>
 <script>
@@ -1383,6 +1383,10 @@ html[data-theme="dark"] .c1 { background: #3987e5; } html[data-theme="dark"] .c2
   will-change: transform;
 }
 @media (prefers-reduced-motion: no-preference) {
+  @media (pointer: coarse) {
+    body > .tabs .tab { will-change: transform; }
+    #app .page.cur .row[data-press-ready] .cc { will-change: transform; }
+  }
   .tabs .lens.ready {
     transition: transform var(--travel, 370ms) cubic-bezier(.30, 0, .34, 1);
   }
@@ -2133,7 +2137,7 @@ html.d3[data-lv="static"] .hero .hglow, html.d3[data-lv="static"] .hero .hstreak
   </div>
 </nav>
 
-<script src="cabinet.js?v=dadb7338277c" integrity="sha256-2ttzOCd8R50ii0nPLhux6ksgUBbSOJ28zvGkJ00Aeoo="></script>
+<script src="cabinet.js?v=7511b378db6c" integrity="sha256-dRGzeNtsBw3rs77xAUul5dv309a7gsS1D23e47DQmxo="></script>
 <script>
 window.__appStart = () => {
   "use strict";
@@ -2671,10 +2675,16 @@ window.__appStart = () => {
     // элементе, а не на всём документе в течение жизни вложенного экрана.
     const ZONE = ".nlist";
     const bMove = (e) => { if (blocking && live.length) dMove(e); };
+    let lastMoveSample = -Infinity;
     const pMove = (e) => {
       if (live.length && !blocking) dMove(e);
+      // Движение жеста обрабатываем всегда. Только фоновому счётчику
+      // достаточно продлевать окно 450 мс с запасом.
+      const now=performance.now();
+      if (!swipeTrace && now-lastMoveSample<80) return;
+      lastMoveSample=now;
       if (swipeTrace?.autoScroll) stopWindowMark();
-      perfAct("касание");
+      perfAct("касание",now);
     };
     function zones(root) {
       for (const el of root.matches(ZONE) ? [root] : root.querySelectorAll(ZONE)) {
@@ -7863,6 +7873,18 @@ window.__appStart = () => {
       const first = rows.findIndex(row => row.getBoundingClientRect().bottom > 0);
       if (first > 0) rows.push(...rows.splice(0,first));
     }
+    // Только две первые видимые компактные карточки, в паузе между жестами.
+    if (touchPager && !REDUCED) {
+      const ready=[];
+      for (const row of rows) {
+        if (!row.querySelector(".cc")) continue;
+        const box=row.getBoundingClientRect();
+        if (box.top>=innerHeight) break;
+        if (box.bottom>0) ready.push(row);
+        if (ready.length===2) break;
+      }
+      for(const row of rows) row.toggleAttribute("data-press-ready",ready.includes(row));
+    }
     let cursor = 0;
     function slice() {
       if (page !== currentPage(pg) || !page.isConnected || c.data !== curPos()?.data) return false;
@@ -10557,7 +10579,7 @@ window.__appStart = () => {
   // По часам входа в JS в обеих сериях. Интервал относится к последнему
   // касанию по времени своего конца. Перекрывающиеся окна не суммируем.
   function inputWindows(calls, events) {
-    const first=[], second=[], affected=new Set(), early=new Set();
+    const first=[], second=[], onset=[], affected=new Set(), early=new Set();
     const sorted=events.slice().sort((a,b)=>a.begin-b.begin);
     let j=-1;
     for (let i=1;i<calls.length;i++) {
@@ -10566,13 +10588,14 @@ window.__appStart = () => {
       if (j<0) continue;
       const t=sorted[j], age=end-t.begin, gap=end-calls[i-1];
       if (age>=100 || gap<=0 || calls[i-1]<t.floor || end>=t.ceiling) continue;
+      if (age<25) onset.push(gap);
       (age<50 ? first : second).push(gap);
       if (gap>25) {
         affected.add(t);
         if (age<50) early.add(t);
       }
     }
-    return {first,second,all:first.concat(second),affected:affected.size,early:early.size};
+    return {onset,affectedEvents:affected,first,second,all:first.concat(second),affected:affected.size,early:early.size};
   }
   function createSwipeTrace() {
     const gestures = [], cards = [], attempts = [];
@@ -10989,6 +11012,32 @@ window.__appStart = () => {
       }
       return total;
     }
+    const hzKey="sodp.hz120.summary.v1";
+    function compareMinute(r,active,idle,lines){
+      if(!active.length || !idle.length || !r.touchEvents.length) {
+        lines.push("Сравнение сборок · нужны покой, действия и касания.");
+        return;
+      }
+      const hz=a=>1000*a.length/a.reduce((x,y)=>x+y,0);
+      const sample={build,env:[innerWidth,innerHeight,devicePixelRatio,inTG,STANDALONE,REDUCED,r.off.join(",")].join("/"),
+        idle:hz(idle),rate:hz(active),slow:100*active.filter(x=>x>25).length/active.length,
+        n:r.touchEvents.length,swipes:r.trace.gestures.length,share:active.length/r.all.length};
+      try{
+        const list=JSON.parse(localStorage.getItem(hzKey)||"[]");
+        const prev=list.find(x=>x.build!==build);
+        if(sample.n>=8 && idle.length>=60 && active.length>=100)
+          localStorage.setItem(hzKey,JSON.stringify(prev?[sample,prev]:[sample]));
+        else {lines.push("Сравнение сборок · мало данных для базы.");return;}
+        if(!prev){lines.push("Контроль 120 Гц · база для следующей сборки сохранена.");return;}
+        if(prev.env!==sample.env || Math.abs(prev.idle-sample.idle)>prev.idle*.1 ||
+          Math.abs(sample.share-prev.share)>.15 || Math.abs(sample.n-prev.n)>prev.n*.25 ||
+          Math.abs(sample.swipes-prev.swipes)>Math.max(2,prev.swipes*.25)){
+          lines.push("Сравнение с "+prev.build+" · частота, условия или действия различаются.");return;
+        }
+        lines.push("Сравнение с "+prev.build+" · действия без покоя, текущая минус предыдущая · Δ "+
+          num(sample.rate-prev.rate)+" Гц rAF · доля >25 мс Δ "+Math.round((sample.slow-prev.slow)*100)/100+" п. п.");
+      }catch{lines.push("Сравнение сборок · локальная история недоступна.");}
+    }
     function reportTouches(r,lines) {
       const touches = r.touchEvents;
       lines.push("", "Первое касание · совпадения по времени, без вывода о причине");
@@ -10996,6 +11045,7 @@ window.__appStart = () => {
         " · ожидание >25 мс · " + touches.filter(t=>t.end-t.begin>25).length);
       const windows = inputWindows(r.frameCalls,touches);
       lines.push("От метки касания до конца интервала вызовов rAF · при пересечении берём последнее касание",
+        "0–25 мс · "+stats(windows.onset,true),
         "0–50 мс · "+stats(windows.first,true),
         "50–100 мс · "+stats(windows.second,true),
         "0–100 мс · "+stats(windows.all,true),
@@ -11105,6 +11155,7 @@ window.__appStart = () => {
         lines.push("Действия без покоя · "+describe(active), "Покой · "+describe(idle),
           "Окна касаний · "+describe(touch),
           "Окна действий до 500 мс. Покой — интервалы вне окон.");
+        if(reason==="Лимит времени" && elapsed>=59000) compareMinute(r,active,idle,lines);
         const attempts = r.trace.attempts.filter(a=>!a.edge);
         const missed = attempts.filter(a=>a.horizontal && !a.scroll).length;
         const switched = attempts.filter(a=>a.to != null && a.from !== a.to).length;
@@ -11313,7 +11364,7 @@ window.__appStart = () => {
           if (action==="close") panel.close();
           if (action==="delete") {
             result=area.value="";
-            try {sessionStorage.removeItem(key);} catch {}
+            try {sessionStorage.removeItem(key);localStorage.removeItem(hzKey);} catch {}
             panel.querySelector("section").hidden=true;
             status.textContent="Отчёт удалён";
           }
@@ -11351,7 +11402,7 @@ window.__appStart = () => {
       panel?.close();
       panel?.remove();
       panel=null;
-      try { sessionStorage.removeItem(key); } catch {}
+      try { sessionStorage.removeItem(key); localStorage.removeItem(hzKey); } catch {}
     }
     function beginTouch(e,now) {
       const r = run;
@@ -11388,6 +11439,33 @@ window.__appStart = () => {
         "n="+n+" · медиана "+round(s[Math.floor((n-1)/2)])+" · p95 "+round(s[Math.ceil(n*.95)-1])+
         " · макс. "+round(s[n-1])+" мс"+(frames?" · >25 мс "+s.filter(v=>v>25).length+"/"+n:"");
     }
+    // Только агрегаты двух последних версий. Исходные события и координаты не сохраняются.
+    const historyKey="sodp.control.history.v2";
+    function clearHistory(){try{localStorage.removeItem(historyKey);}catch{}}
+    function comparable(a,b){
+      return a && b && !a.dirty && !b.dirty && a.n>=8 && b.n>=8 && b.hz>0 &&
+        Math.abs(a.hz-b.hz)<b.hz*.1 && Math.abs(a.n-b.n)<=3 && a.env===b.env;
+    }
+    function compareBuilds(id,rows){
+      try{
+        const db=JSON.parse(localStorage.getItem(historyKey)||"{}");
+        const list=db[id]||[];
+        const prev=list.find(x=>x.build!==build);
+        const lines=rows.map((x,i)=>{
+          const y=prev?.rows[i];
+          if (!comparable(x,y) || x.name!==y.name) return x.name+" · нет сопоставимой серии";
+          return x.name+" · ожидание Δ "+round(x.wait-y.wait)+" мс · касаний с паузой Δ "+
+            round(100*(x.bad/x.n-y.bad/y.n))+" на 100";
+        });
+        if(rows.some(x=>comparable(x,x))){
+          const current=list.find(x=>x.build===build)?.rows||[];
+          db[id]=[{build,rows:rows.map((x,i)=>comparable(x,x)?x:current[i]||null)},...(prev?[prev]:[])];
+          localStorage.setItem(historyKey,JSON.stringify(db));
+        }
+        return prev ? "\nСравнение с "+prev.build+" · текущая минус предыдущая\n"+lines.join("\n") :
+          "\nНет базы предыдущей сборки. Сохраняются только сопоставимые этапы на этом устройстве.";
+      }catch{return "\nСравнение сборок недоступно в локальном хранилище.";}
+    }
     function resultText() {
       return "СОДП-55у · контроль касаний · "+build+"\n"+
         "Интервалы rAF, не физическая частота дисплея. Изолированный макет не содержит обработчиков приложения, но делит ресурсы с открытой PWA.\n"+
@@ -11415,10 +11493,10 @@ window.__appStart = () => {
           <label><input data-ct="light" type="checkbox"> Только rAF, без наблюдателей ввода</label>
           <p>В реальном приложении настройки эффектов не меняются. «Только rAF» нужен для оценки накладных расходов измерения; касания в таком опыте не подсчитываются.</p>
           <button data-ct="start">Начать 20 с</button>
-          <p>Автоматические серии с фиксированными настройками. После сигнала касайся отмеченного места один раз в секунду. Между этапами выдерживай 5 секунд покоя.</p>
+          <p>Автоматические серии с фиксированными настройками. При каждой смене номера нажимай один раз. Счётчик «✓» показывает все касания, «◎» — попадания. Для сравнения нужны 8 и более одиночных попаданий в ритм. Сводки двух сборок остаются на устройстве до удаления отчётов. Между этапами выдерживай 5 секунд покоя.</p>
           <button data-ct="pair">Пустой экран и расписание · 2 × 20 с</button>
           <button data-ct="suite">Сравнить ввод · 7 × 20 с</button>
-          <p>В первом опыте нажимай на круг. Во втором нажимай на выделенную карточку. Проверяем Touch и Pointer Events, область обработчиков, touch-action, :active и will-change по одному на одинаковом макете.</p>
+          <p>Свайпом считаем смещение от 7 px, удержанием — нажатие дольше 500 мс без сдвига. В первом опыте нажимай на круг. Во втором нажимай на выделенную карточку. Проверяем Touch и Pointer Events, область обработчиков, touch-action, :active и will-change по одному на одинаковом макете.</p>
           <textarea readonly aria-label="Отчёт контрольного теста"></textarea>
           <button data-ct="copy">Скопировать всё</button><button data-ct="clear">Удалить отчёты</button>
           <div role="status"></div><button data-ct="close">Закрыть</button>`;
@@ -11430,7 +11508,7 @@ window.__appStart = () => {
           if (a==="start") start();
           else if(a==="pair" || a==="suite") series(a);
           else if(a==="close") panel.close();
-          else if(a==="clear") {reports=[]; save(); refresh();}
+          else if(a==="clear") {reports=[]; clearHistory(); save(); refresh();}
           else if(a==="copy") {
             const ta=panel.querySelector("textarea");
             try {await navigator.clipboard.writeText(ta.value);panel.querySelector("[role=status]").textContent="Скопировано";}
@@ -11578,26 +11656,71 @@ window.__appStart = () => {
       } else if(r.batch){
         const mark=r.mark=doc.querySelectorAll(".card")[1];
         mark.style.outline="3px solid #fff";
+        mark.style.outlineOffset="-3px";
+        mark.querySelector("small").textContent="Нажимай здесь по сигналу";
         mark.style.userSelect=mark.style.webkitUserSelect="none";
       }
       r.stop.textContent="Стоп · "+prefix+"5 с покоя";
+      if(r.o.mode==="live"&&!r.o.light){
+        const describe=(title,sel)=>{
+          const nodes=[...doc.querySelectorAll(sel)];
+          if(!nodes.length)return title+" · нет элементов";
+          const styles=nodes.map(el=>w.getComputedStyle(el));
+          return title+" · touch-action "+[...new Set(styles.map(css=>css.touchAction))].join(", ")+
+            " · will-change transform "+styles.filter(css=>css.willChange.includes("transform")).length+"/"+styles.length;
+        };
+        r.css="\nСтили перед замером, без подсчёта слоёв GPU\n"+
+          [describe("Карточки","#app .page.cur .cc"),describe("Лента","#app .pager"),
+           describe("Вкладки","body > .tabs .tab"),describe("Линза","body > .tabs .lens")].join("\n");
+      }
       r.start=w.performance.now();
-      r.outside=0;
       const pointerOnly=!!(r.batch && w.PointerEvent);
       r.source=pointerOnly?"pointerdown":"touchstart / мышь";
-      const capture=e=>{
+      let active=null, hits=0, beat=0, changed=false;
+      const passive={capture:true,passive:true};
+      function display(){
+        r.stop.textContent="Стоп · "+prefix+(beat?"касайся "+beat+"/15":"5 с покоя")+
+          (r.o.light?"":" · ✓"+r.touches.length+(r.mark?" ◎"+hits:""));
+      }
+      function capture(e){
         if(!r.first||!e.isTrusted||r.stop.contains(e.target))return;
         if(e.type==="touchstart"&&e.touches.length!==1)return;
         if(e.type==="pointerdown"&&(!e.isPrimary||(!pointerOnly&&e.pointerType==="touch")))return;
-        if(r.mark && !r.mark.contains(e.target)){r.outside++;return;}
         const now=w.performance.now(), stamp=e.timeStamp;
         const t=stamp>0&&now>=stamp&&now-stamp<60000?stamp:null;
-        const record={at:now,stamp:t,type:e.type,next:null};
-        r.touches.push(record);r.pending.push(record);
-      };
+        const hit=r.mark ? r.mark.contains(e.target) : null;
+        const p=e.touches?.[0]||e;
+        const record={at:now,stamp:t,type:e.type,next:null,hit,kind:"не завершено",beat};
+        if(hit)hits++;
+        active={record,x:p.clientX,y:p.clientY,id:p.identifier??p.pointerId,
+          touch:!!e.touches, finger:e.pointerType==="touch",moved:false,multi:false};
+        r.touches.push(record);r.pending.push(record);changed=true;
+      }
+      function track(e){
+        const a=active;
+        if(!a)return;
+        // pointerId и Touch.identifier не совпадают даже у одного пальца.
+        if(e.type==="touchstart" && a.finger && !a.touch){
+          a.touch=true;
+          a.id=e.changedTouches[0].identifier;
+        }
+        if(a.touch!==!!e.changedTouches)return;
+        if(e.touches?.length>1)a.multi=true;
+        const p=e.changedTouches?.[0]||e;
+        if(a.id!=null && (p.identifier??p.pointerId)!==a.id)return;
+        if(Math.max(Math.abs(p.clientX-a.x),Math.abs(p.clientY-a.y))>=7)a.moved=true;
+        if(e.type.endsWith("move")||e.type==="touchstart")return;
+        a.record.kind=a.multi?"мультитач":e.type.endsWith("cancel")?"отмена":
+          a.moved?"свайп":w.performance.now()-a.record.at>500?"удержание":"тап";
+        active=null;
+      }
       if(!r.o.light){
         for(const t of (pointerOnly ? ["pointerdown"] : ["touchstart","pointerdown"]))
-          listen(r,doc,t,capture,{capture:true,passive:true});
+          listen(r,doc,t,capture,passive);
+        // При нативной прокрутке pointercancel может прийти до первого смещения.
+        // Для пальца отслеживаем путь до touchend, без запрета прокрутки.
+        for(const t of ["touchstart","touchmove","touchend","touchcancel","pointermove","pointerup","pointercancel"])
+          listen(r,doc,t,track,passive);
       }
       // Одинаковый rAF-сборщик во всех режимах, без обновления DOM на кадр.
       function frame(t){
@@ -11608,10 +11731,18 @@ window.__appStart = () => {
         r.last=t;
         for(const p of r.pending)p.next=now;
         r.pending.length=0;
+        // Выводим подтверждение за пределами измеряемых 100 мс.
+        if(changed && now-r.touches.at(-1).at>=115){changed=false;display();}
         r.raf=w.requestAnimationFrame(frame);
       }
       r.raf=w.requestAnimationFrame(frame);
-      r.phase=setTimeout(()=>{if(run===r)r.stop.textContent="Стоп · "+prefix+"касайся";},5000);
+      function tick(){
+        if(run!==r)return;
+        beat=Math.min(15,1+Math.floor(Math.max(0,w.performance.now()-r.start-5000)/1000));
+        changed=false;display();
+        if(beat<15)r.phase=setTimeout(tick,Math.max(1,r.start+5000+beat*1000-w.performance.now()));
+      }
+      r.phase=setTimeout(tick,5000);
       r.timer=setTimeout(()=>finish("20 секунд"),20000);
     }
     function finish(reason, silent=false){
@@ -11624,12 +11755,27 @@ window.__appStart = () => {
       r.iframe?.remove();r.stop?.remove();
       if(r.first&&!silent&&adminStats){
         const o=r.o, end=r.w===window?performance.now():r.intervals.at(-1)?.end??r.start;
-        const idle=r.intervals.filter(x=>x.end<r.start+4800).map(x=>x.ms);
-        const motion=r.intervals.filter(x=>x.begin>r.start+5200);
-        const taps=r.touches.filter(t=>t.at>=r.start+5200);
-        const stamps=taps.filter(t=>t.stamp!==null && t.stamp>=r.start+5200);
+        const idle=r.intervals.filter(x=>x.end<r.start+5000).map(x=>x.ms);
+        const motion=r.intervals.filter(x=>x.begin>=r.start+5000);
+        const taps=r.touches.filter(t=>t.at>=r.start+5000);
+        const stamps=taps.filter(t=>t.stamp!==null);
         const queue=stamps.map(t=>t.at-t.stamp);
-        const win=inputWindows(r.calls,stamps.map(t=>({begin:t.stamp,floor:r.start,ceiling:Infinity})));
+        const events=stamps.map(t=>({begin:t.stamp,floor:r.start,ceiling:Infinity,t}));
+        const win=inputWindows(r.calls,events);
+        const complete=events.filter((x,i)=>Math.min(events[i+1]?.begin??Infinity,r.calls.at(-1)??0)>=x.begin+100);
+        const bad=a=>a.filter(x=>win.affectedEvents.has(x)).length;
+        const rate=a=>a.length?bad(a)+"/"+a.length+" · "+round(100*bad(a)/a.length)+" на 100":"нет данных";
+        const group=(title,fn)=>{
+          const n=taps.filter(fn).length;
+          return title+" "+n+" · с паузой "+rate(complete.filter(x=>fn(x.t)));
+        };
+        const target=t=>t.hit===true, miss=t=>t.hit===false;
+        const kinds=[...new Set(taps.map(t=>t.kind))].map(k=>group(k,t=>t.kind===k)).join("\n");
+        const beats=new Map();
+        for(const t of taps)beats.set(t.beat,(beats.get(t.beat)||0)+1);
+        const clean=complete.filter(({t})=>target(t)&&t.kind==="тап"&&t.beat>0&&beats.get(t.beat)===1);
+        const split=r.mark?"\n"+group("В мишени",target)+"\n"+group("Вне мишени",miss)+
+          "\nОдиночных попаданий в ритм с полным окном · "+clean.length:"";
         const crossing=[], nearby=[];
         for(const f of motion){
           if(taps.some(t=>(t.stamp??t.at)<f.end&&t.at>=f.begin))crossing.push(f.ms);
@@ -11638,12 +11784,13 @@ window.__appStart = () => {
         const label=o.mode==="blank"||o.mode==="live"?"": "\nПараметры макета · touch-action "+o.action+" · :active "+o.press+" · contain "+o.contain+" · will-change "+o.layer+
           (o.mode==="gesture"?" · "+o.events+" · "+o.scope+" · кнопки "+o.nav:"");
         const id=r.batch ? (r.batch.index+1)+"/"+r.batch.cases.length+" "+o.name+" · " : "";
-        reports.push(id+modes[o.mode]+" · "+reason+" · "+round(Math.max(0,end-r.start)/1000)+" с · "+(o.light?"только rAF":"rAF + ввод")+label+
+        reports.push(id+modes[o.mode]+" · "+reason+" · "+round(Math.max(0,end-r.start)/1000)+" с · "+(o.light?"только rAF":"rAF + ввод")+label+(r.css||"")+
           "\nПокой (первые 5 с, без перехода) · "+stats(idle,true)+"\nПосле 5 с · "+stats(motion.map(x=>x.ms),true)+
-          (o.light?"":"\nНачал касаний/нажатий · "+taps.length+" (в покое "+r.touches.filter(t=>t.at<r.start+4800).length+")"+
-          "\nИсточник · "+r.source+" · вне мишени "+r.outside+
+          (o.light?"":"\nНачал касаний/нажатий · "+taps.length+" (в покое "+r.touches.filter(t=>t.at<r.start+5000).length+")"+
+          "\nИсточник · "+r.source+split+"\n"+kinds+
+          "\nПолные окна 100 мс · касаний с интервалом >25 мс · "+rate(complete)+
           "\nМетка события → обработчик · "+stats(queue)+
-          "\nВызовы rAF после метки · 0–50 мс · "+stats(win.first,true)+
+          "\nВызовы rAF после метки · 0–25 мс · "+stats(win.onset,true)+"\n0–50 мс · "+stats(win.first,true)+
           "\n50–100 мс · "+stats(win.second,true)+"\n0–100 мс · "+stats(win.all,true)+
           "\nКасаний с интервалом >25 мс за первые 100 мс · "+win.affected+"/"+queue.length+
           "\nОбработчик → следующий вызов rAF · "+stats(taps.filter(t=>t.next!==null).map(t=>t.next-t.at))+
@@ -11655,18 +11802,18 @@ window.__appStart = () => {
           const b=r.batch;
           const median=a=>a.length?round(a.slice().sort((x,y)=>x-y)[Math.floor((a.length-1)/2)]):null;
           const hz=idle.length?round(1000*idle.length/idle.reduce((a,v)=>a+v,0)):0;
-          b.results.push({name:o.name,hz,n:queue.length,wait:median(queue),bad:win.affected,
-            dirty:r.outside>0||r.touches.some(t=>t.at<r.start+4800)});
+          const env=[innerWidth,innerHeight,devicePixelRatio,r.source,REDUCED,document.documentElement.dataset.theme].join("/");
+          b.results.push({name:o.name,hz,env,n:clean.length,wait:median(clean.map(x=>x.t.at-x.begin)),bad:bad(clean),
+            dirty:clean.length<taps.length*.8||r.touches.some(t=>t.at<r.start+5000)});
           if(b.index===b.cases.length-1){
             const base=b.results[0];
             const rows=b.results.map(x=>{
-              const valid=x.n>=8 && base.n>=8 && !x.dirty && !base.dirty && base.hz>0 &&
-                Math.abs(x.hz-base.hz)<base.hz*.1 && Math.abs(x.n-base.n)<=3;
+              const valid=comparable(x,base);
               const delta=valid && x!==base ? " · разница с первым "+round(x.wait-base.wait)+" мс" : "";
-              return x.name+" · покой "+x.hz+" Гц rAF · ожидание "+(x.wait??"—")+" мс · >25 мс за 100 мс "+x.bad+"/"+x.n+
+              return x.name+" · покой "+x.hz+" Гц rAF · ожидание "+(x.wait??"—")+" мс · >25 мс за 100 мс "+(x.n?x.bad+"/"+x.n:"нет данных")+(x.n?" · "+round(100*x.bad/x.n)+" на 100":"")+
                 (valid ? delta : " · условия различаются или мало данных");
             });
-            reports.push("Сравнение · медиана ожидания ввода, касания с длинными интервалами\n"+rows.join("\n"));
+            reports.push("Сравнение · одиночные попадания в ритм, полные окна 100 мс\n"+rows.join("\n")+compareBuilds(b.kind,b.results));
           }
         }
         reports=reports.slice(-16);save();
@@ -11701,7 +11848,7 @@ window.__appStart = () => {
       }
     });
     window.addEventListener("pagehide",()=>finish("Уход со страницы"));
-    function revoke(){finish("Доступ отозван",true);pending=false;reports=[];panel?.close();panel?.remove();panel=null;try{sessionStorage.removeItem(key);}catch{}}
+    function revoke(){finish("Доступ отозван",true);pending=false;reports=[];clearHistory();panel?.close();panel?.remove();panel=null;try{sessionStorage.removeItem(key);}catch{}}
     return {active:()=>!!run,isolated:()=>!!run&&run.o.mode!=="live",revoke};
   })();
   const PERF = (() => {
