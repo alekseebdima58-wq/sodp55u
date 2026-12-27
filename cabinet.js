@@ -2002,8 +2002,12 @@
         homeDirty = false;
         homeDay = homeCache.day;
         container.replaceChildren(root);
-        scheduleExamChange();
-        homeCache.until = examDeadline;
+        // validHome уже сверил данные, календарный день и срок карточки.
+        // Восстанавливаем тот же таймер без обхода зачётки в кадре возврата.
+        clearTimeout(examTimer);
+        examDeadline = homeCache.until;
+        if (Number.isFinite(examDeadline))
+          examTimer = setTimeout(drawWhenIdle, Math.max(0, examDeadline - nowMs()));
         app().preparedCabinet?.();
         loadOnMount();
         return;
