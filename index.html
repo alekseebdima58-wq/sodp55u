@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="e47ad7cf6e91">
+<meta name="app-ver" content="a88f21fe4b01">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -3749,7 +3749,7 @@ window.__appStart = () => {
   }
   let fadingSnapshot = null, disposeFadingSnapshot = null;
   let promotionFrame = 0;
-  function releaseScreenPromotion(grace = 3) {
+  function releaseScreenPromotion(deadline = performance.now() + 180) {
     if (promotionFrame) cancelAnimationFrame(promotionFrame);
     if (!app.style.willChange) { promotionFrame = 0; return; }
     promotionFrame = requestAnimationFrame(() => {
@@ -3757,8 +3757,11 @@ window.__appStart = () => {
       // Пока идёт передача снимка, живой экран остаётся в том же слое.
       // Удаление снимка и демоция происходят в разных кадрах.
       if (fadingSnapshot || ROOT.classList.contains("swiping")) return;
-      if (grace && (fingerTarget?.isConnected || performance.now() - lastMotion < 24)) {
-        releaseScreenPromotion(grace - 1);
+      // Не перестраиваем слои в первые кадры нового касания.
+      // Долгое удержание не должно закреплять весь экран в памяти.
+      const now = performance.now();
+      if (now < deadline && (fingerTarget?.isConnected || now - lastMotion < 50)) {
+        releaseScreenPromotion(deadline);
         return;
       }
       const remove = () => { app.style.willChange = ""; };
@@ -4524,6 +4527,7 @@ window.__appStart = () => {
       <div class="blbl">${I.cup}<span data-btext>Перерыв · ${esc(it.text)}</span></div></div>`;
   }
 
+  const TEACHER_SPAN = 1; // При входе достаточно соседей ±1, остальные заполнит pagerFillLater.
   const PAGER_SPAN = 2;   // Сколько дней с каждой стороны от текущего готовы сразу (остальные — в паузах)
   // Сосед через n дней (dir = ±n): шагаем по одному, пока не кончатся недели
   function stepPos(data, p, dir) {
@@ -4627,7 +4631,7 @@ window.__appStart = () => {
     const template = document.createElement("template");
     let html = '<div class="pager" data-pager>';
     for (let i=0; i<data.weeks.length*7; ++i) {
-      const lazy = Math.abs(i-ready.ci) > PAGER_SPAN;
+      const lazy = Math.abs(i-ready.ci) > TEACHER_SPAN;
       html += `<div class="page" data-i="${i}"${lazy ? " data-lazy" : ""} aria-hidden="true" inert>${ready.days.get(i) || ""}</div>`;
     }
     template.innerHTML = html + "</div>";
@@ -4638,7 +4642,7 @@ window.__appStart = () => {
     if (!pg) return null;
     teacherShells.delete(ready);
     const ci = ready.ci;
-    for (let i=Math.max(0,ci-PAGER_SPAN); i<=Math.min(pg.children.length-1,ci+PAGER_SPAN); ++i) {
+    for (let i=Math.max(0,ci-TEACHER_SPAN); i<=Math.min(pg.children.length-1,ci+TEACHER_SPAN); ++i) {
       if (ready.days.has(i)) continue;
       const slot = pg.children[i], q = posOfIndex(i);
       if (i===ci) {
@@ -4709,7 +4713,7 @@ window.__appStart = () => {
           continue;
         }
         const days = new Map();
-        for (let i = Math.max(0, ci - PAGER_SPAN); i <= Math.min(data.weeks.length * 7 - 1, ci + PAGER_SPAN); i++) {
+        for (let i = Math.max(0, ci - TEACHER_SPAN); i <= Math.min(data.weeks.length * 7 - 1, ci + TEACHER_SPAN); i++) {
           const q = posOfIndex(i);
           if (i !== ci && addDays(data.weeks[q.w].monday, q.d) !== now.date)
             days.set(i, dayBodyHTML(data, q.w, q.d, true, false));
@@ -4747,14 +4751,14 @@ window.__appStart = () => {
     }
 
     // В ленте — все дни расписания подряд (родная прокрутка с защёлкиванием, см. 23-pager.js).
-    // Номер страницы = неделя × 7 + день. Текущий и по PAGER_SPAN соседей — готовы сразу, остальные
+    // Номер страницы = неделя × 7 + день. Текущий и ближайшие соседи — готовы сразу, остальные
     // достраиваются в паузах (pagerFillLater) или по пути, если до них долистали раньше.
     const N = data.weeks.length * 7, ci = p.w * 7 + p.d;
     let html = `<div class="pager" data-pager>`;
     for (let i = 0; i < N; i++) {
       const q = { w: Math.floor(i / 7), d: i % 7 };
       if (i === ci) { html += `<div class="page cur${slideDir > 0 ? " from-r" : slideDir < 0 ? " from-l" : ""}" data-cur data-i="${i}">${dayBodyHTML(data, p.w, p.d, isTeacher, enterNext, m)}</div>`; continue; }
-      const near = Math.abs(i - ci) <= PAGER_SPAN;
+      const near = Math.abs(i - ci) <= (isTeacher ? TEACHER_SPAN : PAGER_SPAN);
       html += `<div class="page" data-i="${i}"${near ? "" : " data-lazy"} aria-hidden="true" inert>${near ? cached?.days.get(i) ?? dayBodyHTML(data, q.w, q.d, isTeacher, false) : ""}</div>`;
     }
     html += `</div>`;
@@ -8492,16 +8496,19 @@ window.__appStart = () => {
       // дополнительному буферу во весь экран под анимированными карточками.
       const dpr = window.devicePixelRatio || 1;
       const scale = pagerW(pg) * dpr ** 2;
-      const budget = dpr >= 3 ? 3600000 : 6500000;
+      // При DPR 3+ оставляем слой только по направлению последнего движения.
+      // Для обратного свайпа сосед уже собран в DOM.
+      const budget = dpr >= 3 ? 1800000 : 6500000;
       for (const i of [ci + (pg.__travel || 1), ci - (pg.__travel || 1)]) {
         const page = pg.children[i];
         if (!page || page.hasAttribute("data-lazy")) continue;
         const area = scale * page.offsetHeight;
         // На экране с высокой плотностью не держим два полноэкранных буфера.
         // Контент обеих страниц остаётся в DOM независимо от подсказки.
-        if (area && area <= 4500000 && (!next.length || areaUsed + area <= budget)) {
+        if (area && area <= 4500000 && areaUsed + area <= budget) {
           next.push(page);
           areaUsed += area;
+          if (dpr >= 3) break;
         }
       }
     }
