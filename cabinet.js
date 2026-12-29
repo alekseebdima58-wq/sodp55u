@@ -135,6 +135,59 @@
   const dateKey = (value) => { const m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(String(value || "").trim()); return m ? `${m[3]}${m[2].padStart(2, "0")}${m[1].padStart(2, "0")}` : ""; };
 
   // ---------- подключение к серверу кабинета ----------
+  // Только наш узел. Сохранённый адрес, ключ и область кэша остаются прежними.
+  const cabinetHost = "https://vm-961411.taila09764.ts.net";
+  let preferredPort = "", preferredUntil = 0;
+
+  async function cabinetFetch(input, options) {
+    const url = new URL(input);
+    if (url.origin !== cabinetHost || !url.pathname.startsWith("/cabinet/v1/"))
+      return fetch(input, options);
+    const signal = options.signal;
+    if (signal?.aborted) throw signal.reason;
+    const controller = new AbortController();
+    const stop = () => controller.abort();
+    signal?.addEventListener("abort", stop, { once: true });
+    const first = Date.now() < preferredUntil ? preferredPort : "";
+    const ports = [first, ...["", "8443", "10000"].filter(p => p !== first)];
+    const timer = setTimeout(stop, 6500);
+    // Гонка идёт только между проверками без ключа. POST никогда не повторяется.
+    async function probe(port, index) {
+      const s = controller.signal;
+      if (index) await new Promise((resolve, reject) => {
+        const id = setTimeout(resolve, 650 * index);
+        s.addEventListener("abort", () => { clearTimeout(id); reject(s.reason); }, { once: true });
+      });
+      const check = new URL("/cabinet/v1/snapshot", cabinetHost);
+      check.port = port;
+      const response = await fetch(check, { credentials: "omit", cache: "no-store",
+        redirect: "error", referrerPolicy: "no-referrer", signal: s });
+      if (response.status !== 401 || (await response.json())?.error !== "invalid_key")
+        throw new Error("unexpected cabinet response");
+      return port;
+    }
+    try {
+      // При частом опросе повторно используем только что проверенное соединение.
+      if (!(options.method !== "POST" && preferredUntil > Date.now() + 105000)) {
+        url.port = await Promise.any(ports.map(probe));
+        preferredPort = url.port;
+        preferredUntil = Date.now() + 120000;
+      } else url.port = first;
+    } catch (error) {
+      preferredUntil = 0;
+      if (signal?.aborted) throw signal.reason;
+      // При недоступности диагностического запроса сохраняем штатный путь.
+      url.port = "";
+    } finally {
+      clearTimeout(timer);
+      stop();
+      signal?.removeEventListener("abort", stop);
+    }
+    if (signal?.aborted) throw signal.reason;
+    try { return await fetch(url, options); }
+    catch (error) { if (!signal?.aborted) preferredUntil = 0; throw error; }
+  }
+
   function endpoint(address, method = "snapshot") {
     const url = new URL(address);
     const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
@@ -210,7 +263,7 @@
   async function getSnapshot(config, signal, etag = "") {
     let response;
     try {
-      response = await fetch(config.url, {
+      response = await cabinetFetch(config.url, {
         cache: "no-store", credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
         headers: { Authorization: `Bearer ${config.key}`, ...(etag ? { "If-None-Match": etag } : {}) }, signal,
       });
@@ -1290,7 +1343,7 @@
         password.value = "";
         const headers = { "Content-Type": "application/json" };
         if (previous) headers.Authorization = `Bearer ${previous.key}`;
-        const response = await fetch(endpoint(address, "login"), {
+        const response = await cabinetFetch(endpoint(address, "login"), {
           method: "POST", headers, body, cache: "no-store", credentials: "omit", redirect: "error",
           referrerPolicy: "no-referrer", signal: AbortSignal.timeout(35000),
         });
@@ -1560,7 +1613,7 @@
     const notifyKey = scopedKey("cabinet-notify", config);
     if (readJSON(notifyKey, "") === sig) return;
     try {
-      const response = await fetch(endpoint(config.address, "notify"), {
+      const response = await cabinetFetch(endpoint(config.address, "notify"), {
         method: "POST", headers: { Authorization: `Bearer ${config.key}`, "Content-Type": "application/json" },
         body: JSON.stringify({ label, relay }), cache: "no-store", credentials: "omit", redirect: "error",
         referrerPolicy: "no-referrer", signal: AbortSignal.timeout(10000),
@@ -1610,7 +1663,7 @@
     const timer = setTimeout(() => controller.abort(), 10000);
     let response;
     try {
-      response = await fetch(endpoint(config.address, "refresh"), {
+      response = await cabinetFetch(endpoint(config.address, "refresh"), {
         method: "POST", headers: { Authorization: `Bearer ${config.key}` }, cache: "no-store", credentials: "omit",
         redirect: "error", referrerPolicy: "no-referrer", signal: controller.signal,
       });
@@ -1868,7 +1921,7 @@
     } else if (act === "disconnect") {
       haptic("rigid");
       // уведомления о кабинете больше не нужны — просим сервер не слать (ответ не ждём)
-      if (connection) fetch(endpoint(connection.address, "notify"), {
+      if (connection) cabinetFetch(endpoint(connection.address, "notify"), {
         method: "POST", headers: { Authorization: `Bearer ${connection.key}`, "Content-Type": "application/json" },
         body: JSON.stringify({ label: "" }), credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", keepalive: true,
       }).catch(() => {});

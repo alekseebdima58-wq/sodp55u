@@ -19,7 +19,8 @@ API = f"https://storage.yandexcloud.net/{BUCKET}/"
 REPO = "https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/"
 MIME = {"cabinet.js": "application/javascript; charset=utf-8", "index.html": "text/html; charset=utf-8", "sw.js": "application/javascript",
         "version.json": "application/json"}
-VERSION = "a88f21fe4b01"
+VERSION = "7cad5e901854"
+BEFORE_FUNNEL = "a88f21fe4b01"
 BEFORE_PAGER = "e47ad7cf6e91"
 BEFORE_LIGHT_AUDIT = "b172fcba6d41"
 BEFORE_MOTION_CONTROL = "7511b378db6c"
@@ -259,7 +260,8 @@ BEFORE_CARDTEXT_HASH = {
     "sw.js": "e4c43f43e6e17878939d6534dda05305b3aa509464b14911eeb64cf975c76885",
     "version.json": "008741bd4cd8ee2f5609c3b75f23ae31730f6bef66772498eed1c2b8a71385ae"
 }
-HASH = {
+HASH = {'cabinet.js': '7cad5e9018542a8364943334bbb5b531ddbda631d34644e6727ea88a2f6762df', 'index.html': '2ef47d02737d11667a0202ad6b743e4ee97797ea6c92e076303b14f93bc1c274', 'sw.js': '3421960f33ce612c6e48a5b281c454c000a280f34af44309d31bbf9629c63371', 'version.json': 'ef2df5b06dd113034009a505ef36e853f58b20969dfa8ac29812f70812661ba0'}
+BEFORE_FUNNEL_HASH = {
     "cabinet.js": "b172fcba6d41a2409b6ada970ec1b23065f7563f8e46c2386f25a44709ababac",
     "index.html": "f5e80ce563656175d5b97cf1efac8da7def88ef05b43a6fcd165ff7ffe73464a",
     "sw.js": "76cca6bf18c9babc98ddfca8613804b02885463f87f87369b8ac75078c9e691e",
@@ -520,10 +522,10 @@ def prepare_pwa(rev, backup, new):
     for folder in (local, cloud):
         version = json.loads((folder/"version.json").read_bytes())["v"]
         print(folder.name, version, flush=True)
-        if version not in (LEGACY_VERSION, PREVIOUS, INTERMEDIATE, LAST_VERSION, PRIOR, CARDS, TABS, PRESS, MOTION, UNIFIED, UNIFIED_FIX, AUDIT, OPT_PREVIOUS, NOTIFY_PREVIOUS, CLIP_PREVIOUS, CORNER_PREVIOUS, SCROLL_PREVIOUS, GESTURE_PREVIOUS, BEFORE_HERO, BEFORE_INPUT, BEFORE_PROFILE, BEFORE_COURSES, BEFORE_SEEN, BEFORE_FRAME, BEFORE_SCROLL, BEFORE_NAV, BEFORE_RESTORE, BEFORE_HANDOFF, BEFORE_INPUT_TRACE, BEFORE_TEACHERS, BEFORE_CONTROL, BEFORE_NATIVE, BEFORE_GLOW, BEFORE_NAV120, BEFORE_CARDTEXT, BEFORE_HZ_TEST, BEFORE_ACTIVE, BEFORE_TOUCH_WINDOWS, BEFORE_INPUT_SERIES, BEFORE_MOTION_CONTROL, BEFORE_LIGHT_AUDIT, BEFORE_PAGER, VERSION):
+        if version not in (LEGACY_VERSION, PREVIOUS, INTERMEDIATE, LAST_VERSION, PRIOR, CARDS, TABS, PRESS, MOTION, UNIFIED, UNIFIED_FIX, AUDIT, OPT_PREVIOUS, NOTIFY_PREVIOUS, CLIP_PREVIOUS, CORNER_PREVIOUS, SCROLL_PREVIOUS, GESTURE_PREVIOUS, BEFORE_HERO, BEFORE_INPUT, BEFORE_PROFILE, BEFORE_COURSES, BEFORE_SEEN, BEFORE_FRAME, BEFORE_SCROLL, BEFORE_NAV, BEFORE_RESTORE, BEFORE_HANDOFF, BEFORE_INPUT_TRACE, BEFORE_TEACHERS, BEFORE_CONTROL, BEFORE_NATIVE, BEFORE_GLOW, BEFORE_NAV120, BEFORE_CARDTEXT, BEFORE_HZ_TEST, BEFORE_ACTIVE, BEFORE_TOUCH_WINDOWS, BEFORE_INPUT_SERIES, BEFORE_MOTION_CONTROL, BEFORE_LIGHT_AUDIT, BEFORE_PAGER, BEFORE_FUNNEL, VERSION):
             raise RuntimeError("Другая версия, установка остановлена")
         for n in MIME:
-            if digest((folder/n).read_bytes()) not in (OLD[n], LEGACY[n], INTERMEDIATE_HASH[n], LAST_HASH[n], PRIOR_HASH[n], CARDS_HASH[n], TABS_HASH[n], PRESS_HASH[n], MOTION_HASH[n], UNIFIED_HASH[n], UNIFIED_FIX_HASH[n], AUDIT_HASH[n], OPT_PREVIOUS_HASH[n], NOTIFY_PREVIOUS_HASH[n], CLIP_PREVIOUS_HASH[n], CORNER_PREVIOUS_HASH[n], SCROLL_PREVIOUS_HASH[n], GESTURE_PREVIOUS_HASH[n], BEFORE_HERO_HASH[n], BEFORE_INPUT_HASH[n], BEFORE_PROFILE_HASH[n], BEFORE_COURSES_HASH[n], BEFORE_SEEN_HASH[n], BEFORE_FRAME_HASH[n], BEFORE_SCROLL_HASH[n], BEFORE_NAV_HASH[n], BEFORE_RESTORE_HASH[n], BEFORE_HANDOFF_HASH[n], BEFORE_INPUT_TRACE_HASH[n], BEFORE_TEACHERS_HASH[n], BEFORE_CONTROL_HASH[n], BEFORE_NATIVE_HASH[n], BEFORE_GLOW_HASH[n], BEFORE_NAV120_HASH[n], BEFORE_CARDTEXT_HASH[n], BEFORE_HZ_TEST_HASH[n], BEFORE_ACTIVE_HASH[n], BEFORE_TOUCH_WINDOWS_HASH[n], BEFORE_INPUT_SERIES_HASH[n], BEFORE_MOTION_CONTROL_HASH[n], BEFORE_LIGHT_AUDIT_HASH[n], BEFORE_PAGER_HASH[n], HASH[n]):
+            if digest((folder/n).read_bytes()) not in (OLD[n], LEGACY[n], INTERMEDIATE_HASH[n], LAST_HASH[n], PRIOR_HASH[n], CARDS_HASH[n], TABS_HASH[n], PRESS_HASH[n], MOTION_HASH[n], UNIFIED_HASH[n], UNIFIED_FIX_HASH[n], AUDIT_HASH[n], OPT_PREVIOUS_HASH[n], NOTIFY_PREVIOUS_HASH[n], CLIP_PREVIOUS_HASH[n], CORNER_PREVIOUS_HASH[n], SCROLL_PREVIOUS_HASH[n], GESTURE_PREVIOUS_HASH[n], BEFORE_HERO_HASH[n], BEFORE_INPUT_HASH[n], BEFORE_PROFILE_HASH[n], BEFORE_COURSES_HASH[n], BEFORE_SEEN_HASH[n], BEFORE_FRAME_HASH[n], BEFORE_SCROLL_HASH[n], BEFORE_NAV_HASH[n], BEFORE_RESTORE_HASH[n], BEFORE_HANDOFF_HASH[n], BEFORE_INPUT_TRACE_HASH[n], BEFORE_TEACHERS_HASH[n], BEFORE_CONTROL_HASH[n], BEFORE_NATIVE_HASH[n], BEFORE_GLOW_HASH[n], BEFORE_NAV120_HASH[n], BEFORE_CARDTEXT_HASH[n], BEFORE_HZ_TEST_HASH[n], BEFORE_ACTIVE_HASH[n], BEFORE_TOUCH_WINDOWS_HASH[n], BEFORE_INPUT_SERIES_HASH[n], BEFORE_MOTION_CONTROL_HASH[n], BEFORE_LIGHT_AUDIT_HASH[n], BEFORE_PAGER_HASH[n], BEFORE_FUNNEL_HASH[n], HASH[n]):
                 raise RuntimeError(f"Файл отличается от известных сборок: {folder.name}/{n}")
     return auth, web, local, cloud
 
@@ -624,10 +626,70 @@ def install(rev, with_cabinet=False, server_only=False):
         print("Не удалось отдельно проверить корневой URL сайта.")
 
 
+def configure_funnel(rev):
+    from concurrent.futures import ThreadPoolExecutor
+    import socket
+    host = 'vm-961411.taila09764.ts.net'
+    upstream = 'http://127.0.0.1:8776'
+    def check(port,ip):
+        try:
+            data=subprocess.check_output(['curl','-q','-s','--max-time','6','--noproxy','*',
+                '--resolve',f'{host}:{port}:{ip}', '-H','Origin: '+SITE.rstrip('/'),
+                '-w','\\n%{http_code}',f'https://{host}:{port}/cabinet/v1/snapshot'])
+            body,status=data.rsplit(b'\n',1)
+            return status==b'401' and json.loads(body).get('error')=='invalid_key'
+        except (subprocess.CalledProcessError, ValueError, AttributeError):
+            return False
+    credentials()
+    state=subprocess.check_output(['tailscale','funnel','status'],text=True)
+    if 'https://'+host+' (Funnel on)' not in state or upstream not in state:
+        raise RuntimeError('Проверь конфигурацию основного Funnel')
+    if not check(443,'100.106.158.116'):
+        raise RuntimeError('Локальная HTTPS-проверка кабинета не прошла')
+    addresses=sorted({a[4][0] for a in socket.getaddrinfo(host,443,socket.AF_INET,socket.SOCK_STREAM)})
+    import ipaddress
+    addresses=[ip for ip in addresses if ipaddress.ip_address(ip).is_global][:6]
+    if not addresses: raise RuntimeError('Нет публичных адресов Funnel в DNS')
+    created=[]
+    try:
+        ports=[443]
+        for port in (8443,10000):
+            cfg=json.loads(subprocess.check_output(['tailscale','serve','status','--json']))
+            if str(port) in (cfg.get('TCP') or {}):
+                web=(cfg.get('Web') or {}).get(f'{host}:{port}',{})
+                if web.get('Handlers',{}).get('/',{}).get('Proxy') != upstream or not (cfg.get('AllowFunnel') or {}).get(f'{host}:{port}'):
+                    raise RuntimeError(f'Порт {port} уже занят другой службой Tailscale')
+            else:
+                subprocess.run(['tailscale','funnel','--bg',f'--https={port}',upstream],check=True,timeout=30)
+                created.append(port)
+            ports.append(port)
+        time.sleep(5)
+        good=[]
+        for attempt in range(2):
+            with ThreadPoolExecutor(max_workers=12) as pool:
+                jobs={(p,ip):pool.submit(check,p,ip) for p in ports for ip in addresses}
+                good=[k for k,t in jobs.items() if t.result()]
+            for p in ports:
+                print(p, 'HTTPS OK:',sum(port==p for port,ip in good),'из',len(addresses),flush=True)
+            if any(p!=443 for p,ip in good): break
+            if not attempt: time.sleep(10)
+        if not any(p!=443 for p,ip in good):
+            raise RuntimeError('Резервные порты недоступны. Обновление не запущено.')
+        if not any((443,ip) not in good for p,ip in good):
+            print('Дополнительных доступных IP не обнаружено. Сбой ретрансляторов может сохраниться.')
+        install(rev)
+    except BaseException:
+        for port in created:
+            subprocess.run(['tailscale','funnel',f'--https={port}','off'],check=False)
+        raise
+
 if __name__ == "__main__":
     try:
         with open(".update-pwa.lock", "a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if sys.argv[2:] == ["--funnel"]:
+                configure_funnel(sys.argv[1])
+                sys.exit(0)
             if sys.argv[2:] not in ([], ["--cabinet"], ["--server-only"]):
                 raise ValueError("update-pwa.py SHA [--cabinet | --server-only]")
             install(sys.argv[1], with_cabinet="--cabinet" in sys.argv[2:], server_only="--server-only" in sys.argv[2:])
