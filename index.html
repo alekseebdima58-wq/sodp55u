@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="a88f21fe4b01">
+<meta name="app-ver" content="1d4dd5880393">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -4587,7 +4587,10 @@ window.__appStart = () => {
         <div class="p">${esc(emptyHint(data, w, d, m.isPastDay))}</div></div>`;
     }
     // Подпись принадлежит самой разметке и исчезает вместе с ней при очистке страницы.
-    const stamp = m.isToday ? ` data-live-day="${esc(liveDayStamp(m))}"` : "";
+    // В готовом дне без часов подпись не меняется до полуночи. Раскрытые
+    // пары относятся к выбранной странице и не входят в подпись соседей.
+    const stamp = m.isToday ? ` data-live-day="${esc(liveDayStamp(m))}"`
+      : ` data-day-base="${esc(m.sig.split(";", 1)[0])}"`;
     return `<div class="dside"${stamp}>${side}</div><div class="dmain">${main}</div>`;
   }
   // Шапка недели и полоса дней (отдельно от ленты — при переходе на другую неделю перерисовываются только они,
@@ -6275,7 +6278,7 @@ window.__appStart = () => {
   }
   function syncAmbient(model) {
     if (!D3) return;
-    const cls = model.hero?.main.col;
+    const cls = model?.hero?.main.col;
     const color = cls ? `var(--${cls.slice(2)}-rgb)` : "";
     if (ROOT.style.getPropertyValue("--amb") === color) return;
     if (color) ROOT.style.setProperty("--amb", color);
@@ -8277,6 +8280,7 @@ window.__appStart = () => {
       win.clock.oncancel = win.clock.onfinish = null;
       if (traceCard) traceCard.end = performance.now();
       refillCardKits();
+      motionPage.__cardMotions.delete(motion);
       delete row.__motion;
       if (d < 0) motionPage.__folding--;
       restoreTrack?.();
@@ -8302,7 +8306,7 @@ window.__appStart = () => {
       if (reversed) {
         cardStates.set(row, {sign:cardSign(it, expanded), body});
       }
-      if (row.isConnected) {
+      if (row.isConnected && motionPage.hasAttribute("data-cur")) {
         if (it.st === "live") queueFrame("card-now-" + it.i, () => {
           if (row.isConnected) placeNowLabels(true, [row]);
         });
@@ -8365,6 +8369,7 @@ window.__appStart = () => {
         reverseFold(effects, clock, expanded, reversed, cleanup);
       }
     };
+    (motionPage.__cardMotions ??= new Set()).add(motion);
     win.clock.onfinish = () => { if (win.clock.playState === "finished") cleanup(); };
     win.clock.oncancel = cleanup;
     // Отдаём всю группу браузеру в обработчике касания, не пропуская кадр через rAF.
@@ -8998,6 +9003,29 @@ window.__appStart = () => {
   function commitIndex(pg, c, i, anim) {
     return timing ? timed("Лента · смена дня", commitIndexImpl, pg, c, i, anim) : commitIndexImpl(pg, c, i, anim);
   }
+  // После ухода возвращаем кнопки в те же строки. Если поменялась пара,
+  // аудитория или разметка, используем полное обновление дня.
+  function resetOpenedDay(page, c, teacher, count) {
+    const {w, d} = c.p, model = dayModel(c.data, w, d, teacher);
+    const rebuild = () => { page.innerHTML = dayBodyHTML(c.data, w, d, teacher, false, model); };
+    const stamp = page.firstElementChild?.dataset;
+    if (model.isToday ? stamp?.liveDay !== liveDayStamp(model) : stamp?.dayBase + ";" !== model.sig)
+      return rebuild();
+    const cards = page.querySelectorAll(".row > .card.opened");
+    if (cards.length !== count) return rebuild();
+    const swap = [];
+    for (const card of cards) {
+      const row = card.parentElement, state = cardStates.get(row);
+      const item = model.items.find(it => it.key === card.dataset.key);
+      if (!item?.compact || state?.sign !== cardSign(item, false) ||
+          state.body.parentNode || !state.body.matches("button.cc[data-act=open]")) return rebuild();
+      swap.push({row, card, button:state.body, sign:cardSign(item, true)});
+    }
+    for (const {row, card, button, sign} of swap) {
+      card.replaceWith(button);
+      cardStates.set(row, {sign, body:card});
+    }
+  }
   function commitIndexImpl(pg, c, i, anim) {
     const np = posOfIndex(i), isTeacher = view === "teacher";
     const dir = Math.sign(i - (c.p.w * 7 + c.p.d)) || 1, landed = performance.now();
@@ -9046,14 +9074,17 @@ window.__appStart = () => {
     if (old?.__enterTimer) clearTimeout(old.__enterTimer);
     clearTimeout(inc.__enterTimer);
     pg.__firstVisible = pg.__lastVisible = pg.__nextCenter = i;
-    const hadOpen = opened.size > 0;
+    const openCount = opened.size;
     opened.clear();
-    const model = dayModel(c.data, np.w, np.d, isTeacher);
+    const base = inc.firstElementChild?.dataset.dayBase;
+    const date = addDays(c.data.weeks[np.w].monday, np.d), today = samaraNow().date;
+    const ready = date !== today && !inc.hasAttribute("data-lazy") && base?.startsWith(date + "|" + today + "|");
+    const model = ready ? null : dayModel(c.data, np.w, np.d, isTeacher);
     // В закэшированном «сегодня» за время отсутствия могла смениться пара.
-    const reuseToday = model.isToday && !inc.hasAttribute("data-lazy") &&
+    const reuseToday = model?.isToday && !inc.hasAttribute("data-lazy") &&
       inc.firstElementChild?.dataset.liveDay === liveDayStamp(model) && !inc.querySelector("[data-fx]");
     if (reuseToday) updateLiveDay(inc, model);
-    else if (inc.hasAttribute("data-lazy") || model.isToday) {
+    else if (!ready) {
       inc.innerHTML = dayBodyHTML(c.data, np.w, np.d, isTeacher, false, model);
       inc.removeAttribute("data-lazy");
     }
@@ -9062,8 +9093,10 @@ window.__appStart = () => {
     fillPage(pg, i + 1);
     if (old) {
       old.removeAttribute("data-cur");
-      // раскрытые карточки ушедшего дня — свёрнутыми (страница за краем, подмену не видно)
-      if (hadOpen) old.innerHTML = dayBodyHTML(c.data, c.p.w, c.p.d, isTeacher, false);
+      // Завершаем и обратный ход, когда opened уже пуст. При быстром
+      // возврате не останется временных слоёв и незавершённого сворачивания.
+      old.__cardMotions?.forEach(motion => motion.finish());
+      if (openCount) resetOpenedDay(old, c, isTeacher, openCount);
       old.setAttribute("aria-hidden", "true");
       old.inert = true;
     }
@@ -9099,7 +9132,7 @@ window.__appStart = () => {
       pillPrev = null;
       setupPill(true);
     } else markDay(np.d);
-    liveSig = model.sig;
+    liveSig = ready ? daySignature(base) : model.sig;
     syncAmbient(model);
     if (pageSize && pagerGeo?.pg === pg && inc !== measuredPage) {
       clearTimeout(fitTimer);
