@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" data-theme="dark" class="booting">
 <head>
-<meta name="app-ver" content="41bc525cc595">
+<meta name="app-ver" content="4fabad985810">
 <meta name="data-mirrors" content="https://sodp55u-raspisanie.website.yandexcloud.net/,https://alekseebdima58-wq.github.io/sodp55u/,https://raw.githubusercontent.com/alekseebdima58-wq/sodp55u/main/">
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
@@ -71,7 +71,7 @@
 <!-- Шрифты лежат рядом (fonts/); если скачать их не удалось, fonts.css подтягивает Google Fonts -->
 <!-- не задерживает первый кадр: правила шрифтов подключаются, как только загрузятся (текст и так рисуется с подменой) -->
 <link rel="preload" href="cabinet.css" as="style">
-<link rel="preload" href="cabinet.js?v=b172fcba6d41" as="script" integrity="sha256-sXL8um1BokCbatqXDsGyMGX3Vj+ORsI4byWkRwmrq6w=">
+<link rel="preload" href="cabinet.js?v=d9036841b6db" as="script" integrity="sha256-2QNoQbbbpKdIoa28ABN4HaPZjtpVKWXGcMQCVwkpa+w=">
 <link rel="stylesheet" href="fonts/fonts.css" media="print" onload="this.media='all'" onerror="this.media='all'">
 <noscript><link rel="stylesheet" href="fonts/fonts.css"></noscript>
 <script>
@@ -2137,7 +2137,7 @@ html.d3[data-lv="static"] .hero .hglow, html.d3[data-lv="static"] .hero .hstreak
   </div>
 </nav>
 
-<script src="cabinet.js?v=b172fcba6d41" integrity="sha256-sXL8um1BokCbatqXDsGyMGX3Vj+ORsI4byWkRwmrq6w="></script>
+<script src="cabinet.js?v=d9036841b6db" integrity="sha256-2QNoQbbbpKdIoa28ABN4HaPZjtpVKWXGcMQCVwkpa+w="></script>
 <script>
 window.__appStart = () => {
   "use strict";
@@ -3326,7 +3326,7 @@ window.__appStart = () => {
   // У темы пять палитр: базовая и четыре типа занятий. Размер окна меняет только картинку.
   const gradientCache = new Map(), backdropPalettes = new Map();
   const pendingBackgrounds = new Set();
-  let ambientChanged = false;
+  let ambientChanged = false, ambientColor = "";
   let bdKey = "", bdUrl = "", bdQueued = 0;
   // Основу не трогаем до завершения перехода. Поверх проявляем уже декодированное изображение.
   let bdBase = "", bdRequest = 0, bdFade = null;
@@ -3447,19 +3447,186 @@ window.__appStart = () => {
     }
   }
   prepareBackdropPalettes();
+  // Один алгоритм для обоих путей. В Worker уходят только размер и числа палитры.
+  function gradientCanvas(W,H,palette,canvas) {
+    const {A,B,C,BG,op} = palette;
+    const cw = Math.ceil(W / 2), ch = Math.ceil(H / 2);
+    const off = canvas(cw,ch);
+    const o = off.getContext("2d");
+    // как radial-gradient(RX% RY% at X% Y%, цвет 0%, transparent 70%); верхний слой CSS рисуем последним
+    const spot = (x, y, rx, ry, c) => {
+      o.save(); o.translate(x * cw, y * ch); o.scale(rx * cw, ry * ch);
+      const g = o.createRadialGradient(0, 0, 0, 0, 0, 1), s = `${c[0]},${c[1]},${c[2]}`;
+      g.addColorStop(0, `rgba(${s},1)`); g.addColorStop(0.7, `rgba(${s},0)`); g.addColorStop(1, `rgba(${s},0)`);
+      o.fillStyle = g; o.fillRect(-20, -20, 40, 40); o.restore();
+    };
+    spot(0.25, 1.00, 0.70, 0.45, C);
+    spot(1.00, 0.38, 0.55, 0.35, B);
+    spot(0.12, 0.08, 0.60, 0.40, A);
+    // Пятна идут до самого верха — под часами тоже фон (раньше там была чёрная полоса)
+    const cv = canvas(cw,ch);
+    const x = cv.getContext("2d");
+    x.fillStyle = `rgb(${BG[0]},${BG[1]},${BG[2]})`; x.fillRect(0, 0, cw, ch);
+    x.globalAlpha = op; x.drawImage(off, 0, 0);
+    off.width = off.height = 0;
+    return cv;
+  }
+  async function gradientMessage({data}) {
+    const {W,H,palette,key} = data;
+    try {
+      const cv = gradientCanvas(W,H,palette,(w,h) => new OffscreenCanvas(w,h));
+      const blob = await cv.convertToBlob({type:"image/png"});
+      self.postMessage({key,blob});
+    } catch { self.postMessage({key,blob:null}); }
+  }
+  let gradientWorker = null, workerBlocked = false, workerIdle = 0;
+  let gradientSize = "", warmTimer = 0, warmComplete = false;
+  const gradientJobs = new Map();
+  function stopGradientWorker() {
+    clearTimeout(workerIdle);
+    gradientWorker?.terminate();
+    gradientWorker = null;
+  }
+  function gradientDone(key,url) {
+    pendingBackgrounds.delete(key);
+    if (!url) { if (key === bdKey) bdKey = ""; return; }
+    if (key !== bdKey && !key.startsWith(gradientSize + "|")) {
+      if (url.startsWith("blob:")) URL.revokeObjectURL(url);
+      return;
+    }
+    gradientCache.set(key, url);
+    if (gradientCache.size > 6) {
+      for (const [id, stale] of gradientCache) {
+        if (id === bdKey || stale === bdUrl || stale === bdBase) continue;
+        gradientCache.delete(id);
+        if (stale.startsWith("blob:")) setTimeout(function release() {
+          if (stale === bdBase || stale === bdUrl || [...bdLayers].some(layer => layer.url === stale)) {
+            setTimeout(release, 2000);
+          } else URL.revokeObjectURL(stale);
+        }, 2000);
+        break;
+      }
+    }
+    if (key === bdKey) showBackdrop(key,url);
+  }
+  function localGradient({key,W,H,palette}) {
+    if (key !== bdKey && !key.startsWith(gradientSize + "|")) {
+      pendingBackgrounds.delete(key);
+      return;
+    }
+    const begin = timing && performance.now();
+    try {
+      const cv = gradientCanvas(W,H,palette,(w,h) => {
+        const c = document.createElement("canvas");
+        c.width = w; c.height = h; return c;
+      });
+      const done = blob => {
+        let url;
+        try { url = blob ? URL.createObjectURL(blob) : cv.toDataURL("image/png"); } catch {}
+        gradientDone(key,url);
+      };
+      if (cv.toBlob && window.URL?.createObjectURL) {
+        try { cv.toBlob(done,"image/png"); } catch { done(null); }
+      } else done(null);
+    } catch { gradientDone(key,null); }
+    finally { if (timing) recordTime("Фон · новая картинка",begin); }
+  }
+  function fallbackGradients() {
+    workerBlocked = true;
+    stopGradientWorker();
+    for (const [key,job] of gradientJobs) {
+      clearTimeout(job.timer);
+      gradientJobs.delete(key);
+      if (bdKey === key) localGradient(job.data);
+      else {
+        pendingBackgrounds.delete(key);
+        if (key.startsWith(gradientSize + "|")) {
+          clearTimeout(warmTimer);
+          warmTimer = 0;
+          planGradients(job.data.W,job.data.H,ROOT.dataset.theme);
+        }
+      }
+    }
+  }
+  function startGradientWorker() {
+    const code = gradientCanvas.toString() + "\nself.onmessage = " + gradientMessage.toString();
+    const url = URL.createObjectURL(new Blob([code],{type:"text/javascript"}));
+    try { gradientWorker = new Worker(url); }
+    finally { URL.revokeObjectURL(url); }
+    gradientWorker.onerror = gradientWorker.onmessageerror = fallbackGradients;
+    gradientWorker.onmessage = ({data:{key,blob}}) => {
+      const job = gradientJobs.get(key);
+      if (!job) return;
+      if (!blob) return fallbackGradients();
+      let url;
+      try { url = URL.createObjectURL(blob); } catch { return fallbackGradients(); }
+      clearTimeout(job.timer);
+      gradientJobs.delete(key);
+      if (!gradientJobs.size) workerIdle = setTimeout(stopGradientWorker,5000);
+      if (job.trace && job.trace === swipeTrace && timing)
+        job.trace.workerTimes.push(performance.now()-job.start);
+      gradientDone(key,url);
+    };
+  }
+  function requestGradient(key,W,H,paletteKey) {
+    if (pendingBackgrounds.has(key) || gradientCache.has(key)) return;
+    const palette = backdropPalettes.get(paletteKey) || backdropPalettes.get(ROOT.dataset.theme+"|");
+    if (!palette) return;
+    pendingBackgrounds.add(key);
+    const data = {key,W,H,palette};
+    if (workerBlocked || !window.Worker || !window.OffscreenCanvas || !window.URL?.createObjectURL)
+      return localGradient(data);
+    const job = {data,trace:timing && swipeTrace,start:performance.now()};
+    gradientJobs.set(key,job);
+    try {
+      clearTimeout(workerIdle);
+      if (!gradientWorker) startGradientWorker();
+      job.timer = setTimeout(fallbackGradients,2500);
+      gradientWorker.postMessage(data);
+    } catch { fallbackGradients(); }
+  }
+  // Для текущей темы и размера последовательно готовим остальные четыре
+  // варианта. При нехватке возможностей браузера ждём паузы между жестами.
+  function planGradients(W,H,theme) {
+    const size = W+"|"+H+"|"+theme;
+    if (size === gradientSize && (warmTimer || warmComplete)) return;
+    warmComplete = false;
+    gradientSize = size;
+    clearTimeout(warmTimer);
+    const remaining = [...backdropPalettes.keys()].filter(k=>k.startsWith(theme+"|"));
+    const next = () => {
+      if (gradientSize !== size) return;
+      warmTimer = 0;
+      if (!ROOT.classList.contains("glass") || diagnosticOff.has("background") || document.hidden) return;
+      if (pendingBackgrounds.size || busyFrames() || motionActive(450) || deferSlice()) {
+        warmTimer = setTimeout(next,500);
+        return;
+      }
+      while (remaining.length) {
+        const palette = remaining.shift(), key = W+"|"+H+"|"+palette;
+        if (gradientCache.has(key)) continue;
+        requestGradient(key,W,H,palette);
+        warmTimer = setTimeout(next,250);
+        return;
+      }
+      warmComplete = [...backdropPalettes.keys()].every(k=>!k.startsWith(theme+"|") || gradientCache.has(W+"|"+H+"|"+k));
+    };
+    warmTimer = setTimeout(next,800);
+  }
   function paintBackdropImpl() {
     if (diagnosticOff.has("background")) return;
     if (busyFrames() && bdUrl && !ambientChanged) { clearTimeout(backdropTimer); backdropTimer = setTimeout(queueBackdrop, 250); return; }
     if (!ROOT.classList.contains("glass") || !document.body) return;
     try {
       const W = Math.max(1, Math.round(innerWidth)), H = Math.max(64, Math.round(innerHeight / 64) * 64);   // высота — с шагом 64: панели браузера то прячутся, то появляются — пятна размытые, растяжение на пару процентов не видно
-      const paletteKey = ROOT.dataset.theme + "|" + ROOT.style.getPropertyValue("--amb");
+      const paletteKey = ROOT.dataset.theme + "|" + ambientColor;
       const key = W + "|" + H + "|" + paletteKey;
       // Шапка под часами растягивает ту же картинку на ту же высоту, что и фон под ней (100vh на iPhone
       // бывает не равна высоте окна — картинки не совпадали, и по краю шапки шла видимая граница)
       const bh = `${Math.round(innerHeight)}px`;
       if (ROOT.style.getPropertyValue("--bd-h") !== bh) ROOT.style.setProperty("--bd-h", bh);
       ambientChanged = false;
+      planGradients(W,H,ROOT.dataset.theme);
       if (key === bdKey) return;
       bdKey = key;
       if (gradientCache.has(key)) {
@@ -3471,62 +3638,12 @@ window.__appStart = () => {
         if (timing) recordTime("Фон · готовая картинка", begin);
         return;
       }
-      if (pendingBackgrounds.has(key)) return;
-      const palette = backdropPalettes.get(paletteKey) || backdropPalettes.get(ROOT.dataset.theme + "|");
-      if (!palette) { bdKey = ""; return; }
-      const {A,B,C,BG,op} = palette;
-      const drawStart = timing && performance.now();
-      const cw = Math.ceil(W / 2), ch = Math.ceil(H / 2);
-      const off = document.createElement("canvas"); off.width = cw; off.height = ch;
-      const o = off.getContext("2d");
-      // как radial-gradient(RX% RY% at X% Y%, цвет 0%, transparent 70%); верхний слой CSS рисуем последним
-      const spot = (x, y, rx, ry, c) => {
-        o.save(); o.translate(x * cw, y * ch); o.scale(rx * cw, ry * ch);
-        const g = o.createRadialGradient(0, 0, 0, 0, 0, 1), s = `${c[0]},${c[1]},${c[2]}`;
-        g.addColorStop(0, `rgba(${s},1)`); g.addColorStop(0.7, `rgba(${s},0)`); g.addColorStop(1, `rgba(${s},0)`);
-        o.fillStyle = g; o.fillRect(-20, -20, 40, 40); o.restore();
-      };
-      spot(0.25, 1.00, 0.70, 0.45, C);
-      spot(1.00, 0.38, 0.55, 0.35, B);
-      spot(0.12, 0.08, 0.60, 0.40, A);
-      // Пятна идут до самого верха — под часами тоже фон (раньше там была чёрная полоса)
-      const cv = document.createElement("canvas"); cv.width = cw; cv.height = ch;
-      const x = cv.getContext("2d");
-      x.fillStyle = `rgb(${BG[0]},${BG[1]},${BG[2]})`; x.fillRect(0, 0, cw, ch);
-      x.globalAlpha = op; x.drawImage(off, 0, 0);
-      off.width = off.height = 0;
-      const apply = (url) => {
-        pendingBackgrounds.delete(key);
-        if (!url) { if (key === bdKey) bdKey = ""; return; }
-        // Сохраняем и фон дня, с которого успели уйти. Показываем только актуальный.
-        gradientCache.set(key, url);
-        if (gradientCache.size > 5) {
-          for (const [id, stale] of gradientCache) {
-            if (id === bdKey || stale === bdUrl || stale === bdBase) continue;
-            gradientCache.delete(id);
-            if (stale.startsWith("blob:")) setTimeout(function release() {
-              if (stale === bdBase || stale === bdUrl || [...bdLayers].some(layer => layer.url === stale)) {
-                setTimeout(release, 2000);
-              } else URL.revokeObjectURL(stale);
-            }, 2000);
-            break;
-          }
-        }
-        if (key === bdKey) showBackdrop(key, url);
-      };
-      if (cv.toBlob && window.URL && URL.createObjectURL) {
-        pendingBackgrounds.add(key);
-        try {
-          cv.toBlob(b => {
-            let url;
-            try { url = b ? URL.createObjectURL(b) : cv.toDataURL("image/png"); } catch {}
-            apply(url);
-          }, "image/png");
-        } catch { pendingBackgrounds.delete(key); apply(cv.toDataURL("image/png")); }
-      } else apply(cv.toDataURL("image/png"));
-      if (timing) recordTime("Фон · новая картинка", drawStart);
+      requestGradient(key, W, H, paletteKey);
     } catch (e) { bdKey = ""; /* без картинки — остаются CSS-градиенты */ }
   }
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && !warmComplete) queueBackdrop();
+  });
   let backdropTimer = 0;
   window.addEventListener("resize", () => {
     clearTimeout(backdropTimer);
@@ -3827,6 +3944,8 @@ window.__appStart = () => {
     disposeFadingSnapshot?.();
   }
   function releaseSnapshot(layer, returning) {
+    layer.__layout?.disconnect();
+    layer.__layout = null;
     let releaseLight = () => {}, fade = null, disposed = false;
     const remove = () => {
       if (disposed) return;
@@ -3915,12 +4034,26 @@ window.__appStart = () => {
     if (typeof ResizeObserver === "function" && width) measuredNavWidth = width;
     return width || innerWidth || 1;
   }
-  function restoreSnapshotScroll(under, entry) {
-    if (entry?.y) {
-      if (!entry.offsetSnapshot) under.scrollTop = entry.y;
-    }
-    if (entry?.snap?.__strips)
-      for (const [strip,x] of entry.snap.__strips) strip.scrollLeft = x;
+  function restoreSnapshotScroll(under,entry) {
+    const strips = entry?.snap?.__strips, y = !entry.offsetSnapshot && entry.y;
+    if (!strips && !y) return;
+    const position = () => {
+      if (y) under.scrollTop = y;
+      if (strips) for (const [strip,x] of strips) strip.scrollLeft = x;
+    };
+    // После вставки подложки scrollLeft может потребовать синхронной
+    // раскладки всего документа. Выставляем его до показа первого кадра.
+    if (!window.ResizeObserver || document.hidden) { position(); return; }
+    under.__layout?.disconnect();
+    const observer = under.__layout = new ResizeObserver(() => {
+      observer.disconnect();
+      if (under.__layout !== observer) return;
+      under.__layout = null;
+      if (!under.isConnected) return;
+      if (timing) timed("Навигация · позиция подложки",position);
+      else position();
+    });
+    observer.observe(under);
   }
   // Оболочки живут вместе с записью стека. При отмене жеста возвращаются
   // за пределы документа, без удержания активных слоёв.
@@ -3945,7 +4078,7 @@ window.__appStart = () => {
       under.__detach = null;
       under.style.display = "";
     }
-    if (entry.view === "teachers") under.style.contain = "layout paint";
+    if (entry.view === "teachers" || entry.view === "cabinet") under.style.contain = "layout paint";
     under.style.transform = dim.style.opacity = "";
     if (entry.y > 0 && !entry.offsetSnapshot &&
         ["cabinet","stats","teachers","settings","notif"].includes(entry.view)) {
@@ -4205,7 +4338,7 @@ window.__appStart = () => {
     }
     // Готовую разметку показываем сразу. Медленная сеть не задерживает начало движения.
     navBusy = true;
-    const L = navLayers(entry, 1);
+    const L = timing ? timed("Навигация · слои вперёд",navLayers,entry,1) : navLayers(entry,1);
 
     let r;
     try { r = render(); }
@@ -4239,7 +4372,7 @@ window.__appStart = () => {
     navBusy = returningNow = true;
     haptic("light");
     const phase = traceNavigation("Назад кнопкой");
-    const L = navLayers(prev, 0);
+    const L = timing ? timed("Навигация · слои назад",navLayers,prev,0) : navLayers(prev,0);
     prepareBack(prev);
     navRun(L, 0, 1, 375, phase, () => {
       phase?.("восстановление");
@@ -4287,17 +4420,24 @@ window.__appStart = () => {
   }
   // При возврате под снимком или смене вкладки браузер рассчитает
   // высоту до ResizeObserver, поэтому scrollTo не требует синхронной раскладки.
-  function restoreBackPosition(token, y, covered, started) {
+  function restoreBackPosition(token, y, covered, started, fromTop = false) {
     const trace = timing && swipeTrace;
     const touchAtStart = inputGeneration;
     function apply() {
       if (token !== renderToken || (started === null && inputGeneration !== touchAtStart)) return;
       const change = () => {
-        if (Math.abs(window.scrollY - y) < 0.5) {
+        // Если уходили с самого верха, до установки нового экрана
+        // смещение точно было нулевым. Первое чтение scrollY здесь дорого.
+        const direct = fromTop && y > 0 && inputGeneration === touchAtStart;
+        const read = timing && performance.now();
+        const current = direct ? 0 : window.scrollY;
+        if (timing) recordTime("Возврат · чтение позиции",read);
+        if (Math.abs(current - y) < 0.5) {
           if (timing && swipeTrace) swipeTrace.scrollSkipped++;
           return false;
         }
-        scrollWindow(y);
+        if (timing) timed("Возврат · запись позиции",scrollWindow,y);
+        else scrollWindow(y);
         return true;
       };
       if (started === null || !trace || trace !== swipeTrace || !timing) { change(); return; }
@@ -4327,6 +4467,7 @@ window.__appStart = () => {
     if (!instant) haptic("light");
     // Читаем до смены DOM. При нулевой позиции экран уже на месте.
     const topReturn = instant && !prev.y;
+    const fromTop = instant && prev.view === "cabinet" && prev.y > 0 && window.scrollY === 0;
     if (topReturn && window.scrollY !== 0) scrollWindow(0);
     view = prev.view;
     target = prev.target;
@@ -4347,7 +4488,7 @@ window.__appStart = () => {
         }
         return;
       }
-      return restoreBackPosition(token, prev.y || 0, instant && (prev.view === "cabinet" || !!prev.y), started);
+      return restoreBackPosition(token, prev.y || 0, instant && (prev.view === "cabinet" || !!prev.y), started, fromTop);
     });
   }
 
@@ -4713,7 +4854,7 @@ window.__appStart = () => {
   const teacherPages = new WeakMap();
   const teacherShells = new Map();
   const shellLimit = 6;
-  function prepareTeacherShell(data, ready) {
+  function prepareTeacherShell(data, ready, id) {
     if (teacherShells.size >= shellLimit || teacherShells.has(ready) || data.weeks.length > 32) return;
     const template = document.createElement("template");
     let html = '<div class="pager" data-pager>';
@@ -4725,7 +4866,12 @@ window.__appStart = () => {
       html += `<div class="page" data-i="${i}"${lazy ? " data-lazy" : ""} aria-hidden="true" inert>${content || ""}</div>`;
     }
     template.innerHTML = html + "</div>";
-    teacherShells.set(ready,template.content.firstElementChild);
+    const pg = template.content.firstElementChild;
+    const header = teacherHeaderHTML(data,id,posOfIndex(ready.ci),ready.bar);
+    const top = document.createElement("template");
+    top.innerHTML = header;
+    pg.__header = {html:header,nodes:top.content};
+    teacherShells.set(ready,pg);
   }
   function takeTeacherShell(data, ready, model) {
     const pg = teacherShells.get(ready);
@@ -4780,7 +4926,7 @@ window.__appStart = () => {
     const ready = teacherPages.get(data);
     if (!teacherMiss(ready,p)) {
       if (teacherShells.size >= shellLimit || teacherShells.has(ready) || data.weeks.length > 32) return false;
-      prepareTeacherShell(data,ready);
+      prepareTeacherShell(data,ready,id);
       return true;
     }
     const ci = p.w * 7 + p.d, date = samaraNow().date, days = new Map();
@@ -4792,7 +4938,7 @@ window.__appStart = () => {
     if (ready) teacherShells.delete(ready);
     const prepared = {ci,date,rev:cabinetRevision,index,owner:roomOwner(),days,bar:barParts(data,p,true)};
     teacherPages.set(data,prepared);
-    prepareTeacherShell(data,prepared);
+    prepareTeacherShell(data,prepared,id);
     return true;
   }
   // Перед первым открытием списка используем только загруженные данные.
@@ -4947,6 +5093,7 @@ window.__appStart = () => {
     foldPanel, foldOptions, reverseFold, restoreScroll:scrollWindow,
     backgroundWork,
     preparedCabinet() { if (timing && swipeTrace) swipeTrace.prepared++; },
+    get cabinetTiming() { return timing ? timed : null; },
     get measureCabinet() { return timing ? fn => timed("Кабинет · разметка и список", fn) : null; },
     interacting: () => motionActive() || busyFrames(),
     deferSlice,
@@ -6419,13 +6566,31 @@ window.__appStart = () => {
     return `<div class="top week whead"><div class="ht"><div class="eyebrow">${!teacher && s.isCur ? `<span class="grp">${esc((index && index.group) || "СОДП-55у")} · </span>` : ""}${s.wl}</div><h1 class="wr" aria-live="polite"${teacher ? ' aria-level="2"' : ""}>${s.wr}</h1></div>
         <div class="top-actions">${s.prevW}${s.nextW}${bell}</div></div>`;
   }
+  function teacherHeaderHTML(data,id,p,s) {
+    const todayBtn = s.notToday ? `<button class="btn" data-act="today">Сегодня</button>` : "";
+    const name = teacherName(id) || data.name || "";
+    const subj = [...(groupTeacherSubjects().get(id) || [])];
+    const source = (data.groupOnly || data.weeks[p.w]?.groupOnly) ? `<div class="sub wrap">Только занятия группы ${esc(index.group || mem.g?.name)} · <a class="flink" target="_blank" rel="noopener noreferrer" href="https://www.samgups.ru/raspisanie_v2/?type=teacher&amp;name=${encodeURIComponent(name)}">Расписание вуза</a></div>` : "";
+    const backBtn = inTG ? "" : `<button class="btn icon-btn" data-act="back" aria-label="Назад">${I.left}</button>`;
+    const head = `<div class="top"><div style="display:flex;align-items:center;gap:10px">${backBtn}<div class="eyebrow">${esc((index && index.group) || "СОДП-55у")}</div></div>
+        <div class="top-actions">${todayBtn}</div></div>
+      <div class="tcard"><div class="av big" style="--h:${hue(name)}" aria-hidden="true">${esc(initials(name))}</div>
+        <div style="min-width:0"><h1 class="nm">${esc(name)}</h1>
+        <div class="sub">${subj.length ? esc(subj.join(", ")) : "Расписание преподавателя"}</div>${source}</div></div>`;
+    return head + scheduleNotice(data) + `<div class="sbar">${weekHeadHTML(s,true)}${s.bar}</div>`;
+  }
   function syncAmbient(model) {
     if (!D3) return;
     const cls = model?.hero?.main.col;
     const color = cls ? `var(--${cls.slice(2)}-rgb)` : "";
-    if (ROOT.style.getPropertyValue("--amb") === color) return;
-    if (color) ROOT.style.setProperty("--amb", color);
-    else ROOT.style.removeProperty("--amb");
+    if (ambientColor === color) return;
+    ambientColor = color;
+    // До готовности первой картинки работают CSS-градиенты. Дальше
+    // не меняем наследуемое свойство у всего документа при смене дня.
+    if (!bdBase) {
+      if (color) ROOT.style.setProperty("--amb",color);
+      else ROOT.style.removeProperty("--amb");
+    }
     ambientChanged = true;
     queueBackdrop();
   }
@@ -6495,36 +6660,28 @@ window.__appStart = () => {
     p.w = Math.min(Math.max(0, p.w), data.weeks.length - 1);
 
     if (!isTeacher && restoreSchedule(data, p)) return;
-    const s = scheduleHTML(data, id, isTeacher);
-    let head;
-    // У группы «Сегодня» — это вкладка «Расписание» внизу; у преподавателя кнопка остаётся в шапке
-    const todayBtn = isTeacher && s.notToday ? `<button class="btn" data-act="today">Сегодня</button>` : "";
-    if (isTeacher) {
-      const name = teacherName(id) || data.name || "";
-      const subj = [...(groupTeacherSubjects().get(id) || [])];
-      const source = (data.groupOnly || data.weeks[p.w]?.groupOnly) ? `<div class="sub wrap">Только занятия группы ${esc(index.group || mem.g?.name)} · <a class="flink" target="_blank" rel="noopener noreferrer" href="https://www.samgups.ru/raspisanie_v2/?type=teacher&amp;name=${encodeURIComponent(name)}">Расписание вуза</a></div>` : "";
-      const backBtn = inTG ? "" : `<button class="btn icon-btn" data-act="back" aria-label="Назад">${I.left}</button>`;
-      head = `<div class="top"><div style="display:flex;align-items:center;gap:10px">${backBtn}<div class="eyebrow">${esc((index && index.group) || "СОДП-55у")}</div></div>
-          <div class="top-actions">${todayBtn}</div></div>
-        <div class="tcard"><div class="av big" style="--h:${hue(name)}" aria-hidden="true">${esc(initials(name))}</div>
-          <div style="min-width:0"><h1 class="nm">${esc(name)}</h1>
-          <div class="sub">${subj.length ? esc(subj.join(", ")) : "Расписание преподавателя"}</div>${source}</div></div>`;
-    } else {
-      head = weekHeadHTML(s, false);
-    }
-    const off = scheduleNotice(data);
-    // Общая сетка и анимация недели. Карточка преподавателя остаётся над ней.
-    if (isTeacher) {
-      const header = head + off + `<div class="sbar">${weekHeadHTML(s, true)}${s.bar}</div>`;
-      if (s.pager) {
+    const s = timing ? timed("Расписание · модель и лента",scheduleHTML,data,id,isTeacher)
+      : scheduleHTML(data,id,isTeacher);
+    const header = isTeacher ? teacherHeaderHTML(data,id,p,s)
+      : `<div class="sbar">${weekHeadHTML(s,false)}${s.bar}</div>` + scheduleNotice(data);
+    const mount = () => {
+      if (!s.pager) { app.innerHTML = header + s.html; return; }
+      // Проверяем и ФИО, и предметы, и предупреждение о работе без сети.
+      const saved = s.pager.__header;
+      s.pager.__header = null;
+      if (saved?.html === header) {
+        app.replaceChildren(saved.nodes,s.pager);
+        if (trace && trace === swipeTrace) trace.teacherHeaders++;
+      } else {
         const tpl = document.createElement("template");
         tpl.innerHTML = header;
-        app.replaceChildren(tpl.content, s.pager);
-      } else app.innerHTML = header + s.html;
-    } else app.innerHTML = `<div class="sbar">${head}${s.bar}</div>` + off + s.html;
+        app.replaceChildren(tpl.content,s.pager);
+      }
+    };
+    if (timing) timed("Расписание · вставка экрана",mount); else mount();
     syncAmbient(s.model);
-    syncBar();
-    setupPager();
+    if (timing) timed("Расписание · установка шапки",syncBar); else syncBar();
+    if (timing) timed("Расписание · установка ленты",setupPager); else setupPager();
     if (trace && trace === swipeTrace) trace.teacherDOM.push(performance.now()-loaded);
     enterNext = false;
     slideDir = 0;
@@ -8682,14 +8839,16 @@ window.__appStart = () => {
     // Все размеры снимаем до записи высоты и стилей линзы. Ширина
     // ленты при этом фиксирована, страницы выровнены по верхнему краю.
     const applyHeight = fitPager(true, true);
-    pagerScrollToCurrent(pg);
+    if (timing) timed("Лента · установка позиции",pagerScrollToCurrent,pg);
+    else pagerScrollToCurrent(pg);
     lastX = pg.__left = pg.scrollLeft;
     if (!reuseGrid) placeNowLabels(false);
     pg.__firstVisible = pg.__lastVisible = pg.__nextCenter = curIndex(pg);
     pg.__lastIndex = pg.children.length - 1;
     moveDir = 0;
     pagerBind(pg);
-    setupPill(reuseGrid);
+    if (timing) timed("Неделя · установка подсветки",setupPill,reuseGrid);
+    else setupPill(reuseGrid);
     applyHeight?.();
     pagerFillLater(pg);
   }
@@ -8734,10 +8893,15 @@ window.__appStart = () => {
         pool.owner !== owner || pool.roster !== roster || pool.teacher !== teacher)
       pool = pg.__reserve = {data:c.data, date, teacher, owner, roster, rev:cabinetRevision, days:new Map()};
     for (const i of pool.days.keys()) {
-      if (Math.abs(i - center) > WARM_RADIUS + 2 || !pg.children[i]?.hasAttribute("data-lazy")) pool.days.delete(i);
+      const distance = Math.abs(i-center);
+      if ((distance > WARM_RADIUS+2 && !(teacher && distance === 7)) ||
+          !pg.children[i]?.hasAttribute("data-lazy")) pool.days.delete(i);
     }
     const dir = pg.__travel || 1;
-    for (const k of [WARM_RADIUS + 1, WARM_RADIUS + 2]) for (const i of [center+k*dir, center-k*dir]) {
+    // Стрелка недели ведёт на тот же день ±7. Держим эти два дня
+    // отключёнными от документа, пока преподаватель не сменится.
+    const distances = teacher ? [7,WARM_RADIUS+1,WARM_RADIUS+2] : [WARM_RADIUS+1,WARM_RADIUS+2];
+    for (const k of distances) for (const i of [center+k*dir, center-k*dir]) {
       if (pool.days.has(i) || !pg.children[i]?.hasAttribute("data-lazy")) continue;
       const q = posOfIndex(i), week = c.data.weeks[q.w];
       if (!week || addDays(week.monday, q.d) === date) continue;
@@ -9197,18 +9361,24 @@ window.__appStart = () => {
     // Ширина слотов постоянна. Переставляем ленту до изменения DOM, пока раскладка актуальна.
     const x = i * pagerW(pg);
     if (anim || Math.abs(lastX - x) > SNAP_TOLERANCE) {
+      const start = timing && performance.now();
       pg.scrollLeft = x;
+      if (timing) recordTime("Лента · сдвиг к дню",start);
       lastX = x;
     }
     const easing = "cubic-bezier(.26, .08, .28, 1)";
     let partial = true;
     if (isTeacher) {
-      const actions = app.querySelector(":scope > .top .top-actions");
       const today = samaraNow().date;
       const isToday = (q) => addDays(c.data.weeks[q.w].monday, q.d) === today;
       if (isToday(c.p) !== isToday(np)) {
-        if (actions) actions.innerHTML = isToday(np) ? "" : `<button class="btn" data-act="today">Сегодня</button>`;
-        else partial = false;
+        const actions = app.querySelector(":scope > .top .top-actions");
+        if (!actions) partial = false;
+        else if (isToday(np)) {
+          pg.__today = actions.firstElementChild;
+          actions.replaceChildren();
+        } else if (pg.__today) actions.replaceChildren(pg.__today);
+        else actions.innerHTML = `<button class="btn" data-act="today">Сегодня</button>`;
       }
     }
     const sbar = !sameWeek && app.querySelector(":scope > div.sbar");
@@ -9237,6 +9407,7 @@ window.__appStart = () => {
     pg.__firstVisible = pg.__lastVisible = pg.__nextCenter = i;
     const openCount = opened.size;
     opened.clear();
+    if (pg.__reserve?.days.has(i) && inc.hasAttribute("data-lazy")) fillPage(pg,i);
     const base = inc.firstElementChild?.dataset.dayBase;
     const date = addDays(c.data.weeks[np.w].monday, np.d), today = samaraNow().date;
     const ready = date !== today && !inc.hasAttribute("data-lazy") && base?.startsWith(date + "|" + today + "|");
@@ -9278,6 +9449,7 @@ window.__appStart = () => {
     enterNext = false;
     slideDir = 0;
     if (!sameWeek) {
+      const weekStart = timing && performance.now();
       const b = barParts(c.data, np, isTeacher);
       sbar.innerHTML = weekHeadHTML(b, isTeacher) + b.bar;
       if (sbar.__geo) {
@@ -9292,6 +9464,7 @@ window.__appStart = () => {
       prepareBar(sbar);
       pillPrev = null;
       setupPill(true);
+      if (timing) recordTime("Неделя · замена шапки",weekStart);
     } else {
       markDay(np.d);
       if (!anim && !pg.__timeline) queuePillLink(pg);
@@ -9364,6 +9537,7 @@ window.__appStart = () => {
   }
   // При свайпе браузер ведёт плитку вместе с лентой до конца инерции.
   // При смене недели привязку меняем вместе с сеткой. Без ScrollTimeline работает pillFromScroll.
+  let sharedDayGrid = null;
   let pillPos = [];
   let activePill = null;
   function pillEl() {
@@ -9409,15 +9583,19 @@ window.__appStart = () => {
     const nav = el.parentNode;
     const pg = pagerEl(), inn = nav.querySelector(".days-on-in");
     // У другой недели те же семь колонок. При смене ленты или ширины меряем заново.
+    // Колонки у группы и преподавателя совпадают. Учитываем реальную
+    // ширину полосы при первом подключении, в том числе в двухколоночном режиме.
     let grid = sameGrid && pg?.__dayGrid;
+    if (!grid && sharedDayGrid && nav.clientWidth === sharedDayGrid.inner) grid = sharedDayGrid;
     const scale = ROOT.style.getPropertyValue("--fs");
     if (!grid || grid.scale !== scale || grid.width !== pagerW(pg) || grid.viewport !== layoutWidth || grid.positions.length !== 7) {
       measurePill();
       const cs = getComputedStyle(nav);
       grid = { scale, width: pg && pagerW(pg), viewport: layoutWidth, positions: pillPos, inner: nav.clientWidth,
         padding: `0 ${cs.paddingRight} 0 ${cs.paddingLeft}`, gap: cs.columnGap };
-      if (pg) pg.__dayGrid = grid;
+      if (grid.inner && grid.positions[0]?.[1]) sharedDayGrid = grid;
     }
+    if (pg) pg.__dayGrid = grid;
     pillPos = grid.positions;
     inn.style.width = `${grid.inner}px`;
     inn.style.padding = grid.padding;
@@ -10526,7 +10704,7 @@ window.__appStart = () => {
         if (st.pg) { lockedPager = st.pg; st.pg.style.overflowX = "hidden"; }
         mode = 1;
         navBusy = returningNow = true;
-        if (!under) begin();
+        if (!under) { if (timing) timed("Навигация · слои жеста",begin); else begin(); }
       },
       move(st, p) { dx = p.x - st.sx; setP(Math.min(1, Math.max(0, dx) / swipeWidth)); },
       end(st, info) {
@@ -10647,7 +10825,8 @@ window.__appStart = () => {
           layer.el.style.willChange = "";
           if (!layer.anim || layer.anim.playState === "idle") {
             layer.anim = layer.el.animate(frames(layer.spec), { duration: LOOP * 1000, iterations: Infinity, easing: "linear" });
-            layer.anim.currentTime = (performance.now() - t0) % (LOOP * 1000);
+            layer.anim.currentTime = Number.isFinite(layer.phase) ? layer.phase : (performance.now() - t0) % (LOOP * 1000);
+            layer.phase = null;
           } else layer.anim.play();
         } catch (e) { /* статичный свет */ }
       }
@@ -10663,34 +10842,27 @@ window.__appStart = () => {
       }, { threshold: [0, 0.001] }) : null;
     function attach(h) {
       if (tracked.has(h) || !app.contains(h)) return;
-      let box = h;
-      if (LV === "wrap" || h.classList.contains("cab-hero")) { box = document.createElement("i"); box.className = "hlights"; box.setAttribute("aria-hidden", "true"); h.prepend(box); }
-      const state = { hero:h, release:0, running:false, visible:!io, cabinet:h.classList.contains("cab-hero"), layers:[] };
+      if (timing) timed("Aurora · установка света",attachLights,h);
+      else attachLights(h);
+    }
+    function attachLights(h) {
+      const cabinet = h.classList.contains("cab-hero"), wrap = LV === "wrap" || cabinet;
+      const box = wrap ? document.createElement("i") : document.createDocumentFragment();
+      if (wrap) { box.className = "hlights"; box.setAttribute("aria-hidden","true"); }
+      const state = { hero:h, release:0, running:false, visible:!io || cabinet || !!h.closest("[data-cur]"), cabinet, layers:[] };
       tracked.set(h, state);
       h.dataset.io = "1";
       for (const spec of LIGHTS) {
         const el = document.createElement("i");
         el.className = spec.cls; el.setAttribute("aria-hidden","true");
-        if (io && !state.cabinet) el.style.willChange = "auto";
+        if (io && !state.visible) el.style.willChange = "auto";
         box.prepend(el);
-        let anim = null;
-        const phase = lightPhase.get(h.dataset.k)?.get(spec.cls);
-        if (canAnim && (Number.isFinite(phase) || state.cabinet || h.closest("[data-cur]"))) {
-          try {
-            anim = el.animate(frames(spec), { duration:LOOP * 1000, iterations:Infinity, easing:"linear" });
-            anim.pause();
-            anim.currentTime = Number.isFinite(phase) ? phase : (performance.now() - t0) % (LOOP * 1000);
-          } catch { anim?.cancel(); anim = null; }
-        }
-        state.layers.push({ el, spec, anim });
+        state.layers.push({el,spec,anim:null,phase:lightPhase.get(h.dataset.k)?.get(spec.cls)});
       }
-      // WebKit может прислать первое пересечение уже после проявления
-      // вкладки. Для активного экрана начинаем сразу, без замера геометрии.
-      // Первое событие наблюдателя остановит невидимые карточки.
-      if (io) {
-        io.observe(h);
-        state.visible = state.cabinet || !!h.closest("[data-cur]");
-      }
+      // Оба блика подключаются одной операцией. Анимации для невидимых
+      // страниц создаются при пересечении с окном. Видимые запускаем сразу.
+      h.prepend(box);
+      if (io) io.observe(h);
       if (canAnim && state.visible) sync(state);
     }
     onAppDom(recs => {
@@ -10712,7 +10884,7 @@ window.__appStart = () => {
       }
       for (const r of recs) for (const n of r.addedNodes) {
         if (n.nodeType !== 1) continue;
-        if (n.hasAttribute("data-fx") || n.matches(".cc, .card, .row, .brk, .hglow, .hstreak")) continue;
+        if (n.hasAttribute("data-fx") || n.matches(".cc, .card, .row, .brk, .hlights, .hglow, .hstreak")) continue;
         if (n.matches(".hero")) attach(n);
         else if (n.childElementCount) n.querySelectorAll(".hero").forEach(attach);
       }
@@ -10869,7 +11041,7 @@ window.__appStart = () => {
     };
     return {
       gestures, cards, attempts, dayButtons:0, edgeBack:0, shortWarm:0, warmReasons:{}, navigation:[], navWaits:{}, restores:{}, prepared:0,
-      teacherMisses:{}, teacherDayReady:0, fillWake:0, fillHeld:0, fillDeferred:0, fillDone:0,
+      workerTimes:[], teacherMisses:{}, teacherHeaders:0, teacherDayReady:0, fillWake:0, fillHeld:0, fillDeferred:0, fillDone:0,
       scrollWrites:0, scrollSkipped:0, listFragments:0,
       cardReady:0, cardStarts:0, teacherReady:0, teacherStarts:0, teacherWait:{}, teacherDOM:[], warmReused:0, previewHits:0, targets:[], cardTimes:[], areas:[],
       cancel() { end(performance.now()); },
@@ -11368,6 +11540,25 @@ window.__appStart = () => {
       }
       lines.push("Категории могут пересекаться. Ноль означает отсутствие совпадений среди измеренных операций.");
     }
+    function describeSlow(r,i) {
+      if (r.effects[i] < 0 || (r.compare && i && !r.mode[i-1])) return "";
+      const end = r.ends[i], start = end-r.all[i];
+      const ops = new Map();
+      for (const op of r.spans) {
+        const overlap = Math.min(end,op.end)-Math.max(start,op.begin);
+        if (overlap>=1) ops.set(op.label,Math.max(ops.get(op.label)||0,overlap));
+      }
+      const parts = [...ops].sort((a,b)=>b[1]-a[1]).slice(0,4)
+        .map(([label,ms])=>label+" "+num(ms)+" мс");
+      if (!parts.length) parts.push("нет замеренных участков ≥1 мс");
+      const phases = r.trace.navigation.filter(p=>p.begin<end && p.end>start);
+      if (phases.length) parts.push(phases.map(p=>p.kind+" / "+p.name).join(" → "));
+      const input = r.touchEvents.find(t=>t.begin<end && t.end>=start);
+      if (input) parts.push("ожидание ввода "+num(input.end-input.begin)+" мс");
+      const flags = r.effects[i];
+      parts.push("стекло "+(flags&1?"+":"−")+" · Aurora "+(flags&2?"+":"−"));
+      return "\n  "+parts.join(" · ");
+    }
     function profileSlow(r, lines) {
       const counts = new Map();
       // Вложенные замеры заканчиваются не в порядке начала.
@@ -11412,7 +11603,7 @@ window.__appStart = () => {
       r.all.forEach((d,i) => {
         const label = r.labels[i];
         (r.by[label] ||= []).push(d);
-        if (d>=40) r.slow.push([num(d),num((r.ends[i]-r.start)/1000),label]);
+        if (d>=40) r.slow.push([num(d),num((r.ends[i]-r.start)/1000),label,i]);
       });
       const lines=["СОДП-55у · "+build+" · "+(inTG?"Telegram":STANDALONE?"PWA":"браузер"),
         reason+" · "+num(elapsed/1000)+" с · "+innerWidth+"×"+innerHeight+" · DPR "+devicePixelRatio+
@@ -11502,6 +11693,7 @@ window.__appStart = () => {
         lines.push("Кабинет · возврат с заранее собранным экраном · "+r.trace.prepared,
           "Карточка · готовое содержимое · "+r.trace.cardReady+"/"+r.trace.cardStarts,
           "Пары преподавателя · готовая лента · "+r.trace.teacherReady+"/"+r.trace.teacherStarts,
+          "Пары преподавателя · готовая шапка · "+r.trace.teacherHeaders+"/"+r.trace.teacherStarts,
           "Пары преподавателя · готов и выбранный день · "+r.trace.teacherDayReady+"/"+r.trace.teacherStarts);
         for (const [why,n] of Object.entries(r.trace.teacherMisses))
           lines.push("Лента преподавателя не использована · "+why+" · "+n);
@@ -11509,6 +11701,7 @@ window.__appStart = () => {
           "Прокрутка окна · команд "+r.trace.scrollWrites+" · пропущено при совпадении позиции "+r.trace.scrollSkipped,
           "Фон ленты · вызовов "+r.trace.fillWake+" · отложено "+r.trace.fillDeferred+
           " · пауз до отпускания "+r.trace.fillHeld+" · завершено серий "+r.trace.fillDone);
+        if (r.trace.workerTimes.length) lines.push("Фон · Worker, включая очередь, мс · "+stats(r.trace.workerTimes));
         list("Пары преподавателя · ожидание данных по источнику, мс",r.trace.teacherWait);
         lines.push("Пары преподавателя · сборка после получения данных, мс · "+stats(r.trace.teacherDOM),
           "Готовый снимок списка преподавателей · "+r.trace.previewHits,
@@ -11604,7 +11797,10 @@ window.__appStart = () => {
         list("От обновления корня экрана до следующего rAF",r.updates);
       }
       lines.push("","Самые длинные интервалы от 40 мс ("+r.slow.length+")");
-      for (const [d,s,k] of r.slow.sort((a,b)=>b[0]-a[0]).slice(0,8)) lines.push(s+" с · "+k+" · "+d+" мс");
+      if (r.slow.length && !r.light) lines.push("Совпадения по меткам rAF · до четырёх операций, вложенные замеры не складывать");
+      for (const [d,s,k,i] of r.slow.sort((a,b)=>b[0]-a[0]).slice(0,40))
+        lines.push(s+" с · "+k+" · "+d+" мс"+describeSlow(r,i));
+      if (r.slow.length>40) lines.push("Показано 40 самых длинных");
       result=lines.join("\n");
       try { sessionStorage.setItem(key,result); } catch {}
       if (document.hidden || reason==="Уход со страницы") pending=true;

@@ -61,7 +61,10 @@
     const reuse = data && !loadError && !reauthenticating &&
       !["expired","pending","error"].includes(data.status) &&
       ["session","grades","plan","subject","orders","trajectory","profile"].includes(id);
-    const key = id + ":" + pageArg;
+    // Держим отдельные узлы соседних семестров в том же общем лимите.
+    // Сверяем всю разметку, включая новые оценки и сегодняшнюю дату.
+    const term = id === "grades" ? gradesSem : id === "plan" ? planSem : null;
+    const key = id + ":" + pageArg + (term == null ? "" : ":" + term);
     const saved = sectionViews.get(key);
     sectionViews.delete(key);
     const same = reuse && saved?.markup === markup;
@@ -72,8 +75,13 @@
       return;
     }
     const restored = same && saved.nodes.every(n => !n.isConnected);
-    if (restored) root.replaceChildren(...saved.nodes);
-    else root.innerHTML = markup;
+    const measure = app().cabinetTiming;
+    const mount = () => {
+      if (restored) root.replaceChildren(...saved.nodes);
+      else root.innerHTML = markup;
+    };
+    if (measure) measure(restored ? "Кабинет · готовый раздел" : "Кабинет · вставка раздела",mount);
+    else mount();
     if (reuse && markup.length < 180000 && !root.querySelector("form, input, dialog, textarea, select, [contenteditable], [data-folding]")) {
       sectionViews.set(key, restored ? saved : {markup, nodes:[...root.childNodes]});
       // Умещаем цепочку «раздел → предмет → детали» с общим лимитом разметки.
@@ -1354,7 +1362,41 @@
     // Сразу ждём известный остаток паузы после прокрутки, затем снова проверяем жест.
     pendingDraw = setTimeout(drawWhenIdle, Math.max(120, app().quietDelay?.() || 0));
   }
+  let chipObserver = null;
+  function alignChip(chip) {
+    if (!chip.isConnected || chip !== centeredChip || !root?.contains(chip)) return;
+    const strip = chip.parentElement, width = strip.clientWidth;
+    if (strip.scrollWidth <= width) return;
+    const x = chip.offsetLeft - (strip.offsetParent === chip.offsetParent ? strip.offsetLeft : 0)
+      - (width - chip.offsetWidth) / 2;
+    if (Math.abs(strip.scrollLeft - x) > 1) strip.scrollLeft = x;
+  }
+  function positionChip(chip,afterLayout) {
+    chipObserver?.disconnect();
+    chipObserver = null;
+    centeredChip = chip;
+    if (!chip) return;
+    const place = () => {
+      const measure = app().cabinetTiming;
+      if (measure) measure("Кабинет · положение переключателя",alignChip,chip);
+      else alignChip(chip);
+    };
+    if (!afterLayout || !window.ResizeObserver || document.hidden) { place(); return; }
+    // Новый раздел: браузер уже рассчитает ширину до первого показа.
+    const observer = chipObserver = new ResizeObserver(() => {
+      observer.disconnect();
+      if (chipObserver !== observer) return;
+      chipObserver = null;
+      place();
+    });
+    observer.observe(chip.parentElement);
+  }
   function draw(slideDir, slideAction) {
+    const measure = app().cabinetTiming;
+    if (measure) return measure("Кабинет · обновление раздела",drawImpl,slideDir,slideAction);
+    return drawImpl(slideDir,slideAction);
+  }
+  function drawImpl(slideDir, slideAction) {
     clearTimeout(pendingDraw);
     if (!centeredChip?.isConnected) centeredChip = null;
     homeDirty = true;
@@ -1386,20 +1428,11 @@
     else if (newHero && newHero !== oldHero && keepY !== null && newHero.classList.contains("cab-session-hero") === oldHero.classList.contains("cab-session-hero")) tweenHero(oldHero, newHero);
     // После всех замен считываем геометрию одним проходом, до записи scrollLeft.
     const chip = page === "grades" || page === "plan" ? root.querySelector(".cab-chip.on") : null;
-    const strip = chip?.parentElement;
     const resetY = keepY !== null && keepY > 0 && Math.abs(window.scrollY - keepY) > 1;
     // Если браузер уже сдвинул страницу, видимые строки определяем после восстановления Y.
     const slide = slideDir && !resetY && measureSlide(slideAction);
-    if (strip && (keepY === null || chip !== centeredChip)) {
-      centeredChip = chip;
-      const width = strip.clientWidth;
-      if (strip.scrollWidth > width) {
-        const x = chip.offsetLeft - (strip.offsetParent === chip.offsetParent ? strip.offsetLeft : 0)
-          - (width - chip.offsetWidth) / 2;
-        if (Math.abs(strip.scrollLeft - x) > 1) strip.scrollLeft = x;
-      }
-    }
-    if (!chip) centeredChip = null;
+    if (keepY === null || chip !== centeredChip)
+      positionChip(chip,keepY === null && !slideDir);
     if (resetY) {
       if (app().restoreScroll) app().restoreScroll(keepY);
       else window.scrollTo({ top: keepY, behavior: "instant" });
@@ -1808,6 +1841,10 @@
     return chips.indexOf(chip) >= on ? 1 : -1;
   }
   function measureSlide(action) {
+    const measure = app().cabinetTiming;
+    return measure ? measure("Кабинет · видимые строки",slideRows,action) : slideRows(action);
+  }
+  function slideRows(action) {
     if (reduced() || !root.animate) return [];
     const strip = action ? root.querySelector(`[data-cab="${action}"]`)?.parentElement : root.querySelector(".cab-chips");
     // Читаем геометрию один раз до запуска анимаций. Дальние блоки за экраном не требуют слоёв.
@@ -1824,6 +1861,16 @@
     const el = event.target.closest("[data-cab]");
     if (!el || !root.contains(el)) return;
     const act = el.dataset.cab;
+    const measure = app().cabinetTiming;
+    if (measure) {
+      // Не пишем названия предметов, фамилии, аргументы или значения полей.
+      const op = act === "open" ? "переход" : ["gradecourse","gradesem","plansem"].includes(act)
+        ? "выбор семестра" : ["order","step"].includes(act) ? "раскрытие" : "действие";
+      return measure("Кабинет · "+op,handleClick,event,el,act);
+    }
+    return handleClick(event,el,act);
+  }
+  function handleClick(event,el,act) {
     if (act === "open") {
       haptic("light");
       searchText = "";
@@ -1998,7 +2045,7 @@
       pageArg = arg;
       if (prepared) {
         clearTimeout(pendingDraw);
-        centeredChip = null;
+        positionChip(null,false);
         root = homeCache.shell;
         homeCache.shell = null;
         syncHomeStatus(homeCache);
