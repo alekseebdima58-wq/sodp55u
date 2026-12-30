@@ -77,7 +77,11 @@
     const restored = same && saved.nodes.every(n => !n.isConnected);
     const measure = app().cabinetTiming;
     const mount = () => {
-      if (restored) root.replaceChildren(...saved.nodes);
+      if (restored && saved.fragment && saved.nodes.every(n => n.parentNode === saved.fragment)) {
+        root.replaceChildren(saved.fragment);
+        saved.fragment = null;
+        app().preparedSection?.();
+      } else if (restored) root.replaceChildren(...saved.nodes);
       else root.innerHTML = markup;
     };
     if (measure) measure(restored ? "Кабинет · готовый раздел" : "Кабинет · вставка раздела",mount);
@@ -170,13 +174,16 @@
   }
   const accountScope = (value) => value ? `${value.url}|${value.key.split(".")[0]}` : "";
   const scopedKey = (key, value = connection) => `${key}:${accountScope(value)}`;
-  let dataEventQueued = false;
-  function notifySchedule() {
+  let dataEventQueued = false, scheduleChanged = false;
+  function notifySchedule(changed = true) {
+    scheduleChanged ||= changed;
     if (dataEventQueued) return;
     dataEventQueued = true;
     queueMicrotask(() => {
       dataEventQueued = false;
-      window.dispatchEvent(new Event("cabinet:data"));
+      const detail = {scheduleChanged};
+      scheduleChanged = false;
+      window.dispatchEvent(new CustomEvent("cabinet:data", {detail}));
     });
   }
   function replaceConnection(value) {
@@ -434,16 +441,18 @@
     if (Number.isFinite(examDeadline))
       examTimer = setTimeout(drawWhenIdle, Math.max(0, examDeadline - nowMs()));
   }
-  function scheduleExamChange() {
-    clearTimeout(examTimer);
-    examDeadline = Infinity;
-    if (NOW_OVERRIDE || !canViewSession() || (page !== "home" && page !== "session")) return;
+  function nextDeadline() {
+    if (NOW_OVERRIDE || !canViewSession()) return Infinity;
     const next = nextExam();
-    if (!next) return;
+    if (!next) return Infinity;
     const d = today();
     const midnight = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate() + 1, -4);
-    examDeadline = Math.min(midnight, examEnd(next));
-    armExamTimer();
+    return Math.min(midnight, examEnd(next));
+  }
+  function scheduleExamChange() {
+    clearTimeout(examTimer);
+    examDeadline = page === "home" || page === "session" ? nextDeadline() : Infinity;
+    if (Number.isFinite(examDeadline)) armExamTimer();
   }
   const kindClass = (kind) => /экзам/i.test(kind) ? "cab-bad" : /зач/i.test(kind) ? "k-prac" : "k-oth";
   // Оценка именно за это событие сессии: тот же предмет (без учёта ё, кавычек, пробелов) и тот же вид контроля,
@@ -525,6 +534,11 @@
   }
   function remember(snapshot, etag = "") {
     const changed = data !== snapshot;
+    // Расписание использует сессию, виды контроля и состав предметов.
+    // Смена оценок и метки синхронизации отдельно обновляет колокольчик.
+    const affectsSchedule = changed && (!data || !snapshot || data.status !== snapshot.status ||
+      ["session","trajectory","plan","profile"].some(id =>
+        JSON.stringify(data.sections?.[id]) !== JSON.stringify(snapshot.sections?.[id])));
     if (changed) { examsCache = controlsCache = kindsCache = homeCache = null; sectionViews.clear(); }
     const previousGrades = changed && data ? gradeRows() : [];
     data = snapshot;
@@ -532,7 +546,7 @@
     schedulePoll();
     if (changed && connection && snapshot?.sections?.grades) noteGrades(previousGrades);
     // расписание показывает сессию из кабинета — даём ему знать, что данные обновились
-    if (changed) notifySchedule();
+    if (changed) notifySchedule(affectsSchedule);
     if (!connection || snapshot?.version !== 1 || !snapshot.sections) return;
     try { localStorage.setItem(scopedKey(snapKey), JSON.stringify({ snapshot, etag })); }
     catch (e) { /* не влезла — остаётся прошлая копия со своей датой обновления */ }
@@ -1989,8 +2003,32 @@
       saved.group === app().groupSchedule?.() && saved.me === chosenMe() &&
       saved.nodes.every(node => !node.isConnected);
   }
-  function prepareReturn(target) {
-    if (target !== "cab" || !homeCache || homeCache.shell || !validHome(homeCache)) return;
+  function prepareReturn(target, idle = false) {
+    if (target !== "cab") {
+      const match = /^cab:(\w+)(?::([\w-]+))?$/.exec(target);
+      if (!match) return;
+      const [,id,arg=""] = match;
+      const term = id === "grades" ? gradesSem : id === "plan" ? planSem : null;
+      const saved = sectionViews.get(id + ":" + arg + (term == null ? "" : ":" + term));
+      if (!saved || saved.fragment || saved.nodes.some(n => n.isConnected)) return;
+      // При вставке paintSection повторно сверяет полную разметку.
+      saved.fragment = document.createDocumentFragment();
+      saved.fragment.append(...saved.nodes);
+      return;
+    }
+    // Новый снимок мог прийти, пока открыт раздел. Дорогую пересборку
+    // разрешаем только в покое, никогда при отпускании пальца.
+    if (idle && page !== "home" && canViewSession() && !loadError && !reauthenticating &&
+        !["pending","error"].includes(data.status) && !validHome(homeCache)) {
+      const day = +today(), until = nextDeadline();
+      const shell = createCabinetRoot(), markup = homeHTML();
+      shell.innerHTML = markup;
+      if (!shell.querySelector("form,input,dialog,textarea,select,[contenteditable]"))
+        homeCache = {shell,markup,nodes:[...shell.childNodes],data,account:connection,
+          day,until,group:app().groupSchedule?.(),me:chosenMe()};
+      return;
+    }
+    if (!homeCache || homeCache.shell || !validHome(homeCache)) return;
     const shell = createCabinetRoot();
     shell.append(...homeCache.nodes);
     homeCache.shell = shell;
